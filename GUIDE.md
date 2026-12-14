@@ -26,7 +26,7 @@
 ## 2. Technology Stack & Dependencies
 
 - **Language / Runtime**: Python `3.10.11` (virtual environment in `.venv/`)
-- **LLM & TTS SDK**: `google-genai` (`gemini-3.5-flash-lite` for fast JSON scripting & relevance filtering; `gemini-3.8-flash-tts` / `gemini-3.8-flash-lite-tts` for narration & Voice Design)
+- **LLM & TTS SDK**: `google-genai` (`gemini-3.5-flash-lite` for fast JSON scripting & relevance filtering; `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview` fallback for narration & Voice Design)
 - **Video & Audio Engine**: `imageio-ffmpeg` (`ffmpeg 9.0.2`) + Python `wave` stdlib (audio-first exact timing, Pillow-to-`ffmpeg` rawvideo frame piping for Ken Burns + karaoke captions, `-14 LUFS` `loudnorm`, music ducking)
 - **HTML/CSS Overlay Renderer *(optional)*:** Microsoft Edge headless (`--headless=new --default-background-color=00000000`) for multi-script/CSS sprite sheets when complex text shaping is needed
 - **Language Modes**: `en_audio_en_text` (`Kore`, primary approved voice) and `hi_audio_en_text` (`Puck` Hindi audio + English on-screen headlines/cards/captions)
@@ -93,7 +93,7 @@ TubeProject/
 │   └── pipeline.py                  # CLI orchestrator & stage runner
 │
 ├── output/                          # Daily generated episode folders [GIT-IGNORED]
-│   ├── samples/                     # 6 verified style/format/voice prototypes (sample1..sample6)
+│   ├── samples/                     # 11 verified style/format/voice prototypes (sample1..sample11)
 │   └── YYYY-MM-DD/                  # Isolated workspace per daily run
 │       ├── stories.json             # Raw deduplicated news items from Stage 1
 │       ├── script.json              # Approved beat-by-beat script & source URLs

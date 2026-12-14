@@ -88,7 +88,7 @@ Audit log & exact timeline used by `ffmpeg`:
 
 ### `briefing_16x9` Long-Form Evening Briefing Preset (`1920x1080`, `30 fps`)
 1. **Structure**: Branded Intro Card -> **3–5 Stories** (Story Divider Card + 2–3 Ken Burns stock/stat beats per story with lower-third source tag + bottom caption pill) -> Branded Outro & Source Summary.
-2. **TTS Pacing & Rate-Limit Guard**: Generate narration per story (or per beat with `429` exponential backoff + automatic fallback from `gemini-3.8-flash-tts` to `gemini-3.8-flash-lite-tts` when Free Tier's `10 requests/day` limit is reached), measure exact WAV duration via `wave` stdlib, and subdivide story audio across visual beats cleanly so narration flows naturally without inter-sentence pauses.
+2. **TTS Pacing & Rate-Limit Guard**: Generate narration per story using `models.generate_content` with an explicit `httpx.Client(timeout=30.0)` and `HttpRetryOptions(attempts=1)` (preventing `interactions.create` from stalling on `429` quota exhaustion), falling back cleanly across `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview` (wrapping raw `s16le` PCM into a RIFF WAV header when needed). Measure exact WAV duration via `wave` stdlib and subdivide story audio across visual beats cleanly so narration flows naturally without inter-sentence pauses.
 3. **Bilingual Support (`hi_audio_en_text`)**: Supports Hindi voiceover (`Puck`) paired with English on-screen headlines, stat cards, and captions—keeping visuals and typography consistent across languages.
 
 ### Rendering & Audio Mixing

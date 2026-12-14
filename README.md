@@ -3,7 +3,7 @@
 An automated, human-reviewed daily YouTube Shorts / Reels & news briefing pipeline built in Python.  
 Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **`@mewsinsta`-inspired 70/30 visual template**, **copyright-safe stock images, locally rendered branded graphics, `ffmpeg` motion/mixing, and expressive Gemini TTS voiceover**.
 
-> **Status**: Documentation, environment (`.venv`, `imageio-ffmpeg`), live API verification, and 6 sample video prototypes (`output/samples/`) are complete. Customize [`config/channel.yaml`](config/channel.yaml) and [`config/sources.yaml`](config/sources.yaml) anytime before coding Phase 0.2+.
+> **Status**: Git initialized on `master`; Phase 0 **Task 0.2** (`src/config_loader.py`, Pydantic config validation, `pytest`/`flake8`/`black`) is complete. `output/samples/` contains 11 verified prototypes and [`output/2026-12-15/final.mp4`](output/2026-12-15/final.mp4) (`briefing_16x9`, `hi_audio_en_text`) is rendered and verified. Next roadmap step: **Task 0.3**.
 
 ---
 
@@ -64,3 +64,9 @@ Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **
    Copy [`.env.example`](.env.example) to `.env` and set `GEMINI_API_KEY` and stock API keys (`PIXABAY_API_KEY`, `UNSPLASH_ACCESS_KEY`, or `PEXELS_API_KEY`).
 3. **Customize Channel, Feeds & Pronunciation**:
    Edit [`config/channel.yaml`](config/channel.yaml), [`config/sources.yaml`](config/sources.yaml), and [`config/pronunciation.json`](config/pronunciation.json).
+4. **Verify Config & Tests**:
+   ```powershell
+   .\.venv\Scripts\python.exe -m pytest -v
+   .\.venv\Scripts\flake8.exe src tests
+   .\.venv\Scripts\black.exe --check src tests
+   ```

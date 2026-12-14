@@ -5,6 +5,17 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 6] - 2026-12-15 (Live Indian News Briefing Render `2026-12-15` & Documentation Sync)
+- **Feature Added / Modified**:
+  - Generated and verified the `2026-12-15` `briefing_16x9` Indian evening news briefing (`output/2026-12-15/final.mp4`, `63.69s` / `1911` frames, `1920x1080`, `30 fps`, `H.264` + `AAC`, `-14 LUFS`) in `hi_audio_en_text` mode (`Puck` Hindi voiceover + English lower-thirds, maroon stat cards, karaoke captions, `thumbnail.png`, `captions.srt`, `metadata.json`, `manifest.json`, `stories.json`, `script.json`) covering 4 live Indian stories (India–US Trade Deal at G20, CJI at 21st Ramnath Goenka Awards, UP CM Kamal Yojana, Bengaluru 2025 Road Safety Report).
+  - Updated [`README.md`](README.md), [`GUIDE.md`](GUIDE.md), [`docs/architecture.md`](docs/architecture.md), and [`.agents/skills/tts-and-audio-mixing/SKILL.md`](.agents/skills/tts-and-audio-mixing/SKILL.md) to reflect Task 0.2 completion, 11 prototype samples, test/lint commands, and the verified `models.generate_content` + `httpx.Client(timeout=30.0)` + `HttpRetryOptions(attempts=1)` 3-tier TTS fallback (`gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview`) that avoids `interactions.create` hangs on `429` quota exhaustion.
+- **Files Affected**: `README.md`, `GUIDE.md`, `docs/architecture.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Documented TTS `interactions.create` hang mitigation via `models.generate_content` with explicit `httpx` timeout and single-attempt retry options.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 5] - 2026-12-15 (Git Initialization, Tooling Config & Validated Config Loader — Task 0.2)
 - **Feature Added / Modified**:
   - Initialized local Git repository (`master` branch) with baseline scaffolding commit and verified `.gitignore` excludes `.env`, `.venv/`, and `output/`.

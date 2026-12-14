@@ -10,7 +10,7 @@ description: >-
 
 ## Voice Consistency & Pronunciation
 
-1. **Fixed Channel Narrator & Quota Fallback**: Use `gemini-3.8-flash-tts` (`Kore` for English, `Puck` for Hindi, or persistent `GEMINI_TTS_VOICE_ID`) and automatically fall back to `gemini-3.8-flash-lite-tts` on `429` daily quota limits (`10 RPD` on Free Tier) plus exponential backoff on RPM limits. Batch long-form narration per story rather than per 4-second beat to keep daily API calls low and pacing natural.
+1. **Fixed Channel Narrator & Quota Fallback**: Use `gemini-3.8-flash-tts` (`Kore` for English, `Puck` for Hindi, or persistent `GEMINI_TTS_VOICE_ID`) via `models.generate_content` with an explicit `httpx.Client(timeout=30.0)` and `HttpRetryOptions(attempts=1)` (so `429` quota errors fail fast instead of hanging). Automatically fall back across `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview` (wrapping raw `s16le` PCM output in a RIFF WAV header if the response omits it). Batch long-form narration per story rather than per 4-second beat to keep daily API calls low and pacing natural.
 2. **Pronunciation Pass First**: Before calling TTS, run text normalization using `config/pronunciation.json` to expand or respell tricky acronyms, stock tickers, currencies, and proper nouns (e.g., `SEBI`, `RBI`, `NVIDIA`, `₹1,200 Cr`).
 3. **Write for the Ear**: Keep narration sentences short, use natural punctuation for breathing room, and avoid dense parentheses or URLs in spoken text.
 

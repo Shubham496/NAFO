@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 5] - 2026-12-15 (Git Initialization, Tooling Config & Validated Config Loader — Task 0.2)
+- **Feature Added / Modified**:
+  - Initialized local Git repository (`master` branch) with baseline scaffolding commit and verified `.gitignore` excludes `.env`, `.venv/`, and `output/`.
+  - Implemented [`src/config_loader.py`](src/config_loader.py) and [`src/__init__.py`](src/__init__.py) with Pydantic v2 + `pydantic-settings` validation for `.env` (`EnvSettings`), `config/channel.yaml` (`ChannelConfig`), `config/sources.yaml` (`SourcesConfig`), and `config/pronunciation.json` (`PronunciationConfig`), enforcing copyright invariants (`allow_scraped_news_images: false`), 24h age/lookback bounds, HH:MM schedules, and masked `SecretStr` handling.
+  - Added unit tests in [`tests/test_config_loader.py`](tests/test_config_loader.py) (8 tests covering repo config loading, invariant rejections, range checks, placeholder secret handling, and malformed file errors).
+  - Added [`pyproject.toml`](pyproject.toml) and [`.flake8`](.flake8) to align `pytest`, `black`, and `flake8`, and checked off **Task 0.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+- **Files Affected**: `src/__init__.py`, `src/config_loader.py`, `tests/test_config_loader.py`, `pyproject.toml`, `.flake8`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 4] - 2026-12-15 (Complete 16:9 Hindi-Audio + English-Text Briefing & Bilingual Default)
 - **Feature Added / Modified**:
   - Updated `config/channel.yaml` default `language_mode` to `"hi_audio_en_text"` (Hindi narration paired with English on-screen headlines, stat cards, and captions).

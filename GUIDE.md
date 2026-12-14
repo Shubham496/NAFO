@@ -8,7 +8,7 @@
 > For **how AI agents work** (Golden Rules, git boundaries, copyright/fact-grounding rules), see [`AGENTS.md`](AGENTS.md).
 > For recent implementation history, see [`Changes_logs.md`](Changes_logs.md).
 >
-> *Status*: Scaffolding & Prototypes Complete (Task 0.1 Done) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
+> *Status*: Phase 0 Task 0.2 Done (`src/config_loader.py` + Git initialized) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
 
 ---
 
@@ -50,6 +50,8 @@ TubeProject/
 ├── task_new.md                      # Quick pointer to docs/ROADMAP.md
 ├── requirements.txt                 # Production Python dependencies
 ├── requirements-dev.txt             # Dev & test Python dependencies
+├── pyproject.toml                   # Black & pytest tool configuration
+├── .flake8                          # Flake8 linting rules (88-char max line length)
 ├── .env.example                     # Template for API keys & channel secrets
 ├── .env                             # Local secrets [GIT-IGNORED — never read/commit secrets]
 ├── .gitignore                       # Excludes .env, .venv/, output/, assets/cache/, media files
@@ -80,7 +82,8 @@ TubeProject/
 │   └── Changes_logs_old.md          # Archived changelog entries (Entry 16+ oldest records)
 │
 ├── src/                             # Application source code (to be implemented per docs/ROADMAP.md)
-│   ├── config_loader.py             # Loads .env + config/*.yaml|json
+│   ├── __init__.py                  # Package marker
+│   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
 │   ├── scriptwriter.py              # Stage 2: Fact-grounded beat script & metadata generation
 │   ├── tts.py                       # Stage 3: Pronunciation pass + Gemini TTS + ffprobe durations
@@ -103,6 +106,7 @@ TubeProject/
 │       └── final.mp4                # Ready-to-upload master render
 │
 └── tests/                           # Automated pytest suite
+    └── test_config_loader.py        # Unit tests for config validation & env settings
 ```
 
 ---

@@ -1,0 +1,100 @@
+# TubeProject — Pipeline Architecture & Data Contracts (`docs/architecture.md`)
+
+## 1. Design Principles
+
+1. **Stage Isolation via `output/YYYY-MM-DD/`**: Every stage reads a deterministic JSON file from the previous stage and writes its own artifact. If rendering fails at 6:30 PM, you can re-run `render` without re-fetching news or re-generating TTS.
+2. **Audio-First Timing**: Visual durations are never guessed before speech synthesis. Stage 3 measures each generated WAV via `ffprobe`, and Stage 5 locks every image/card clip to that exact duration.
+3. **Human-in-the-Loop Checkpoints**: Fact checking (`script.json`) and final QA (`final.mp4` + `thumbnail.png`) are explicit gates between automated stages.
+
+---
+
+## 2. Six-Stage Pipeline Flow
+
+```text
+[Stage 1: gather.py]      (6:00 - 6:05 PM)
+   config/sources.yaml ──> output/YYYY-MM-DD/stories.json
+                                │
+[Stage 2: scriptwriter.py] (6:05 - 6:15 PM + Human Fact Check)
+   stories.json        ──> output/YYYY-MM-DD/script.json + metadata.json
+                                │
+[Stage 3: tts.py]         (6:15 - 6:22 PM)
+   script.json + config/pronunciation.json ──> audio/beat_*.wav + durations
+                                │
+[Stage 4: visuals.py]     (6:15 - 6:25 PM, parallelizable with Stage 3)
+   script.json + Pexels/Pixabay + Pillow   ──> visuals/beat_*.png + manifest.json
+                                │
+[Stage 5: assembler.py]   (6:25 - 6:35 PM)
+   audio/* + visuals/* + assets/music/*    ──> final.mp4 + captions.srt
+                                │
+[Stage 6: thumbnail.py & QA/Upload] (6:35 - 6:45 PM QA -> 7:00 PM Publish)
+   script.json + visuals/*                 ──> thumbnail.png -> Scheduled Upload
+```
+
+---
+
+## 3. Core Artifact Schemas (`output/YYYY-MM-DD/`)
+
+### `stories.json` (Stage 1 Output)
+Contains ranked, deduplicated news clusters from the last 24 hours:
+- `run_date`: ISO date (`YYYY-MM-DD`)
+- `cutoff_utc`: 24-hour lookback timestamp
+- `stories[]`:
+  - `id`: short deterministic hash
+  - `title`: original headline
+  - `source_name`: e.g., `"Reuters"`, `"PIB"`, `"TechCrunch"`
+  - `url`: canonical article URL
+  - `published_at`: ISO-8601 timestamp
+  - `summary_text`: clean extracted plain text (no scraped article images)
+  - `cluster_sources[]`: additional corroborating source URLs
+
+### `script.json` (Stage 2 Output)
+Fact-grounded episode blueprint reviewed before audio/video generation:
+- `approved`: boolean (`false` until human verification)
+- `episode_title`: working title
+- `stories_used[]`: list of story IDs & source URLs
+- `beats[]`: ordered 3–6 second narration/visual segments:
+  - `beat_id`: e.g., `"beat_01"`
+  - `story_id`: linked story ID
+  - `section`: `"hook"` | `"story"` | `"context"` | `"outro"`
+  - `narration`: raw spoken text
+  - `tts_text`: pronunciation-normalized text (from `config/pronunciation.json`)
+  - `visual_type`: `"stock_photo"` | `"headline_card"` | `"stat_card"` | `"quote_card"`
+  - `visual_query`: topic search query (for stock) or card payload (`headline`, `stat_value`, `source_label`)
+  - `on_screen_source`: short citation string (e.g., `"Source: Reuters"`)
+  - `motion`: `"zoom_in"` | `"zoom_out"` | `"pan_left"` | `"pan_right"`
+
+### `manifest.json` (Stages 3–5 Output)
+Audit log & exact timeline used by `ffmpeg`:
+- `voice_id`: Gemini TTS Voice Design ID
+- `beats[]`:
+  - `beat_id`
+  - `audio_path` & `duration_sec` (measured by `ffprobe`)
+  - `visual_path`
+  - `provider`: `"pexels"` | `"pixabay"` | `"local_card"`
+  - `license`: e.g., `"Pexels License"` | `"Original Branded Card"`
+  - `source_url`: stock asset URL for auditability
+
+---
+
+## 4. Visual Templates & `ffmpeg` Assembly Guidelines
+
+### `mews_9x16` Shorts / Reels Preset (`1080x1920`, `30 fps`)
+1. **Top Visual Zone (`y = 0..1240`, ~65%)**: Topic-matched stock photos/clips (Ken Burns zoom/pan), optional AI editorial hooks, and **dark maroon text-story cards** (`#2C060E`) with centered white bold + yellow italic emphasis, switching every `3–4s`.
+2. **Word-by-Word Karaoke Captions (`y ~ 1095`)**: 2–4 word chunks in bold white text with a **magenta active-word highlight pill** (`#D926AA`), synced to active speech windows via WAV RMS envelope (or optional `faster-whisper` alignment).
+3. **Solid Black Lower-Third (`y = 1240..1906`, ~35%)**:
+   - Crisp white-bordered **`[BRAND]`** rectangular badge.
+   - Left-aligned **per-line white highlight-strip headline** (bold black sans-serif text on tight per-line `#FFFFFF` bars).
+4. **Bottom Gradient Accent (`y = 1906..1920`)**: `14px` horizontal **red → magenta → purple** bar.
+
+### `briefing_16x9` Long-Form Evening Briefing Preset (`1920x1080`, `30 fps`)
+1. **Structure**: Branded Intro Card -> **3–5 Stories** (Story Divider Card + 2–3 Ken Burns stock/stat beats per story with lower-third source tag + bottom caption pill) -> Branded Outro & Source Summary.
+2. **TTS Pacing & Rate-Limit Guard**: Generate narration per story (or per beat with `429` exponential backoff + automatic fallback from `gemini-3.8-flash-tts` to `gemini-3.8-flash-lite-tts` when Free Tier's `10 requests/day` limit is reached), measure exact WAV duration via `wave` stdlib, and subdivide story audio across visual beats cleanly so narration flows naturally without inter-sentence pauses.
+3. **Bilingual Support (`hi_audio_en_text`)**: Supports Hindi voiceover (`Puck`) paired with English on-screen headlines, stat cards, and captions—keeping visuals and typography consistent across languages.
+
+### Rendering & Audio Mixing
+- **Pillow -> `ffmpeg` Frame Pipe**: Render composite `RGB` frames directly into `ffmpeg` (`-f rawvideo -pix_fmt rgb24 ... -i pipe:0`) for fast, pixel-accurate karaoke pills and smooth Ken Burns motion without complex `libass` / `zoompan` overhead.
+- **Audio-First Timing**: Measure each beat WAV via Python `wave` stdlib (or `ffprobe`) *before* frame synthesis.
+- **Audio Mixing**:
+  - Concatenate beat WAVs cleanly (optional `0.15s` breath between beats).
+  - Mix royalty-free music bed from `assets/music/` at `-22 dB` relative to voice (or ducked).
+  - Apply `loudnorm=I=-14:TP=-1.0:LRA=7` on the final render.

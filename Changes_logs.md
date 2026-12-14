@@ -1,0 +1,67 @@
+# Recent Development History (Changes_logs.md)
+
+This file contains the **latest 15 meaningful development entries** for **TubeProject**.
+Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) so AI agents do not fill their context window reading legacy history.
+
+---
+
+## [Entry 4] - 2026-12-15 (Complete 16:9 Hindi-Audio + English-Text Briefing & Bilingual Default)
+- **Feature Added / Modified**:
+  - Updated `config/channel.yaml` default `language_mode` to `"hi_audio_en_text"` (Hindi narration paired with English on-screen headlines, stat cards, and captions).
+  - Generated and verified the complete 4-story `16:9` Hindi-audio evening briefing (`sample11_full_briefing_hindi_audio_16x9.mp4`, `78.34s` / `10.63 MB`, `1920x1080`, `30 fps`, `-14 LUFS`) plus `sample11_captions.srt` using `Puck` Hindi TTS across Intro + 4 real stories (Azure Outage & 8 Special Trains, Quick Commerce Profitability Shift, ₹3,204.11 Cr Mumbai MTNL Land Deal, Russia Telegram/YouTube Advertiser Fines) + Outro.
+  - Verified multi-tier TTS quota fallback: `gemini-3.8-flash-tts` (`10 RPD`) -> `gemini-3.8-flash-lite-tts` (`10 RPD`) -> `gemini-3.1-flash-tts-preview` (requires wrapping raw `s16le` `24kHz` PCM output into a RIFF WAV header).
+- **Files Affected**: `config/channel.yaml`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Wrapped raw `audio/l16` PCM from `gemini-3.1-flash-tts-preview` into valid RIFF WAV headers so `wave` stdlib & `ffmpeg` concat handle fallback audio seamlessly.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 3] - 2026-12-15 (Indian News Prototypes, Bilingual Mode, Live RSS Sources & Complete 16:9 Long-Form Briefing)
+- **Feature Added / Modified**:
+  - Updated `README.md`, `GUIDE.md`, `config/channel.yaml`, `config/sources.yaml`, `docs/architecture.md`, `docs/ROADMAP.md`, and `.agents/skills/tts-and-audio-mixing/SKILL.md`:
+    - Enabled 5 real curated RSS feeds in `config/sources.yaml` (`The Hindu - National`, `Indian Express - India`, `Economic Times - Tech`, `Livemint - News`, `BBC News - Technology`).
+    - Codified approved voice modes in `config/channel.yaml` and `README.md`: `en_audio_en_text` (`Kore`, primary approved English presenter) and `hi_audio_en_text` (`Puck` Hindi audio + English on-screen text).
+    - Documented both `mews_9x16` Shorts/Reels and `briefing_16x9` Long-Form Evening Briefing presets, headless Edge HTML-to-PNG rendering for Devanagari shaping, and automatic `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` `429` fallback (`10 RPD` Free Tier cap observed).
+  - Generated and verified 4 Indian news video prototypes in `output/samples/`:
+    - `sample7_india_english_9x16.mp4` (`22.60s`, `Kore` English, live The Hindu Bengaluru story).
+    - `sample8_india_hindi_9x16.mp4` (`21.33s`, `Puck` Hindi + Edge-shaped Devanagari overlays).
+    - `sample9_hindi_audio_english_text_9x16.mp4` (`21.33s`, `Puck` Hindi audio + English headlines/cards/captions).
+    - `sample10_full_briefing_16x9.mp4` (`82.18s` / `1m22s`, `1920x1080`, `11.6 MB`, 4 real stories from ET Tech, Indian Express & Livemint + `sample10_thumbnail.png`, `sample10_captions.srt`, and `sample10_metadata.json`).
+- **Files Affected**: `README.md`, `GUIDE.md`, `config/channel.yaml`, `config/sources.yaml`, `docs/architecture.md`, `docs/ROADMAP.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: Added `briefing_16x9` preset, `language_mode` config keys, and per-story TTS batching + `429` model fallback.
+- **Bugs Fixed**: Resolved Windows Pillow missing `raqm` Devanagari shaping via headless Edge sprite sheets; resolved TTS `429` daily quota block via automatic `gemini-3.8-flash-lite-tts` fallback.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 2] - 2026-12-15 (Architecture Alignment, Environment Verification & `@mewsinsta`-Style Sample Prototypes)
+- **Feature Added / Modified**: Completed Phase 0 Task 0.1 environment setup (`.venv`, `google-genai`, `imageio-ffmpeg` bundling `ffmpeg 9.0.2`), verified live APIs (`BBC Technology RSS`, `Pixabay`, `Unsplash`, `gemini-3.5-flash-lite`, `gemini-3.8-flash-tts`), generated 6 playable sample videos in `output/samples/` (including `sample6_mews_style_9x16.mp4` modeled on `@mewsinsta`), and updated project documentation & starter config templates for editing before coding:
+  - Added `imageio-ffmpeg>=0.6.0` to `requirements.txt`.
+  - Updated `README.md`, `GUIDE.md`, `docs/architecture.md`, `docs/ROADMAP.md`, `.agents/skills/safe-visual-sourcing/SKILL.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, and `config/channel.yaml` to codify the **`mews_9x16` 70/30 visual template** (top visual zone + magenta-pill karaoke captions + solid black lower-third with `[BRAND]` badge, white highlight-strip headline, and red-to-purple bottom gradient bar + dark maroon yellow-italic emphasis cards), `wave` stdlib audio-first timing, Pillow-to-`ffmpeg` frame piping, and mockup/green-screen image filtering.
+  - Checked off **Task 0.1** in `docs/ROADMAP.md`.
+- **Files Affected**: `README.md`, `GUIDE.md`, `requirements.txt`, `config/channel.yaml`, `docs/architecture.md`, `docs/ROADMAP.md`, `.agents/skills/safe-visual-sourcing/SKILL.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: Default `config/channel.yaml` switched to `style_preset: "mews_9x16"` (`1080x1920`, `gemini-3.5-flash-lite`, `Puck`, `pixabay`/`unsplash`).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 1] - 2026-11-30 (Project Foundation: Governance, Skills, Resource Layout Guide, Config Scaffolds & Roadmap)
+- **Feature Added / Modified**: Initialized the complete non-code governance, documentation, skill, and configuration scaffolding for the daily 6:00 PM -> 7:00 PM stock-visual + AI-voiceover YouTube news pipeline:
+  - Authored [`AGENTS.md`](AGENTS.md) and [`agent.md`](agent.md) establishing the Golden Rules, local-only git commit policy, incremental 1–2 subtask slicing protocol, news fact-grounding invariant, and strict prohibition on scraping copyrighted news photos.
+  - Authored [`GUIDE.md`](GUIDE.md) as the single-source-of-truth Resource & Directory Map so AI agents jump directly to exact locations without scanning the workspace.
+  - Created four workspace-discoverable Antigravity skills under `.agents/skills/`: `daily-news-runbook`, `safe-visual-sourcing`, `tts-and-audio-mixing`, and `slice-workflow`.
+  - Created [`README.md`](README.md), [`Changes_logs.md`](Changes_logs.md), [`Changes_logs_old.md`](Changes_logs_old.md), [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), [`task_new.md`](task_new.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), [`docs/README.md`](docs/README.md), [`docs/architecture.md`](docs/architecture.md), and [`docs/copyright_and_policy.md`](docs/copyright_and_policy.md).
+  - Created repo hygiene and starter configuration templates: `.gitignore`, `.env.example`, `requirements.txt`, `requirements-dev.txt`, `config/channel.yaml`, `config/sources.yaml`, `config/pronunciation.json`, and directory placeholders for `assets/`, `output/`, `src/`, and `tests/`.
+- **Files Affected**: `AGENTS.md`, `agent.md`, `GUIDE.md`, `README.md`, `Changes_logs.md`, `Changes_logs_old.md`, `task_new.md`, `.gitignore`, `.env.example`, `requirements.txt`, `requirements-dev.txt`, `.agents/skills/*`, `config/*`, `docs/*`, `assets/*/.gitkeep`, `output/.gitkeep`, `src/.gitkeep`, `tests/.gitkeep`.
+- **Important Pipeline / Schema Changes**: Defined `stories.json`, `script.json`, and `manifest.json` stage contracts in `docs/architecture.md`.
+- **Bugs Fixed**: None (initial repository scaffolding).
+- **Breaking Changes**: None.
+
+---
+
+## Historical Changelog Archive Reference
+
+For entries older than the latest 15 implementations, see:
+- [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (or root pointer [`Changes_logs_old.md`](Changes_logs_old.md))

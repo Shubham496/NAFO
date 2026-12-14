@@ -1,0 +1,42 @@
+# Curated Allowlist of Trusted News Sources (Stage 1: gather.py)
+# Keep only reputable RSS/Atom feeds or official press portals.
+# Only text/headlines/links are extracted; embedded article images are NEVER used.
+
+sources:
+  - name: "The Hindu - National"
+    url: "https://www.thehindu.com/news/national/feeder/default.rss"
+    category: "india"
+    trust_tier: 1
+    enabled: true
+
+  - name: "Indian Express - India"
+    url: "https://indianexpress.com/section/india/feed/"
+    category: "india"
+    trust_tier: 1
+    enabled: true
+
+  - name: "Economic Times - Tech"
+    url: "https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms"
+    category: "tech"
+    trust_tier: 1
+    enabled: true
+
+  - name: "Livemint - News"
+    url: "https://www.livemint.com/rss/news"
+    category: "business"
+    trust_tier: 1
+    enabled: true
+
+  - name: "BBC News - Technology"
+    url: "https://feeds.bbci.co.uk/news/technology/rss.xml"
+    category: "tech"
+    trust_tier: 1
+    enabled: true
+
+filtering:
+  max_age_hours: 24
+  dedup_similarity_threshold: 0.75
+  blocked_keywords:
+    - "sponsored"
+    - "horoscope"
+    - "astrology"

@@ -1,0 +1,26 @@
+---
+name: tts-and-audio-mixing
+description: >-
+  Use this skill when generating narration voiceovers with Gemini TTS, maintaining a
+  consistent channel voice, handling news acronym pronunciation, and mixing/normalizing
+  final audio tracks with ffmpeg.
+---
+
+# TTS Voiceover & Audio Mixing
+
+## Voice Consistency & Pronunciation
+
+1. **Fixed Channel Narrator & Quota Fallback**: Use `gemini-3.8-flash-tts` (`Kore` for English, `Puck` for Hindi, or persistent `GEMINI_TTS_VOICE_ID`) and automatically fall back to `gemini-3.8-flash-lite-tts` on `429` daily quota limits (`10 RPD` on Free Tier) plus exponential backoff on RPM limits. Batch long-form narration per story rather than per 4-second beat to keep daily API calls low and pacing natural.
+2. **Pronunciation Pass First**: Before calling TTS, run text normalization using `config/pronunciation.json` to expand or respell tricky acronyms, stock tickers, currencies, and proper nouns (e.g., `SEBI`, `RBI`, `NVIDIA`, `₹1,200 Cr`).
+3. **Write for the Ear**: Keep narration sentences short, use natural punctuation for breathing room, and avoid dense parentheses or URLs in spoken text.
+
+## Audio-First Timing & Mixing Rules
+
+- **Generate per-beat WAV files** (`output/YYYY-MM-DD/audio/beat_01.wav`, etc.) and measure exact duration + speech active windows via Python `wave` stdlib (or `ffprobe`) *before* rendering video frames or aligning karaoke caption pills.
+- **Background Music Bed**: Keep subtle royalty-free music (e.g., YouTube Audio Library) at **-20 to -25 dB** below speech (or ducked during narration).
+- **Loudness Target**: Normalize final mixed audio to YouTube's standard **~`-14 LUFS`** (true peak `<= -1.0 dBTP`) using `ffmpeg` `loudnorm`.
+
+## Verification Steps
+
+- Measure each generated beat WAV with `wave` / `ffprobe` to ensure non-empty audio and capture exact `duration` in seconds.
+- Confirm final rendered `final.mp4` has an active AAC audio stream (`ffmpeg -i`) with no clipping.

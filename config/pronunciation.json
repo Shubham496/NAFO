@@ -1,0 +1,13 @@
+{
+  "_comment": "Maps acronyms, tickers, and proper nouns to spoken-friendly text before Gemini TTS.",
+  "exact_replacements": {
+    "RBI": "R B I",
+    "SEBI": "Sebby",
+    "GDP": "G D P",
+    "UPI": "U P I",
+    "AI": "A I",
+    "API": "A P I",
+    "NVIDIA": "En-vidia",
+    "Cr": "crore"
+  }
+}

@@ -1,0 +1,50 @@
+# Channel & Daily Pipeline Configuration (edit freely before Phase 0.2)
+channel:
+  name: "Daily Briefing" # Replace with your channel name
+  brand_badge: "TUBE" # Short 3-6 char badge shown above headlines
+  niche: "India, Tech & Business News"
+  timezone: "Asia/Kolkata"
+  gather_time: "18:00"
+  publish_time: "19:00"
+  lookback_hours: 24
+  stories_per_episode: 4
+
+scripting:
+  model: "gemini-3.5-flash-lite" # Verified fast structured JSON script generation
+  max_beats_per_short: 4
+
+video:
+  # Supported presets: "mews_9x16" (Shorts/Reels) or "briefing_16x9" (Long-Form Roundup)
+  style_preset: "mews_9x16"
+  width: 1080
+  height: 1920
+  visual_zone_height: 1240 # Used by mews_9x16 (top ~65% visual, bottom ~35% black lower-third)
+  long_form_width: 1920
+  long_form_height: 1080
+  fps: 30
+  beat_min_sec: 3.0
+  beat_max_sec: 5.5
+  ken_burns_zoom: 1.09
+  caption_style: "karaoke_magenta_pill" # "karaoke_magenta_pill" or "bottom_bar"
+
+audio:
+  tts_model: "gemini-3.8-flash-tts"
+  tts_draft_model: "gemini-3.8-flash-lite-tts"
+  # Language modes: "en_audio_en_text" (Kore) | "hi_audio_en_text" (Puck)
+  language_mode: "hi_audio_en_text"
+  tts_voice_en: "Kore" # Approved English presenter voice
+  tts_voice_hi: "Puck" # Tested Hindi presenter voice
+  tts_retry_max: 4
+  tts_retry_backoff_sec: 15
+  target_lufs: -14.0
+  true_peak_db: -1.0
+  music_volume_db: -22.0
+  gap_between_beats_sec: 0.15
+  gap_between_stories_sec: 0.45
+
+visuals:
+  primary_provider: "pixabay"
+  fallback_provider: "unsplash"
+  allow_scraped_news_images: false # MUST stay false (copyright invariant)
+  min_stock_width: 1080
+  min_stock_height: 1080

@@ -11,8 +11,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 0.3**: Define core typed data models (`StoryItem`, `ScriptBeat`, `EpisodeScript`, `VisualAsset`, `EpisodeManifest`) and unit tests in `tests/test_config_and_schemas.py`.
 
 ## Phase 1: News Gatherer & Deduplication (6:00 – 6:05 PM Stage)
-- [ ] **Task 1.1**: Implement RSS & news feed fetcher in `src/gather.py` with strict **last-24-hours** timestamp filtering (timezone-aware).
-- [ ] **Task 1.2**: Add story clustering/deduplication across sources, keyword/source-tier ranking, and output `output/YYYY-MM-DD/stories.json` with tests.
+- [x] **Task 1.1**: Implement RSS & news feed fetcher in `src/gather.py` with strict **last-24-hours** timestamp filtering (timezone-aware).
+- [x] **Task 1.2**: Add story clustering/deduplication across sources, keyword/source-tier ranking, and output `output/YYYY-MM-DD/stories.json` with tests.
 
 ## Phase 2: Fact-Grounded Scriptwriter & Human Review Gate (6:05 – 6:15 PM Stage)
 - [ ] **Task 2.1**: Implement `src/scriptwriter.py` using `google-genai` (`gemini-3.5-flash-lite` structured JSON schema) to generate beat-by-beat scripts strictly grounded in `stories.json` with source URLs per beat.

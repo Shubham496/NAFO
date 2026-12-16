@@ -8,7 +8,7 @@
 > For **how AI agents work** (Golden Rules, git boundaries, copyright/fact-grounding rules), see [`AGENTS.md`](AGENTS.md).
 > For recent implementation history, see [`Changes_logs.md`](Changes_logs.md).
 >
-> *Status*: Phase 0 Complete (`src/config_loader.py` + `src/schemas.py` + Git initialized; next: Task 1.1) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
+> *Status*: Phase 1 Complete (`src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 2.1) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
 
 ---
 
@@ -97,7 +97,7 @@ TubeProject/
 │   └── pipeline.py                  # CLI orchestrator & stage runner
 │
 ├── output/                          # Daily generated episode folders [GIT-IGNORED]
-│   ├── samples/                     # 14 verified style/format/voice prototypes (sample1..sample14)
+│   ├── samples/                     # 15 verified style/format/voice prototypes (sample1..sample15)
 │   └── YYYY-MM-DD/                  # Isolated workspace per daily run
 │       ├── stories.json             # Raw deduplicated news items from Stage 1
 │       ├── script.json              # Approved beat-by-beat script & source URLs
@@ -112,6 +112,7 @@ TubeProject/
 └── tests/                           # Automated pytest suite
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
+    ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
     └── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
 ```
 

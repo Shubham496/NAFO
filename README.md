@@ -3,7 +3,7 @@
 An automated, human-reviewed daily YouTube Shorts / Reels & news briefing pipeline built in Python.  
 Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **`@mewsinsta`-inspired 70/30 visual template**, **copyright-safe stock images, locally rendered branded graphics, `ffmpeg` motion/mixing, and expressive Gemini TTS voiceover**.
 
-> **Status**: Git initialized on `master`; **Phase 0 Complete** (`src/config_loader.py`, `src/schemas.py`, `pytest`/`flake8`/`black`). `output/samples/` contains 14 verified prototypes (including low-resource 1-call TTS + `h264_amf` [`sample14_low_resource_hindi_16x9.mp4`](output/samples/sample14_low_resource_hindi_16x9.mp4)) and [`output/2026-12-15/final.mp4`](output/2026-12-15/final.mp4) (`briefing_16x9`, `hi_audio_en_text`) is verified. Next roadmap step: **Task 1.1**.
+> **Status**: Git initialized on `master`; **Phase 1 Complete** (`src/config_loader.py`, `src/schemas.py`, `src/stock_catalog.py`, `src/gather.py`, `21` passing tests, `flake8`/`black`). `output/samples/` contains 15 verified prototypes (including ~9-min 8-chapter [`sample15_10min_hindi_16x9.mp4`](output/samples/sample15_10min_hindi_16x9.mp4)) and [`output/2026-12-15/final.mp4`](output/2026-12-15/final.mp4) (`briefing_16x9`, `hi_audio_en_text`) is verified. Next roadmap step: **Task 2.1**.
 
 ---
 

@@ -43,7 +43,7 @@ TubeProject/
 │
 ├── GUIDE.md                         # THIS FILE — single-source-of-truth resource layout & specs
 ├── AGENTS.md                        # Authoritative AI Golden Rules, slicing protocol & safety invariants
-├── agent.md                         # Canonical redirect pointer to AGENTS.md
+├── agent.md                         # Project-grounded AI agent operating guide (complements AGENTS.md)
 ├── README.md                        # Top-level project overview, setup & quick navigation
 ├── Changes_logs.md                  # Active rolling changelog (latest 15 entries ONLY)
 ├── Changes_logs_old.md              # Pointer to docs/Changes_logs_old.md

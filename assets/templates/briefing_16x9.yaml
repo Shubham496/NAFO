@@ -1,0 +1,37 @@
+# Reusable 16:9 Briefing Template Specification (10-15 min target)
+preset: "briefing_16x9"
+canvas:
+  width: 1920
+  height: 1080
+  fps: 30
+
+palette:
+  bg_dark: "#0A0C12"
+  bg_chapter: "#080A0E"
+  bg_stat: "#2C060E"
+  accent_gold: "#EBB319"
+  accent_magenta: "#D926AA"
+  text_primary: "#FFFFFF"
+  text_muted: "#C3CAD6"
+  lower_third_rgba: [10, 12, 16, 215]
+
+reusable_assets:
+  intro_bumper: "assets/brand/intro_bumper.mp4"
+  outro_bumper: "assets/brand/outro_bumper.mp4"
+  logo_badge: "assets/brand/logo_badge.png"
+  frames_dir: "assets/brand/frames"
+
+animations:
+  photo_motions: ["zoom_in", "zoom_out", "pan_left", "pan_right", "ken_burns_diag"]
+  chapter_transition: "fade"
+  transition_sec: 0.30
+  stat_counter_ramp_sec: 0.60
+  lower_third_slide_sec: 0.30
+
+encoding:
+  preferred_encoder: "h264_amf"
+  fallback_encoder: "libx264"
+  rate_control: "vbr_peak"
+  target_bitrate: "2500k"
+  max_bitrate: "4000k"
+  chunk_by_chapter: true

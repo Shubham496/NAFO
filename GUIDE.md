@@ -69,10 +69,12 @@ TubeProject/
 │   └── pronunciation.json           # Acronym, ticker & proper-noun phonetic map for TTS
 │
 ├── assets/                          # Static reusable channel assets
-│   ├── brand/                       # Intro/outro bumpers, watermark/logo, card templates
+│   ├── brand/                       # Intro/outro bumpers, watermark/logo, reusable frames/
+│   ├── templates/                   # Declarative layout & animation specs (briefing_16x9.yaml)
 │   ├── fonts/                       # Bundled TTF/OTF fonts for cards, thumbnails & captions
 │   ├── music/                       # Royalty-free background news beds (e.g. YouTube Audio Library)
-│   └── cache/                       # Downloaded stock image cache [GIT-IGNORED]
+│   ├── stock/                       # Categorized stock library + SQLite FTS5 catalog.db [GIT-IGNORED media]
+│   └── cache/                       # Temporary download scratch cache [GIT-IGNORED]
 │
 ├── docs/                            # Deep-dive documentation & archives
 │   ├── README.md                    # Central documentation index
@@ -85,6 +87,7 @@ TubeProject/
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── schemas.py                   # Core Pydantic stage contracts (stories, script, manifest)
+│   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
 │   ├── scriptwriter.py              # Stage 2: Fact-grounded beat script & metadata generation
 │   ├── tts.py                       # Stage 3: Pronunciation pass + Gemini TTS + ffprobe durations
@@ -108,7 +111,8 @@ TubeProject/
 │
 └── tests/                           # Automated pytest suite
     ├── test_config_loader.py        # Unit tests for config validation & env settings
-    └── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
+    ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
+    └── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
 ```
 
 ---

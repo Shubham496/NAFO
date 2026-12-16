@@ -20,16 +20,17 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [ ] **Task 2.3**: Add interactive/CLI human review gate (`approve_script`) saving human-verified `script.json` before rendering proceeds.
 
 ## Phase 3: Expressive TTS Voiceover & Timing (Audio-First Stage)
-- [ ] **Task 3.1**: Implement TTS helper in `src/tts.py` using `gemini-3.8-flash-tts` supporting `en_audio_en_text` (`Kore`), `hi_audio_en_text` (`Puck` Hindi audio + English visuals), optional `GEMINI_TTS_VOICE_ID`, strict HTTP timeouts, and `429` retry-with-backoff.
+- [ ] **Task 3.1**: Implement TTS helper in `src/tts.py` using `gemini-3.8-flash-tts` (mandatory `hi_audio_en_text` `Puck` default, 3-tier fallback, `single_batch` + DP silence splitting, optional `GEMINI_TTS_VOICE_ID`, strict HTTP timeouts, and `429` fail-fast).
 - [ ] **Task 3.2**: Generate per-beat/per-story WAV audio files, measure exact durations + speech envelopes via `wave` / `ffmpeg`, and write timing metadata into `manifest.json` + tests.
 
-## Phase 4: Copyright-Safe Visuals & Branded Cards
-- [ ] **Task 4.1**: Implement `src/visuals.py` stock image fetcher (Pixabay / Unsplash / Pexels) enforcing orientation (`9:16` or `16:9`), minimum resolution, caching, and license logging.
-- [ ] **Task 4.2**: Add Pillow-based branded card & template renderer (`mews_9x16` 70/30 black lower-third, `[BRAND]` badge, white-strip headlines, maroon yellow-italic emphasis cards, bottom gradient bar).
-- [ ] **Task 4.3**: Add automated visual QA filter (rejecting green-screen mockups, watermarks, or off-topic stock photos via `gemini-3.5-flash-lite` / heuristics before render).
+## Phase 4: Copyright-Safe Visuals, Stock Catalog & Branded Templates
+- [x] **Task 4.0**: Implement `src/stock_catalog.py` (SQLite + FTS5 searchable library `assets/stock/catalog.db`, category folders, `<category>__<slug>__<aspect>__<provider>_<id>.ext` nomenclature, LRU reuse) + `assets/templates/briefing_16x9.yaml` + unit tests in `tests/test_stock_catalog.py`.
+- [ ] **Task 4.1**: Implement `src/visuals.py` local-first stock image resolver (query `StockCatalog` FTS5 first, then Pixabay / Unsplash / Pexels) enforcing orientation (`9:16` or `16:9`), minimum resolution, caching, and license logging.
+- [ ] **Task 4.2**: Add Pillow-based branded card & reusable template renderer (`assets/brand/frames/`, `assets/templates/`, `mews_9x16` + `briefing_16x9` chapter cards, maroon stat cards, timeline/split cards).
+- [ ] **Task 4.3**: Add automated visual QA filter (rejecting green-screen mockups, watermarks, cartoons, or off-topic stock photos via heuristics / `gemini-3.5-flash-lite` and marking rejected items in `catalog.db`).
 
-## Phase 5: Frame-Piped `ffmpeg` Assembler, Karaoke Captions & Audio Mix
-- [ ] **Task 5.1**: Implement `src/assembler.py` piping Pillow Ken Burns frames + magenta-pill word-by-word karaoke captions directly into `ffmpeg` locked to exact WAV durations.
+## Phase 5: `ffmpeg`-Native GPU Assembler, Animations & Audio Mix
+- [ ] **Task 5.1**: Implement `src/assembler.py` with per-chapter `ffmpeg` segment rendering (C-level `zoompan`/`crop` Ken Burns, `xfade` transitions, slide-in overlays, animated stat counters, `h264_amf` GPU encoding) + fast `-c copy` concat for 10–15 min targets.
 - [ ] **Task 5.2**: Add audio mixer (background music bed ducked `-22 dB` under speech + `-14 LUFS` `loudnorm`) and `.srt` export.
 - [ ] **Task 5.3**: Implement `src/thumbnail.py` generating `1280x720` high-contrast episode thumbnails.
 

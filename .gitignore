@@ -31,6 +31,11 @@ output/
 !output/.gitkeep
 assets/cache/
 !assets/cache/.gitkeep
+assets/stock/*.db*
+assets/stock/**/*.jpg
+assets/stock/**/*.jpeg
+assets/stock/**/*.png
+assets/stock/**/*.webp
 *.mp4
 *.mov
 *.mkv

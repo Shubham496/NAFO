@@ -8,7 +8,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 ## Phase 0: Environment, Config & Core Schemas
 - [x] **Task 0.1**: Initialize Python `.venv`, install `requirements.txt` & `requirements-dev.txt`, verify `imageio-ffmpeg` (`ffmpeg 9.0.2`) and `.env` loading.
 - [x] **Task 0.2**: Implement `src/config_loader.py` with Pydantic/dataclass validation for `.env`, `config/channel.yaml`, `config/sources.yaml`, and `config/pronunciation.json`.
-- [ ] **Task 0.3**: Define core typed data models (`StoryItem`, `ScriptBeat`, `EpisodeScript`, `VisualAsset`, `EpisodeManifest`) and unit tests in `tests/test_config_and_schemas.py`.
+- [x] **Task 0.3**: Define core typed data models (`StoryItem`, `ScriptBeat`, `EpisodeScript`, `VisualAsset`, `EpisodeManifest`) and unit tests in `tests/test_config_and_schemas.py`.
 
 ## Phase 1: News Gatherer & Deduplication (6:00 – 6:05 PM Stage)
 - [ ] **Task 1.1**: Implement RSS & news feed fetcher in `src/gather.py` with strict **last-24-hours** timestamp filtering (timezone-aware).

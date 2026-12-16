@@ -30,7 +30,8 @@ video:
 audio:
   tts_model: "gemini-3.8-flash-tts"
   tts_draft_model: "gemini-3.8-flash-lite-tts"
-  # Language modes: "en_audio_en_text" (Kore) | "hi_audio_en_text" (Puck)
+  # MANDATORY HARDLINE RULE: Keep "hi_audio_en_text" (Hindi audio `Puck` + English text)
+  # Only use "en_audio_en_text" (`Kore`) if explicitly requested by the owner.
   language_mode: "hi_audio_en_text"
   tts_voice_en: "Kore" # Approved English presenter voice
   tts_voice_hi: "Puck" # Tested Hindi presenter voice

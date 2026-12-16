@@ -29,7 +29,7 @@
 - **LLM & TTS SDK**: `google-genai` (`gemini-3.5-flash-lite` for fast JSON scripting & relevance filtering; `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview` fallback for narration & Voice Design)
 - **Video & Audio Engine**: `imageio-ffmpeg` (`ffmpeg 9.0.2`) + Python `wave` stdlib (audio-first exact timing, Pillow-to-`ffmpeg` rawvideo frame piping for Ken Burns + karaoke captions, `-14 LUFS` `loudnorm`, music ducking)
 - **HTML/CSS Overlay Renderer *(optional)*:** Microsoft Edge headless (`--headless=new --default-background-color=00000000`) for multi-script/CSS sprite sheets when complex text shaping is needed
-- **Language Modes**: `en_audio_en_text` (`Kore`, primary approved voice) and `hi_audio_en_text` (`Puck` Hindi audio + English on-screen headlines/cards/captions)
+- **Language Modes**: `hi_audio_en_text` (`Puck` Hindi audio + English on-screen headlines/cards/captions) is the **mandatory default**; `en_audio_en_text` (`Kore`) is only for explicit English overrides.
 - **News & HTTP**: `feedparser`, `httpx`, `beautifulsoup4` (text extraction only—never scraping article photos), `pyyaml`, `python-dotenv`, `pydantic`
 - **Graphics & Alignment**: `Pillow` (70/30 lower-thirds, white-strip headlines, maroon emphasis cards, karaoke pills, thumbnails), optional `faster-whisper` (word-level timestamps)
 - **Testing**: `pytest`
@@ -93,7 +93,7 @@ TubeProject/
 │   └── pipeline.py                  # CLI orchestrator & stage runner
 │
 ├── output/                          # Daily generated episode folders [GIT-IGNORED]
-│   ├── samples/                     # 11 verified style/format/voice prototypes (sample1..sample11)
+│   ├── samples/                     # 13 verified style/format/voice prototypes (sample1..sample13)
 │   └── YYYY-MM-DD/                  # Isolated workspace per daily run
 │       ├── stories.json             # Raw deduplicated news items from Stage 1
 │       ├── script.json              # Approved beat-by-beat script & source URLs
@@ -134,3 +134,4 @@ TubeProject/
 3. **Audio-First Assembly**: Exact visual segment durations are derived from `ffprobe` measurements of generated TTS files, never hardcoded.
 4. **Human Gate Before Public Release**: Scripts (fact check) and final renders (QA watch) require human sign-off before public YouTube release.
 5. **Strict Secrets Hygiene**: All API keys and tokens live in `.env` (git-ignored) and are documented without values in `.env.example`.
+6. **Mandatory Hindi Voiceover**: All generated videos must use **Hindi audio** (`hi_audio_en_text`, `Puck`) unless the owner explicitly overrides it; celebrity/gossip items are filtered out silently via `config/sources.yaml`.

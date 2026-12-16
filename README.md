@@ -3,7 +3,7 @@
 An automated, human-reviewed daily YouTube Shorts / Reels & news briefing pipeline built in Python.  
 Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **`@mewsinsta`-inspired 70/30 visual template**, **copyright-safe stock images, locally rendered branded graphics, `ffmpeg` motion/mixing, and expressive Gemini TTS voiceover**.
 
-> **Status**: Git initialized on `master`; Phase 0 **Task 0.2** (`src/config_loader.py`, Pydantic config validation, `pytest`/`flake8`/`black`) is complete. `output/samples/` contains 11 verified prototypes and [`output/2026-12-15/final.mp4`](output/2026-12-15/final.mp4) (`briefing_16x9`, `hi_audio_en_text`) is rendered and verified. Next roadmap step: **Task 0.3**.
+> **Status**: Git initialized on `master`; Phase 0 **Task 0.2** (`src/config_loader.py`, Pydantic config validation, `pytest`/`flake8`/`black`) is complete. `output/samples/` contains 13 verified prototypes (including `@PowerTrain`-style cross-category highlights in [`output/samples/sample13_powertrain_style_hindi_16x9.mp4`](output/samples/sample13_powertrain_style_hindi_16x9.mp4)) and [`output/2026-12-15/final.mp4`](output/2026-12-15/final.mp4) (`briefing_16x9`, `hi_audio_en_text`) is rendered and verified. Next roadmap step: **Task 0.3**.
 
 ---
 
@@ -15,11 +15,11 @@ Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **
 * **Bottom ~35% Black Lower-Third**: Crisp white-bordered **`[BRAND]`** badge, per-line tight **white highlight-strip headline** (black bold sans-serif), and a **red → magenta → purple** bottom gradient bar.
 
 ### 2. `briefing_16x9` Long-Form Evening Briefing (`1920×1080`, Multi-Story Roundup)
-* **Complete Daily Episode**: Intro hook → **3–5 curated stories** separated by branded story cards → stock B-roll with Ken Burns motion + lower-third source bars + maroon stat callouts → outro + synced `.srt` captions + `1280×720` thumbnail.
+* **Complete Daily Episode (`@PowerTrain`-inspired clean structure)**: Intro card → **3–5 curated non-celebrity stories** separated by bold black chapter divider cards → Ken Burns stock photos + lower-third source bars + maroon stat callouts → outro + synced `.srt` captions + `1280×720` 4-panel collage thumbnail.
 
-### Approved Voice & Text Modes
-* **Primary English Mode** *(approved)*: **`Kore`** (`gemini-3.8-flash-tts`) crisp Indian English narration + English headlines, maroon cards, and captions.
-* **Bilingual Mode (`hi_audio_en_text`)**: Hindi narration (`Puck`, `gemini-3.8-flash-tts`) paired with **English on-screen headlines, stat cards, and captions**.
+### Mandatory Voice & Text Mode
+* **Mandatory Default (`hi_audio_en_text`)**: **Hindi narration (`Puck`, `gemini-3.8-flash-tts`)** paired with **English on-screen headlines, chapter cards, stat cards, and captions**. All videos must use Hindi audio unless explicitly overridden.
+* **English Override (`en_audio_en_text`)**: **`Kore`** (`gemini-3.8-flash-tts`) crisp Indian English narration — used only when explicitly requested.
 
 ---
 

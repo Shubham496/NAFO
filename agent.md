@@ -13,12 +13,12 @@
 
 - **Supported Video Formats**:
   - `mews_9x16` (`1080x1920`, `30 fps`): Top ~65% visual zone (`1080x1240` Ken Burns stock photos + `#2C060E` maroon emphasis cards), active-word magenta-pill (`#D926AA`) karaoke captions, solid black lower-third with `[BRAND]` badge, white highlight-strip headlines, and a red-magenta-purple bottom bar.
-  - `briefing_16x9` (`1920x1080`, `30 fps`): Multi-story evening roundup (intro card -> 3–5 curated stories with source tags and stat callouts -> outro, `.srt` captions, and `1280x720` thumbnail).
-- **Approved Voice & Language Modes**:
-  - `hi_audio_en_text` *(current default)*: Hindi narration (`Puck`) + English on-screen headlines, stat cards, and captions.
-  - `en_audio_en_text`: English narration (`Kore`) + English on-screen text.
+  - `briefing_16x9` (`1920x1080`, `30 fps`): Multi-story evening roundup / `@PowerTrain` (2017)-inspired highlights format (intro card -> 3–5 curated non-celebrity stories with black chapter divider cards, slow Ken Burns stock photos, maroon stat callouts, lower-third source bars -> outro, `.srt` captions, and `1280x720` 4-panel collage thumbnail).
+- **Mandatory Voice & Language Mode (Hardline Rule)**:
+  - `hi_audio_en_text` *(MANDATORY DEFAULT)*: **Hindi narration (`Puck`)** paired with English on-screen headlines, chapter cards, stat cards, and captions. **Never generate English audio** (or fall back to English local TTS) unless the user explicitly asks for English in that prompt.
+  - `en_audio_en_text` (`Kore`): Permitted **only** when explicitly requested by the user.
 - **Implemented vs. Pending (`docs/ROADMAP.md`)**:
-  - **Done (Phase 0.1–0.2)**: `.venv` (Python `3.10.11`, `imageio-ffmpeg` bundling `ffmpeg 9.0.2`), [`pyproject.toml`](pyproject.toml), [`.flake8`](.flake8), [`src/__init__.py`](src/__init__.py), [`src/config_loader.py`](src/config_loader.py) (Pydantic v2 validation for `.env`, `channel.yaml`, `sources.yaml`, `pronunciation.json`), [`tests/test_config_loader.py`](tests/test_config_loader.py) (8 unit tests), 11 sample prototypes in `output/samples/`, and the verified `output/2026-12-15/final.mp4` live briefing.
+  - **Done (Phase 0.1–0.2)**: `.venv` (Python `3.10.11`, `imageio-ffmpeg` bundling `ffmpeg 9.0.2`), [`pyproject.toml`](pyproject.toml), [`.flake8`](.flake8), [`src/__init__.py`](src/__init__.py), [`src/config_loader.py`](src/config_loader.py) (Pydantic v2 validation for `.env`, `channel.yaml`, `sources.yaml`, `pronunciation.json`), [`tests/test_config_loader.py`](tests/test_config_loader.py) (8 unit tests), 13 sample prototypes in `output/samples/` (including `sample13_powertrain_style_hindi_16x9.mp4`), and the verified `output/2026-12-15/final.mp4` live briefing.
   - **Next Pending Slice**: **Task 0.3** (core typed schemas `StoryItem`, `ScriptBeat`, `EpisodeScript`, `VisualAsset`, `EpisodeManifest` + tests), followed by Phases 1–6 (`gather.py`, `scriptwriter.py`, `tts.py`, `visuals.py`, `assembler.py`, `thumbnail.py`, `pipeline.py`).
 
 ---
@@ -68,9 +68,9 @@ Key verified technical constraints from prototype runs:
   - Apply `exact_replacements` from `config/pronunciation.json` before synthesis.
   - Call `models.generate_content` with `httpx.Client(timeout=30.0)` and `HttpRetryOptions(attempts=1)` so `429` quota limits fail fast (do **not** use `interactions.create`, which can hang on `429`).
   - Fall back across `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview`; wrap raw `s16le` `24kHz` PCM responses in a RIFF WAV header when needed, and batch narration per story to conserve `10 RPD` free-tier quotas.
-- **Audio-First Assembly (`ffmpeg 9.0.2` via `imageio-ffmpeg`)**:
-  - Measure generated WAV durations via Python `wave` stdlib or `ffprobe` *before* frame rendering.
-  - Pipe Pillow `RGB` frames directly into `ffmpeg` (`-f rawvideo -pix_fmt rgb24 -i pipe:0`), change visuals every `3–6s`, duck background music (`assets/music/`) at `-22 dB`, and normalize to `-14 LUFS` (`TP <= -1.0 dBTP`).
+  - **Mandatory Hindi Narration**: Always synthesize **Hindi** spoken audio (`Puck`, `hi_audio_en_text`). Never substitute English TTS (cloud or local) unless explicitly instructed.
+- **Audio-First Assembly (`ffmpeg 9.0.2` via `imageio-ffmpeg`, 100% Local Python)**:
+  - All video rendering/editing runs locally on CPU—never call AI video-generation APIs. Pre-fit stock photos once (`1.10x`) before Ken Burns cropping, measure WAV durations via `wave` stdlib/`ffprobe`, pipe Pillow `RGB` frames directly into `ffmpeg` (`-f rawvideo -pix_fmt rgb24 -i pipe:0`), duck background music (`assets/music/`) at `-22 dB`, and normalize with `loudnorm=I=-14:TP=-1.0:LRA=7,aresample=44100`.
   - For Devanagari text overlays on Windows where Pillow lacks `raqm`, use headless Microsoft Edge (`--headless=new --default-background-color=00000000`).
 
 ---
@@ -82,3 +82,4 @@ Key verified technical constraints from prototype runs:
 3. **Human QA Gate**: Never auto-publish publicly to YouTube; scripts (`script.json`) and final renders (`final.mp4` + `thumbnail.png`) require human sign-off.
 4. **Local Git Commits Only**: **NEVER run `git push`** unless explicitly instructed by the owner. Stage and commit verified slices locally with conventional messages (`feat:`, `fix:`, `docs:`, `chore:`).
 5. **Rolling Changelog Maintenance**: After every meaningful slice, check off completed items in [`docs/ROADMAP.md`](docs/ROADMAP.md), prepend a structured entry to [`Changes_logs.md`](Changes_logs.md), and archive entries beyond the latest 15 into [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+6. **Mandatory Hindi Audio & Clean Content Filtering**: Spoken narration MUST be **Hindi** (`hi_audio_en_text`, `Puck`). Exclude celebrity/gossip news at the filter/selection layer (`config/sources.yaml`); never write meta-exclusion labels (e.g., *"no celeb news"*) onto video cards or scripts.

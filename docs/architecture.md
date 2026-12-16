@@ -87,14 +87,14 @@ Audit log & exact timeline used by `ffmpeg`:
 4. **Bottom Gradient Accent (`y = 1906..1920`)**: `14px` horizontal **red → magenta → purple** bar.
 
 ### `briefing_16x9` Long-Form Evening Briefing Preset (`1920x1080`, `30 fps`)
-1. **Structure**: Branded Intro Card -> **3–5 Stories** (Story Divider Card + 2–3 Ken Burns stock/stat beats per story with lower-third source tag + bottom caption pill) -> Branded Outro & Source Summary.
+1. **Structure (`@PowerTrain`-inspired clean chapters)**: Branded Intro Card -> **3–5 Non-Celebrity Stories** (Black Chapter Divider Card + Ken Burns stock photos + maroon stat callout card with lower-third source tag + bottom caption pill) -> Branded Outro & `1280x720` 4-panel collage thumbnail.
 2. **TTS Pacing & Rate-Limit Guard**: Generate narration per story using `models.generate_content` with an explicit `httpx.Client(timeout=30.0)` and `HttpRetryOptions(attempts=1)` (preventing `interactions.create` from stalling on `429` quota exhaustion), falling back cleanly across `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview` (wrapping raw `s16le` PCM into a RIFF WAV header when needed). Measure exact WAV duration via `wave` stdlib and subdivide story audio across visual beats cleanly so narration flows naturally without inter-sentence pauses.
-3. **Bilingual Support (`hi_audio_en_text`)**: Supports Hindi voiceover (`Puck`) paired with English on-screen headlines, stat cards, and captions—keeping visuals and typography consistent across languages.
+3. **Mandatory Hindi Narration (`hi_audio_en_text`)**: All videos **must** default to Hindi voiceover (`Puck`) paired with English on-screen headlines, chapter cards, stat cards, and captions—never generate English audio unless explicitly overridden by the owner.
 
 ### Rendering & Audio Mixing
-- **Pillow -> `ffmpeg` Frame Pipe**: Render composite `RGB` frames directly into `ffmpeg` (`-f rawvideo -pix_fmt rgb24 ... -i pipe:0`) for fast, pixel-accurate karaoke pills and smooth Ken Burns motion without complex `libass` / `zoompan` overhead.
+- **100% Local Pillow -> `ffmpeg` Frame Pipe**: Render composite `RGB` frames directly into `ffmpeg` (`-f rawvideo -pix_fmt rgb24 ... -i pipe:0`) on CPU for fast, pixel-accurate karaoke pills and smooth Ken Burns motion without AI video-generation calls or complex `libass` / `zoompan` overhead. Pre-fit stock photos once (`1.10x`) before per-frame cropping.
 - **Audio-First Timing**: Measure each beat WAV via Python `wave` stdlib (or `ffprobe`) *before* frame synthesis.
 - **Audio Mixing**:
   - Concatenate beat WAVs cleanly (optional `0.15s` breath between beats).
   - Mix royalty-free music bed from `assets/music/` at `-22 dB` relative to voice (or ducked).
-  - Apply `loudnorm=I=-14:TP=-1.0:LRA=7` on the final render.
+  - Apply `loudnorm=I=-14:TP=-1.0:LRA=7,aresample=44100` on the final render.

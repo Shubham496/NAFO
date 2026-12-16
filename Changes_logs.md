@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 8] - 2026-12-16 (Mandatory Hindi Audio Rule & `@PowerTrain`-Style `briefing_16x9` Docs Sync)
+- **Feature Added / Modified**:
+  - Enforced **Mandatory Hindi Narration (`hi_audio_en_text`, `Puck`)** as a hardline rule across [`AGENTS.md`](AGENTS.md), [`agent.md`](agent.md), [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), [`docs/architecture.md`](docs/architecture.md), [`config/channel.yaml`](config/channel.yaml), [`.agents/skills/tts-and-audio-mixing/SKILL.md`](.agents/skills/tts-and-audio-mixing/SKILL.md), and [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md)—prohibiting defaulting or falling back to English audio unless explicitly requested by the owner.
+  - Documented the verified `@PowerTrain` (2017)-inspired `briefing_16x9` cross-category highlights format (`sample13_powertrain_style_hindi_16x9.mp4`, `85.39s`, `Puck` Hindi audio + English chapter divider cards, Ken Burns stock photos, maroon stat cards, and `1280x720` 4-panel collage thumbnail), plus 100% local Pillow-to-`ffmpeg` frame piping (`1.10x` pre-fit + `aresample=44100`).
+  - Added silent celebrity/gossip topic filtering (`celebrity`, `bollywood`, `hollywood`, `gossip`) to [`config/sources.yaml`](config/sources.yaml) and prohibited meta-exclusion labels on screen.
+- **Files Affected**: `AGENTS.md`, `agent.md`, `GUIDE.md`, `README.md`, `docs/architecture.md`, `config/channel.yaml`, `config/sources.yaml`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `.agents/skills/daily-news-runbook/SKILL.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Prevented silent/accidental English TTS generation and removed meta-exclusion text from video cards.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 7] - 2026-12-16 (Project-Grounded `agent.md` Operating Guide)
 - **Feature Added / Modified**:
   - Replaced the minimal redirect stub in [`agent.md`](agent.md) with a project-grounded AI agent operating guide reflecting the verified codebase state (Python `3.10.11` `.venv`, `src/config_loader.py` & `tests/test_config_loader.py` through Task 0.2, `pyproject.toml`/`.flake8` tooling commands, `.agents/skills/` map, verified Gemini TTS 3-tier fallback & `ffmpeg` frame-piping constraints, and governance/git/copyright boundaries aligned with [`AGENTS.md`](AGENTS.md)).

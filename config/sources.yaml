@@ -40,3 +40,7 @@ filtering:
     - "sponsored"
     - "horoscope"
     - "astrology"
+    - "celebrity"
+    - "bollywood"
+    - "hollywood"
+    - "gossip"

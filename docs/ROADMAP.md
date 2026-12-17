@@ -15,8 +15,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 1.2**: Add story clustering/deduplication across sources, keyword/source-tier ranking, and output `output/YYYY-MM-DD/stories.json` with tests.
 
 ## Phase 2: Fact-Grounded Scriptwriter & Human Review Gate (6:05 – 6:15 PM Stage)
-- [ ] **Task 2.1**: Implement `src/scriptwriter.py` using `google-genai` (`gemini-3.5-flash-lite` structured JSON schema) to generate beat-by-beat scripts strictly grounded in `stories.json` with source URLs per beat.
-- [ ] **Task 2.2**: Add pronunciation normalizer (`config/pronunciation.json`) and generate `metadata.json` (title, description with source credits, hashtags/keywords, CTA) + unit tests.
+- [x] **Task 2.1**: Implement `src/scriptwriter.py` using `google-genai` (`gemini-3.5-flash-lite` structured JSON schema) to generate beat-by-beat scripts strictly grounded in `stories.json` with source URLs per beat.
+- [x] **Task 2.2**: Add pronunciation normalizer (`config/pronunciation.json`) and generate `metadata.json` (title, description with source credits, hashtags/keywords, CTA) + unit tests.
 - [ ] **Task 2.3**: Add interactive/CLI human review gate (`approve_script`) saving human-verified `script.json` before rendering proceeds.
 
 ## Phase 3: Expressive TTS Voiceover & Timing (Audio-First Stage)

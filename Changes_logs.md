@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 14] - 2026-12-17 (Stage 2 Fact-Grounded Scriptwriter, Pronunciation & Metadata — Tasks 2.1 & 2.2)
+- **Feature Added / Modified**:
+  - Implemented [`src/scriptwriter.py`](src/scriptwriter.py) (`generate_script_and_metadata`, `select_stories_for_episode`, `build_scriptwriter_prompt`, `assemble_episode_script`, `normalize_pronunciation`, `build_episode_metadata`, `EpisodeMetadata`, and `python -m src.scriptwriter` CLI) using `google-genai` structured output (`gemini-3.5-flash-lite`, 30s timeout, single retry) to generate beat-by-beat scripts strictly bound to `stories.json` IDs and verified source URLs.
+  - Enforced mandatory `hi_audio_en_text` (`Puck`) Hindi narration + English card/headline output, boundary-aware [`config/pronunciation.json`](config/pronunciation.json) normalization into `tts_text`, `approved=False` gate default, and `metadata.json` generation with `NAFO - NewsAndFactsOnly` title, chapters, verified source credits, CTA, hashtags, and `privacy_status: "private"`.
+  - Added 4 unit tests in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (30 total tests passing) and verified live execution via `python -m src.scriptwriter --date 2026-12-17 --stories 4` (`11` beats across `4` stories -> `output/2026-12-17/script.json` + `metadata.json`).
+  - Checked off **Tasks 2.1 & 2.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: Added `EpisodeMetadata` schema for `output/YYYY-MM-DD/metadata.json`.
+- **Bugs Fixed**: Removed `extra="forbid"` (`additionalProperties`) from the internal `_Llm*` structured-output Pydantic draft models so Gemini's `generation_config.response_schema` validator accepts the schema cleanly.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 13] - 2026-12-17 (Default Channel Theme Switched to `nafo_crimson_wire`)
 - **Feature Added / Modified**:
   - Switched the active channel theme across [`config/theme.yaml`](config/theme.yaml) (`active_theme: "nafo_crimson_wire"`), [`config/channel.yaml`](config/channel.yaml), [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml), and [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig.theme` default).

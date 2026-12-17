@@ -1,0 +1,296 @@
+"""Unit tests for Stage 2 scriptwriter, pronunciation pass, and metadata."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from src.config_loader import (
+    AppConfig,
+    ChannelConfig,
+    EnvSettings,
+    PronunciationConfig,
+    SourcesConfig,
+    default_project_root,
+    load_channel_config,
+)
+from src.schemas import EpisodeScript, StoriesBundle, StoryItem
+from src.scriptwriter import (
+    EpisodeMetadata,
+    _LlmBeatDraft,
+    _LlmEpisodeDraft,
+    _LlmStoryScriptDraft,
+    assemble_episode_script,
+    build_scriptwriter_prompt,
+    generate_script_and_metadata,
+    normalize_pronunciation,
+    select_stories_for_episode,
+)
+
+
+def _make_app_config(tmp_path: Path) -> AppConfig:
+    root = default_project_root()
+    channel_cfg: ChannelConfig = load_channel_config(root / "config" / "channel.yaml")
+    sources_cfg = SourcesConfig.model_validate(
+        {
+            "sources": [
+                {
+                    "name": "The Hindu",
+                    "url": "https://www.thehindu.com/news/national/feeder/default.rss",
+                    "category": "india",
+                    "trust_tier": 1,
+                    "enabled": True,
+                }
+            ],
+            "filtering": {
+                "max_age_hours": 24,
+                "dedup_similarity_threshold": 0.75,
+                "blocked_keywords": ["celebrity"],
+            },
+        }
+    )
+    pron_cfg = PronunciationConfig.model_validate(
+        {
+            "exact_replacements": {
+                "RBI": "R B I",
+                "AI": "A I",
+                "Cr": "crore",
+                "GDP": "G D P",
+            }
+        }
+    )
+    return AppConfig(
+        project_root=tmp_path,
+        env=EnvSettings(GEMINI_API_KEY="test-key", _env_file=None),
+        channel=channel_cfg,
+        sources=sources_cfg,
+        pronunciation=pron_cfg,
+    )
+
+
+def _sample_stories() -> list[StoryItem]:
+    now = datetime(2026, 12, 17, 6, 0, tzinfo=timezone.utc)
+    return [
+        StoryItem(
+            id="st_india_01",
+            title="India-EU FTA signed at Brussels summit",
+            source_name="The Hindu",
+            url="https://example.com/india-eu-fta",
+            published_at=now,
+            category="india",
+            trust_tier=1,
+            summary_text=(
+                "The trade pact covers 2 billion people and 25% of global GDP."
+            ),
+        ),
+        StoryItem(
+            id="st_india_02",
+            title="RBI updates UPI settlement limits",
+            source_name="Livemint",
+            url="https://example.com/rbi-upi",
+            published_at=now,
+            category="india",
+            trust_tier=1,
+            summary_text="RBI announced Rs 500 Cr liquidity framework.",
+        ),
+        StoryItem(
+            id="st_tech_01",
+            title="US states sue AI labs over safety",
+            source_name="BBC Technology",
+            url="https://example.com/ai-lawsuit",
+            published_at=now,
+            category="tech",
+            trust_tier=1,
+            summary_text="Lawsuit targets AI safety disclosures.",
+        ),
+    ]
+
+
+def _sample_llm_draft(story_ids: list[str]) -> _LlmEpisodeDraft:
+    return _LlmEpisodeDraft(
+        episode_title="India-EU Trade Deal & AI Safety Briefing",
+        intro_narration="नमस्कार, NAFO में आपका स्वागत है। पेश हैं आज की मुख्य खबरें।",
+        intro_on_screen="NAFO Daily Verified Briefing",
+        stories=[
+            _LlmStoryScriptDraft(
+                story_id=story_ids[0],
+                chapter_title="India-EU FTA Signed",
+                category="INDIA · TRADE",
+                beats=[
+                    _LlmBeatDraft(
+                        section="story",
+                        narration=(
+                            "भारत और यूरोपीय संघ ने ब्रसेल्स में FTA पर हस्ताक्षर किए।"
+                        ),
+                        on_screen_text="India and EU sign landmark FTA",
+                        visual_type="stock_photo",
+                        visual_query="cargo shipping port containers",
+                        motion="zoom_in",
+                    ),
+                    _LlmBeatDraft(
+                        section="context",
+                        narration="यह समझौता दुनिया की 25% GDP को कवर करता है।",
+                        on_screen_text="Covers 25% of global GDP",
+                        visual_type="stat_card",
+                        visual_query="global trade map",
+                        stat_value="25% GDP",
+                        stat_label="Global Share Covered",
+                        motion="static",
+                    ),
+                ],
+            ),
+            _LlmStoryScriptDraft(
+                story_id=story_ids[1],
+                chapter_title="US States Sue AI Labs",
+                category="TECH · POLICY",
+                beats=[
+                    _LlmBeatDraft(
+                        section="story",
+                        narration=(
+                            "अमेरिकी राज्यों ने AI सुरक्षा को लेकर मुकदमा दायर किया।"
+                        ),
+                        on_screen_text="US states sue over AI safety",
+                        visual_type="headline_card",
+                        visual_query="courthouse legal desk",
+                        motion="pan_left",
+                    ),
+                    _LlmBeatDraft(
+                        section="context",
+                        narration=(
+                            "कंपनियों से AI मॉडल के नुकसान की जवाबदेही मांगी गई है।"
+                        ),
+                        on_screen_text="Liability sought for AI harms",
+                        visual_type="stock_photo",
+                        visual_query="server room data center",
+                        motion="zoom_out",
+                    ),
+                ],
+            ),
+        ],
+        outro_narration="आज के लिए इतना ही। सही खबरों के लिए NAFO से जुड़ें।",
+        outro_on_screen="Subscribe to NAFO - NewsAndFactsOnly",
+        youtube_description=(
+            "Verified daily briefing covering the India-EU FTA and US AI lawsuit."
+        ),
+        tags=["NAFO", "India EU FTA", "AI Safety", "Daily Briefing"],
+    )
+
+
+def test_normalize_pronunciation_respects_boundaries() -> None:
+    """Acronyms expand cleanly without corrupting substrings in other words."""
+    pron = PronunciationConfig.model_validate(
+        {
+            "exact_replacements": {
+                "RBI": "R B I",
+                "AI": "A I",
+                "Cr": "crore",
+            }
+        }
+    )
+    text = "RBI and AI rules save 500 Cr while AIR and CRICKET remain unchanged."
+    result = normalize_pronunciation(text, pron)
+    assert result == (
+        "R B I and A I rules save 500 crore while AIR and CRICKET remain unchanged."
+    )
+
+
+def test_select_stories_balances_categories_and_prompt_enforces_hindi(
+    tmp_path: Path,
+) -> None:
+    """Story selection diversifies categories; prompt enforces Hindi + facts."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    bundle = StoriesBundle(
+        run_date=date(2026, 12, 17),
+        cutoff_utc=datetime(2026, 12, 16, 6, 0, tzinfo=timezone.utc),
+        stories=stories,
+    )
+    chosen = select_stories_for_episode(bundle, count=2)
+    assert [s.id for s in chosen] == ["st_india_01", "st_tech_01"]
+
+    prompt = build_scriptwriter_prompt(chosen, cfg)
+    assert "NAFO - NewsAndFactsOnly" in prompt
+    assert "hi_audio_en_text" in prompt
+    assert "st_india_01" in prompt
+    assert "st_tech_01" in prompt
+
+
+def test_generate_script_and_metadata_with_mock_client(tmp_path: Path) -> None:
+    """Stage 2 writes unapproved Hindi script.json and source-credited metadata.json."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    bundle = StoriesBundle(
+        run_date=date(2026, 12, 17),
+        cutoff_utc=datetime(2026, 12, 16, 6, 0, tzinfo=timezone.utc),
+        stories=[stories[0], stories[2]],
+    )
+    ep_dir = tmp_path / "output" / "2026-12-17"
+    ep_dir.mkdir(parents=True)
+    stories_path = ep_dir / "stories.json"
+    stories_path.write_text(bundle.model_dump_json(indent=2), encoding="utf-8")
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    mock_client = SimpleNamespace(
+        models=SimpleNamespace(
+            generate_content=lambda **kwargs: SimpleNamespace(
+                text=draft.model_dump_json()
+            )
+        )
+    )
+
+    script, metadata, script_path, meta_path = generate_script_and_metadata(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=ep_dir,
+        story_count=2,
+        client=mock_client,  # type: ignore[arg-type]
+    )
+
+    assert script_path.is_file()
+    assert meta_path.is_file()
+
+    loaded_script = EpisodeScript.model_validate_json(
+        script_path.read_text(encoding="utf-8")
+    )
+    loaded_meta = EpisodeMetadata.model_validate(
+        json.loads(meta_path.read_text(encoding="utf-8"))
+    )
+
+    assert loaded_script.approved is False
+    assert loaded_script.language_mode == "hi_audio_en_text"
+    assert loaded_script.voice == "Puck"
+    assert len(loaded_script.stories_used) == 2
+    assert len(loaded_script.beats) == 6
+    assert loaded_script.beats[2].tts_text == (
+        "यह समझौता दुनिया की 25% G D P को कवर करता है।"
+    )
+    assert loaded_script.beats[3].tts_text == (
+        "अमेरिकी राज्यों ने A I सुरक्षा को लेकर मुकदमा दायर किया।"
+    )
+    assert str(loaded_script.beats[1].source_url) == "https://example.com/india-eu-fta"
+    assert str(loaded_script.beats[3].source_url) == "https://example.com/ai-lawsuit"
+
+    assert loaded_meta.privacy_status == "private"
+    assert loaded_meta.language_mode == "hi_audio_en_text"
+    assert "NAFO:" in loaded_meta.title
+    assert "https://example.com/india-eu-fta" in loaded_meta.description
+    assert "https://example.com/ai-lawsuit" in loaded_meta.description
+    assert "#NAFO" in loaded_meta.hashtags
+    assert len(loaded_meta.chapters) == 4
+
+
+def test_assemble_rejects_unknown_story_id_and_missing_file(tmp_path: Path) -> None:
+    """Unknown story_id in LLM output and missing stories.json fail loudly."""
+    cfg = _make_app_config(tmp_path)
+    stories = [_sample_stories()[0]]
+    bad_draft = _sample_llm_draft(["hallucinated_id", "st_india_01"])
+
+    with pytest.raises(ValueError, match="unknown story_id"):
+        assemble_episode_script(bad_draft, stories, date(2026, 12, 17), cfg)
+
+    with pytest.raises(FileNotFoundError):
+        generate_script_and_metadata(tmp_path / "missing_stories.json", cfg)

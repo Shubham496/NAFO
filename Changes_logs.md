@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 13] - 2026-12-17 (Default Channel Theme Switched to `nafo_crimson_wire`)
+- **Feature Added / Modified**:
+  - Switched the active channel theme across [`config/theme.yaml`](config/theme.yaml) (`active_theme: "nafo_crimson_wire"`), [`config/channel.yaml`](config/channel.yaml), [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml), and [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig.theme` default).
+  - Regenerated active brand overlays & previews ([`assets/brand/logo_badge.png`](assets/brand/logo_badge.png), [`assets/brand/frames/frame_news_16x9.png`](assets/brand/frames/frame_news_16x9.png), [`assets/brand/frames/frame_news_9x16.png`](assets/brand/frames/frame_news_9x16.png), [`assets/brand/theme_preview.png`](assets/brand/theme_preview.png)) and comparison samples in `output/samples/themes/`.
+  - Updated [`tests/test_theme.py`](tests/test_theme.py) assertions for `nafo_crimson_wire` (26 total tests passing).
+- **Files Affected**: `config/theme.yaml`, `config/channel.yaml`, `assets/templates/briefing_16x9.yaml`, `src/config_loader.py`, `tests/test_theme.py`, `assets/brand/logo_badge.png`, `assets/brand/frames/frame_news_16x9.png`, `assets/brand/frames/frame_news_9x16.png`, `assets/brand/theme_preview.png`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: Default active theme changed from `nafo_midnight_gold` to `nafo_crimson_wire`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 12] - 2026-12-17 (NAFO - NewsAndFactsOnly Theme, Fonts, Color Palettes & Brand Assets)
 - **Feature Added / Modified**:
   - Updated [`config/channel.yaml`](config/channel.yaml) (`name: "NAFO - NewsAndFactsOnly"`, `brand_badge: "NAFO"`, `theme: "nafo_midnight_gold"`) and synced [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml).

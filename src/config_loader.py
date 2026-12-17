@@ -150,7 +150,7 @@ class ChannelMetaConfig(BaseModel):
 
     name: str = Field(min_length=1)
     brand_badge: str = Field(min_length=1, max_length=10)
-    theme: str = Field(default="nafo_midnight_gold", min_length=1)
+    theme: str = Field(default="nafo_crimson_wire", min_length=1)
     niche: str = Field(min_length=1)
     timezone: str
     gather_time: str

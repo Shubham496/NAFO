@@ -36,8 +36,9 @@ def test_nafo_channel_and_theme_configs_validate(
 
     assert cfg.channel.channel.name == "NAFO - NewsAndFactsOnly"
     assert cfg.channel.channel.brand_badge == "NAFO"
-    assert cfg.channel.channel.theme == "nafo_midnight_gold"
+    assert cfg.channel.channel.theme == "nafo_crimson_wire"
     assert cfg.theme is not None
+    assert cfg.theme.active_theme == "nafo_crimson_wire"
     assert cfg.theme.brand.channel_name == "NAFO - NewsAndFactsOnly"
     assert cfg.theme.brand.badge_text == "NAFO"
     assert len(cfg.theme.themes) >= 5
@@ -116,7 +117,8 @@ def test_generate_brand_assets_creates_expected_dimensions(tmp_path: Path) -> No
     root = default_project_root()
     theme_cfg = load_theme_config(root / "config" / "theme.yaml")
     resolved = resolve_theme(theme_cfg, project_root=root)
-    assert hex_to_rgb(resolved.palette.accent_primary) == (245, 183, 0)
+    assert resolved.name == "nafo_crimson_wire"
+    assert hex_to_rgb(resolved.palette.accent_primary) == (251, 191, 36)
 
     outputs = generate_brand_assets(theme_cfg, project_root=tmp_path)
     assert set(outputs) == {

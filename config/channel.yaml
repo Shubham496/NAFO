@@ -2,7 +2,7 @@
 channel:
   name: "NAFO - NewsAndFactsOnly"
   brand_badge: "NAFO" # Short 3-6 char badge shown above headlines
-  theme: "nafo_midnight_gold" # Theme preset defined in config/theme.yaml
+  theme: "nafo_crimson_wire" # Theme preset defined in config/theme.yaml
   niche: "India, Tech & Business News"
   timezone: "Asia/Kolkata"
   gather_time: "18:00"

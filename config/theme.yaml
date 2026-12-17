@@ -1,7 +1,7 @@
 # NAFO - NewsAndFactsOnly Theme, Font & Color Combination Configuration
 # Edit color tokens, typography stacks, or switch `active_theme` without code edits.
 
-active_theme: "nafo_midnight_gold"
+active_theme: "nafo_crimson_wire"
 
 brand:
   channel_name: "NAFO - NewsAndFactsOnly"

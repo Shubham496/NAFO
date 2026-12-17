@@ -24,6 +24,8 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from src.theme import ThemeConfig, load_theme_config
+
 _HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 _TZ_RE = re.compile(r"^[A-Za-z_]+(?:/[A-Za-z0-9_+-]+)*$")
 _PLACEHOLDER_VALUES = {
@@ -148,6 +150,7 @@ class ChannelMetaConfig(BaseModel):
 
     name: str = Field(min_length=1)
     brand_badge: str = Field(min_length=1, max_length=10)
+    theme: str = Field(default="nafo_midnight_gold", min_length=1)
     niche: str = Field(min_length=1)
     timezone: str
     gather_time: str
@@ -320,6 +323,7 @@ class AppConfig(BaseModel):
     channel: ChannelConfig
     sources: SourcesConfig
     pronunciation: PronunciationConfig
+    theme: Optional[ThemeConfig] = None
 
 
 def default_project_root() -> Path:
@@ -364,10 +368,13 @@ def load_config(
             resolved_env = candidate
 
     config_dir = root / "config"
+    theme_path = config_dir / "theme.yaml"
+    theme_cfg = load_theme_config(theme_path) if theme_path.is_file() else None
     return AppConfig(
         project_root=root,
         env=load_env_settings(resolved_env),
         channel=load_channel_config(config_dir / "channel.yaml"),
         sources=load_sources_config(config_dir / "sources.yaml"),
         pronunciation=load_pronunciation_config(config_dir / "pronunciation.json"),
+        theme=theme_cfg,
     )

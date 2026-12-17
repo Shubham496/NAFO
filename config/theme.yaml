@@ -1,0 +1,140 @@
+# NAFO - NewsAndFactsOnly Theme, Font & Color Combination Configuration
+# Edit color tokens, typography stacks, or switch `active_theme` without code edits.
+
+active_theme: "nafo_midnight_gold"
+
+brand:
+  channel_name: "NAFO - NewsAndFactsOnly"
+  badge_text: "NAFO"
+  tagline: "NEWS AND FACTS ONLY"
+  watermark_text: "NAFO | NEWS AND FACTS ONLY"
+
+fonts:
+  # Resolution order per role: checks `assets/fonts/` first, then Windows/system fonts.
+  display:
+    candidates:
+      - "assets/fonts/BarlowCondensed-Bold.ttf"
+      - "assets/fonts/SpaceGrotesk-Bold.ttf"
+      - "impact.ttf"
+      - "bahnschrift.ttf"
+      - "arialbd.ttf"
+  headline:
+    candidates:
+      - "assets/fonts/Inter-Bold.ttf"
+      - "assets/fonts/Roboto-Bold.ttf"
+      - "bahnschrift.ttf"
+      - "segoeuib.ttf"
+      - "arialbd.ttf"
+  body:
+    candidates:
+      - "assets/fonts/Inter-Regular.ttf"
+      - "assets/fonts/Roboto-Regular.ttf"
+      - "segoeui.ttf"
+      - "arial.ttf"
+  emphasis_italic:
+    candidates:
+      - "assets/fonts/Georgia-BoldItalic.ttf"
+      - "assets/fonts/Merriweather-BoldItalic.ttf"
+      - "georgiaz.ttf"
+      - "georgiai.ttf"
+      - "arialbi.ttf"
+  mono:
+    candidates:
+      - "assets/fonts/JetBrainsMono-Bold.ttf"
+      - "consolab.ttf"
+      - "consola.ttf"
+  devanagari:
+    candidates:
+      - "assets/fonts/NotoSansDevanagari-Bold.ttf"
+      - "Nirmala.ttc"
+
+typography:
+  scale_16x9:
+    channel_badge: 30
+    chapter_kicker: 30
+    chapter_title: 68
+    headline: 54
+    stat_value: 112
+    stat_label: 40
+    caption: 42
+    source_tag: 26
+    thumbnail_kicker: 54
+    thumbnail_title: 44
+  scale_9x16:
+    channel_badge: 28
+    chapter_kicker: 26
+    chapter_title: 56
+    headline: 48
+    stat_value: 92
+    stat_label: 36
+    caption: 46
+    source_tag: 24
+    thumbnail_kicker: 44
+    thumbnail_title: 38
+
+themes:
+  nafo_midnight_gold:
+    display_name: "NAFO Midnight Gold (Signature)"
+    description: "Obsidian broadcast base with signal gold, crisp white highlight bars, deep maroon stat cards, and magenta-crimson accents."
+    palette:
+      bg_dark: "#0A0D14"
+      bg_chapter: "#07090F"
+      bg_stat: "#330712"
+      bg_lower_third: "#0B0E16"
+      accent_primary: "#F5B700"
+      accent_secondary: "#D926AA"
+      accent_alert: "#E11D48"
+      text_primary: "#FFFFFF"
+      text_muted: "#C8D0DC"
+      text_on_light: "#0A0D14"
+      highlight_bar: "#FFFFFF"
+      badge_bg: "#0A0D14"
+      badge_border: "#F5B700"
+      gradient_start: "#E11D48"
+      gradient_mid: "#D926AA"
+      gradient_end: "#7C3AED"
+      lower_third_rgba: [10, 13, 20, 224]
+
+  nafo_crimson_wire:
+    display_name: "NAFO Crimson Wire (Breaking Desk)"
+    description: "High-urgency newsroom slate with editorial crimson, warm amber metrics, and stark monochrome contrast."
+    palette:
+      bg_dark: "#090B10"
+      bg_chapter: "#06080C"
+      bg_stat: "#3D0814"
+      bg_lower_third: "#0D1017"
+      accent_primary: "#FBBF24"
+      accent_secondary: "#EF4444"
+      accent_alert: "#DC2626"
+      text_primary: "#FFFFFF"
+      text_muted: "#CBD5E1"
+      text_on_light: "#090B10"
+      highlight_bar: "#FFFFFF"
+      badge_bg: "#991B1B"
+      badge_border: "#FFFFFF"
+      gradient_start: "#DC2626"
+      gradient_mid: "#F97316"
+      gradient_end: "#FBBF24"
+      lower_third_rgba: [9, 11, 16, 228]
+
+  nafo_civic_indigo:
+    display_name: "NAFO Civic Indigo (Policy & Tech)"
+    description: "Deep policy navy with factual cyan highlights, amber stats, and clean editorial contrast."
+    palette:
+      bg_dark: "#08101D"
+      bg_chapter: "#050B14"
+      bg_stat: "#1E1B4B"
+      bg_lower_third: "#0B1526"
+      accent_primary: "#38BDF8"
+      accent_secondary: "#FACC15"
+      accent_alert: "#F43F5E"
+      text_primary: "#FFFFFF"
+      text_muted: "#BFDBFE"
+      text_on_light: "#08101D"
+      highlight_bar: "#FFFFFF"
+      badge_bg: "#0F172A"
+      badge_border: "#38BDF8"
+      gradient_start: "#0284C7"
+      gradient_mid: "#38BDF8"
+      gradient_end: "#818CF8"
+      lower_third_rgba: [8, 16, 29, 224]

@@ -1,19 +1,24 @@
 # Reusable 16:9 Briefing Template Specification (10-15 min target)
 preset: "briefing_16x9"
+theme: "nafo_midnight_gold"
+brand:
+  channel_name: "NAFO - NewsAndFactsOnly"
+  badge_text: "NAFO"
 canvas:
   width: 1920
   height: 1080
   fps: 30
 
 palette:
-  bg_dark: "#0A0C12"
-  bg_chapter: "#080A0E"
-  bg_stat: "#2C060E"
-  accent_gold: "#EBB319"
+  bg_dark: "#0A0D14"
+  bg_chapter: "#07090F"
+  bg_stat: "#330712"
+  accent_gold: "#F5B700"
   accent_magenta: "#D926AA"
+  accent_alert: "#E11D48"
   text_primary: "#FFFFFF"
-  text_muted: "#C3CAD6"
-  lower_third_rgba: [10, 12, 16, 215]
+  text_muted: "#C8D0DC"
+  lower_third_rgba: [10, 13, 20, 224]
 
 reusable_assets:
   intro_bumper: "assets/brand/intro_bumper.mp4"

@@ -1,7 +1,8 @@
 # Channel & Daily Pipeline Configuration (edit freely before Phase 0.2)
 channel:
-  name: "Daily Briefing" # Replace with your channel name
-  brand_badge: "TUBE" # Short 3-6 char badge shown above headlines
+  name: "NAFO - NewsAndFactsOnly"
+  brand_badge: "NAFO" # Short 3-6 char badge shown above headlines
+  theme: "nafo_midnight_gold" # Theme preset defined in config/theme.yaml
   niche: "India, Tech & Business News"
   timezone: "Asia/Kolkata"
   gather_time: "18:00"

@@ -65,6 +65,7 @@ TubeProject/
 │
 ├── config/                          # Human-editable pipeline configuration (no code edits needed)
 │   ├── channel.yaml                 # Channel format (16:9 / 9:16), timezone, 6pm/7pm SLA, audio targets
+│   ├── theme.yaml                   # NAFO - NewsAndFactsOnly color palettes, font stacks & scale
 │   ├── sources.yaml                 # Curated trusted RSS/news API feeds & category weights
 │   └── pronunciation.json           # Acronym, ticker & proper-noun phonetic map for TTS
 │
@@ -86,6 +87,7 @@ TubeProject/
 ├── src/                             # Application source code (to be implemented per docs/ROADMAP.md)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
+│   ├── theme.py                     # Theme palettes, font stack resolver & NAFO brand asset generator
 │   ├── schemas.py                   # Core Pydantic stage contracts (stories, script, manifest)
 │   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
@@ -113,7 +115,8 @@ TubeProject/
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
-    └── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
+    ├── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
+    └── test_theme.py                # Unit tests for NAFO themes, fonts, contrast & brand assets
 ```
 
 ---

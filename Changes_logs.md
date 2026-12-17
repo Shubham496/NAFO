@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 12] - 2026-12-17 (NAFO - NewsAndFactsOnly Theme, Fonts, Color Palettes & Brand Assets)
+- **Feature Added / Modified**:
+  - Updated [`config/channel.yaml`](config/channel.yaml) (`name: "NAFO - NewsAndFactsOnly"`, `brand_badge: "NAFO"`, `theme: "nafo_midnight_gold"`) and synced [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml).
+  - Created [`config/theme.yaml`](config/theme.yaml) defining channel branding tokens, 6 semantic font roles (`display`, `headline`, `body`, `emphasis_italic`, `mono`, `devanagari` checking `assets/fonts/` before system fonts), `16:9` / `9:16` typography scales, and 3 curated color combinations (`nafo_midnight_gold`, `nafo_crimson_wire`, `nafo_civic_indigo`).
+  - Implemented [`src/theme.py`](src/theme.py) with Pydantic v2 validation (`ThemeConfig`, `ColorPalette`, `FontStackConfig`, `TypographyConfig`), WCAG 2.1 contrast calculation (`wcag_contrast_ratio`), cached Pillow font loading (`ResolvedTheme`), and brand asset rendering (`logo_badge.png`, `frame_news_16x9.png`, `frame_news_9x16.png`, `theme_preview.png`).
+  - Integrated optional `theme` loading into [`src/config_loader.py`](src/config_loader.py) (`AppConfig.theme`) and added 4 unit tests in [`tests/test_theme.py`](tests/test_theme.py) (25 total tests passing).
+- **Files Affected**: `config/channel.yaml`, `config/theme.yaml`, `assets/templates/briefing_16x9.yaml`, `src/theme.py`, `src/config_loader.py`, `tests/test_theme.py`, `assets/brand/logo_badge.png`, `assets/brand/frames/frame_news_16x9.png`, `assets/brand/frames/frame_news_9x16.png`, `assets/brand/theme_preview.png`, `GUIDE.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: Added `config/theme.yaml` (`ThemeConfig`) and optional `channel.theme` / `AppConfig.theme` fields.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 11] - 2026-12-17 (Stage 1 RSS News Gatherer, Clustering & Ranking — Tasks 1.1 & 1.2)
 - **Feature Added / Modified**:
   - Implemented [`src/gather.py`](src/gather.py) (`gather_news`, `cluster_and_rank_stories`, `parse_entry_timestamp`, `strip_html_text`, `extract_article_plain_text`, `resolve_timezone`, and `python -m src.gather` CLI) fetching enabled feeds from [`config/sources.yaml`](config/sources.yaml), enforcing strict timezone-aware last-24h timestamp cutoffs, stripping HTML/images, silently dropping `blocked_keywords` (celebrity/gossip/sponsored/horoscope), deduplicating overlapping headlines into `cluster_sources`, ranking by trust tier + corroboration + recency, and writing `output/YYYY-MM-DD/stories.json` (`StoriesBundle`).

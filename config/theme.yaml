@@ -10,7 +10,7 @@ brand:
   watermark_text: "NAFO | NEWS AND FACTS ONLY"
 
 fonts:
-  # Resolution order per role: checks `assets/fonts/` first, then Windows/system fonts.
+  # Default resolution order per role: checks `assets/fonts/` first, then system fonts.
   display:
     candidates:
       - "assets/fonts/BarlowCondensed-Bold.ttf"
@@ -74,15 +74,20 @@ typography:
 
 themes:
   nafo_midnight_gold:
-    display_name: "NAFO Midnight Gold (Signature)"
-    description: "Obsidian broadcast base with signal gold, crisp white highlight bars, deep maroon stat cards, and magenta-crimson accents."
+    display_name: "1. NAFO Midnight Gold (Signature)"
+    description: "Obsidian base + signal gold + maroon stat cards + magenta karaoke pills."
+    font_overrides:
+      display:
+        candidates: ["impact.ttf", "bahnschrift.ttf", "arialbd.ttf"]
+      headline:
+        candidates: ["bahnschrift.ttf", "segoeuib.ttf", "arialbd.ttf"]
     palette:
       bg_dark: "#0A0D14"
       bg_chapter: "#07090F"
       bg_stat: "#330712"
       bg_lower_third: "#0B0E16"
       accent_primary: "#F5B700"
-      accent_secondary: "#D926AA"
+      accent_secondary: "#C01E96"
       accent_alert: "#E11D48"
       text_primary: "#FFFFFF"
       text_muted: "#C8D0DC"
@@ -96,8 +101,13 @@ themes:
       lower_third_rgba: [10, 13, 20, 224]
 
   nafo_crimson_wire:
-    display_name: "NAFO Crimson Wire (Breaking Desk)"
-    description: "High-urgency newsroom slate with editorial crimson, warm amber metrics, and stark monochrome contrast."
+    display_name: "2. NAFO Crimson Wire (Breaking Desk)"
+    description: "Urgent newsroom slate + narrow wire type + editorial crimson & amber."
+    font_overrides:
+      display:
+        candidates: ["ARIALNB.TTF", "impact.ttf", "arialbd.ttf"]
+      headline:
+        candidates: ["segoeuib.ttf", "arialbd.ttf"]
     palette:
       bg_dark: "#090B10"
       bg_chapter: "#06080C"
@@ -118,8 +128,13 @@ themes:
       lower_third_rgba: [9, 11, 16, 228]
 
   nafo_civic_indigo:
-    display_name: "NAFO Civic Indigo (Policy & Tech)"
-    description: "Deep policy navy with factual cyan highlights, amber stats, and clean editorial contrast."
+    display_name: "3. NAFO Civic Indigo (Policy & Tech)"
+    description: "Deep policy navy + geometric sans + factual cyan & gold highlights."
+    font_overrides:
+      display:
+        candidates: ["bahnschrift.ttf", "segoeuib.ttf", "arialbd.ttf"]
+      headline:
+        candidates: ["trebucbd.ttf", "bahnschrift.ttf", "arialbd.ttf"]
     palette:
       bg_dark: "#08101D"
       bg_chapter: "#050B14"
@@ -138,3 +153,57 @@ themes:
       gradient_mid: "#38BDF8"
       gradient_end: "#818CF8"
       lower_third_rgba: [8, 16, 29, 224]
+
+  nafo_emerald_ledger:
+    display_name: "4. NAFO Emerald Ledger (Economy & Infra)"
+    description: "Deep pine charcoal + editorial serif numbers + emerald & bullion gold."
+    font_overrides:
+      display:
+        candidates: ["georgiab.ttf", "bahnschrift.ttf", "arialbd.ttf"]
+      headline:
+        candidates: ["verdanab.ttf", "segoeuib.ttf", "arialbd.ttf"]
+    palette:
+      bg_dark: "#06110E"
+      bg_chapter: "#040B09"
+      bg_stat: "#0B2B22"
+      bg_lower_third: "#081712"
+      accent_primary: "#34D399"
+      accent_secondary: "#F59E0B"
+      accent_alert: "#FB7185"
+      text_primary: "#FFFFFF"
+      text_muted: "#A7F3D0"
+      text_on_light: "#06110E"
+      highlight_bar: "#FFFFFF"
+      badge_bg: "#064E3B"
+      badge_border: "#34D399"
+      gradient_start: "#059669"
+      gradient_mid: "#34D399"
+      gradient_end: "#F59E0B"
+      lower_third_rgba: [6, 17, 14, 226]
+
+  nafo_obsidian_mono:
+    display_name: "5. NAFO Obsidian Factbook (Minimalist)"
+    description: "Stark obsidian + clean humanist typography + electric yellow & ice white."
+    font_overrides:
+      display:
+        candidates: ["segoeuib.ttf", "bahnschrift.ttf", "arialbd.ttf"]
+      headline:
+        candidates: ["ARIALNB.TTF", "bahnschrift.ttf", "arialbd.ttf"]
+    palette:
+      bg_dark: "#060608"
+      bg_chapter: "#030304"
+      bg_stat: "#18181B"
+      bg_lower_third: "#09090B"
+      accent_primary: "#FACC15"
+      accent_secondary: "#BE123C"
+      accent_alert: "#EF4444"
+      text_primary: "#F8FAFC"
+      text_muted: "#A1A1AA"
+      text_on_light: "#060608"
+      highlight_bar: "#F8FAFC"
+      badge_bg: "#18181B"
+      badge_border: "#FACC15"
+      gradient_start: "#FACC15"
+      gradient_mid: "#F97316"
+      gradient_end: "#E11D48"
+      lower_third_rgba: [9, 9, 11, 230]

@@ -12,9 +12,11 @@ from src.config_loader import default_project_root, load_config
 from src.theme import (
     FontRoleSpec,
     ThemeConfig,
+    best_contrast_text,
     generate_brand_assets,
     hex_to_rgb,
     load_theme_config,
+    render_theme_samples,
     resolve_font_path,
     resolve_theme,
     wcag_contrast_ratio,
@@ -38,6 +40,7 @@ def test_nafo_channel_and_theme_configs_validate(
     assert cfg.theme is not None
     assert cfg.theme.brand.channel_name == "NAFO - NewsAndFactsOnly"
     assert cfg.theme.brand.badge_text == "NAFO"
+    assert len(cfg.theme.themes) >= 5
 
     for preset_name, preset in cfg.theme.themes.items():
         p = preset.palette
@@ -45,6 +48,10 @@ def test_nafo_channel_and_theme_configs_validate(
         assert wcag_contrast_ratio(p.text_primary, p.bg_stat) >= 8.0, preset_name
         assert wcag_contrast_ratio(p.text_on_light, p.highlight_bar) >= 12.0
         assert wcag_contrast_ratio(p.accent_primary, p.bg_chapter) >= 6.0
+        pill_fg = best_contrast_text(
+            p.accent_secondary, p.text_primary, p.text_on_light
+        )
+        assert wcag_contrast_ratio(pill_fg, p.accent_secondary) >= 4.5, preset_name
 
 
 def test_theme_validation_rejects_bad_hex_rgba_or_missing_active() -> None:
@@ -130,3 +137,21 @@ def test_generate_brand_assets_creates_expected_dimensions(tmp_path: Path) -> No
     with Image.open(outputs["theme_preview"]) as im_prev:
         assert im_prev.size == (1920, 1080)
         assert im_prev.mode == "RGB"
+
+
+def test_render_theme_samples_creates_all_presets_and_grid(tmp_path: Path) -> None:
+    """render_theme_samples produces one 16:9 sample per preset plus a grid."""
+    root = default_project_root()
+    theme_cfg = load_theme_config(root / "config" / "theme.yaml")
+    out_dir = tmp_path / "theme_samples"
+    outputs = render_theme_samples(theme_cfg, out_dir, project_root=root)
+
+    assert "comparison_grid" in outputs
+    for slug in theme_cfg.themes:
+        assert slug in outputs
+        assert outputs[slug].is_file()
+        with Image.open(outputs[slug]) as sample_im:
+            assert sample_im.size == (1920, 1080)
+
+    with Image.open(outputs["comparison_grid"]) as grid_im:
+        assert grid_im.size == (1920, 1080)

@@ -35,6 +35,10 @@ from src.schemas import (
 )
 
 _CARD_BLOCK_RE = re.compile(r"\s+")
+_META_EXCLUSION_RE = re.compile(
+    r"\b(?:no\s+celeb(?:rity|rities)?|no\s+gossip|non[- ]celebrity)\b",
+    re.IGNORECASE,
+)
 
 
 class _LlmBeatDraft(BaseModel):
@@ -517,10 +521,216 @@ def generate_script_and_metadata(
     return script, metadata, script_path, metadata_path
 
 
+def verify_script_grounding(
+    script: EpisodeScript,
+    stories_path: Optional[Path] = None,
+) -> list[str]:
+    """Validate fact-grounding invariants and return any error messages."""
+    errors: list[str] = []
+    refs_by_id = {ref.story_id: ref for ref in script.stories_used}
+
+    if stories_path is not None:
+        if not stories_path.is_file():
+            errors.append(f"Stories file not found for verification: {stories_path}")
+        else:
+            bundle = StoriesBundle.model_validate_json(
+                stories_path.read_text(encoding="utf-8")
+            )
+            bundle_by_id = {s.id: s for s in bundle.stories}
+            for ref in script.stories_used:
+                story = bundle_by_id.get(ref.story_id)
+                if story is None:
+                    errors.append(
+                        f"Story {ref.story_id!r} missing from {stories_path.name}"
+                    )
+                elif str(ref.url) != str(story.url):
+                    errors.append(
+                        f"Story {ref.story_id!r} URL mismatch against "
+                        f"{stories_path.name}"
+                    )
+
+    for beat in script.beats:
+        if beat.section in {"story", "context"}:
+            ref = refs_by_id.get(beat.story_id or "")
+            if ref is None:
+                errors.append(
+                    f"Beat {beat.beat_id!r} references unknown story_id "
+                    f"{beat.story_id!r}"
+                )
+            elif str(beat.source_url) != str(ref.url):
+                errors.append(
+                    f"Beat {beat.beat_id!r} source_url does not match story "
+                    f"{ref.story_id!r}"
+                )
+        for text_field in (beat.narration, beat.on_screen_text or ""):
+            if _META_EXCLUSION_RE.search(text_field):
+                errors.append(
+                    f"Beat {beat.beat_id!r} contains forbidden meta-exclusion "
+                    "copy"
+                )
+    return errors
+
+
+def format_script_review_summary(script: EpisodeScript) -> str:
+    """Format an episode script into a human-readable QA review checklist."""
+    lines = [
+        f"=== SCRIPT REVIEW: {script.run_date.isoformat()} ===",
+        f"Title   : {script.episode_title}",
+        f"Mode    : {script.language_mode} | Voice: {script.voice} | "
+        f"Preset: {script.style_preset}",
+        f"Approved: {script.approved}",
+        "",
+        "Sources:",
+    ]
+    for ref in script.stories_used:
+        lines.append(f"  - [{ref.story_id}] {ref.source_name}: {ref.url}")
+
+    lines.append("\nBeats:")
+    for beat in script.beats:
+        lines.append(
+            f"  [{beat.beat_id}] ({beat.section} / {beat.visual_type}) "
+            f"{beat.chapter_title or ''}".rstrip()
+        )
+        if beat.on_screen_text:
+            lines.append(f"    Screen   : {beat.on_screen_text}")
+        if beat.stat_value:
+            lines.append(
+                f"    Stat     : {beat.stat_value} — {beat.stat_label or ''}"
+            )
+        lines.append(f"    Narration: {beat.narration}")
+        if beat.tts_text and beat.tts_text != beat.narration:
+            lines.append(f"    TTS Text : {beat.tts_text}")
+        lines.append(f"    Source   : {beat.on_screen_source}")
+    return "\n".join(lines)
+
+
+def _apply_beat_edit(
+    script: EpisodeScript,
+    beat_id: str,
+    pronunciation: Optional[PronunciationConfig],
+    input_fn: Callable[[str], str],
+    output_fn: Callable[[str], None],
+) -> None:
+    target = next((b for b in script.beats if b.beat_id == beat_id), None)
+    if target is None:
+        output_fn(f"Beat {beat_id!r} not found.")
+        return
+
+    output_fn(f"Current narration: {target.narration}")
+    new_narration = input_fn("New narration (Enter to keep): ").strip()
+    if new_narration:
+        target.narration = new_narration
+        if pronunciation is not None:
+            target.tts_text = normalize_pronunciation(new_narration, pronunciation)
+        else:
+            target.tts_text = new_narration
+
+    output_fn(f"Current on-screen text: {target.on_screen_text or ''}")
+    new_screen = input_fn("New on-screen text (Enter to keep): ").strip()
+    if new_screen:
+        target.on_screen_text = new_screen
+
+
+def approve_script(
+    script_path: Path,
+    *,
+    approve: Optional[bool] = None,
+    stories_path: Optional[Path] = None,
+    pronunciation: Optional[PronunciationConfig] = None,
+    input_fn: Callable[[str], str] = input,
+    output_fn: Callable[[str], None] = print,
+) -> EpisodeScript:
+    """Human review gate for ``script.json`` before TTS/visuals/rendering.
+
+    Pass ``approve=True`` or ``approve=False`` for non-interactive CLI updates,
+    or leave ``approve=None`` for interactive review and optional inline edits.
+    """
+    if not script_path.is_file():
+        raise FileNotFoundError(f"Script file not found: {script_path}")
+
+    script = EpisodeScript.model_validate_json(
+        script_path.read_text(encoding="utf-8")
+    )
+    resolved_stories = stories_path
+    if resolved_stories is None:
+        sibling = script_path.parent / "stories.json"
+        if sibling.is_file():
+            resolved_stories = sibling
+
+    errors = verify_script_grounding(script, stories_path=resolved_stories)
+    if errors:
+        raise ValueError(
+            "Script failed fact-grounding check:\n- " + "\n- ".join(errors)
+        )
+
+    if approve is True:
+        script.approved = True
+        script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+        return script
+
+    if approve is False:
+        script.approved = False
+        script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+        return script
+
+    output_fn(format_script_review_summary(script))
+    while True:
+        choice = input_fn(
+            "\nAction: [a]pprove / [r]eject / [e <beat_id>] edit / [q]uit: "
+        ).strip()
+        lower = choice.lower()
+        if lower in {"a", "approve"}:
+            post_errors = verify_script_grounding(
+                script, stories_path=resolved_stories
+            )
+            if post_errors:
+                raise ValueError(
+                    "Script failed fact-grounding check:\n- "
+                    + "\n- ".join(post_errors)
+                )
+            script.approved = True
+            script_path.write_text(
+                script.model_dump_json(indent=2), encoding="utf-8"
+            )
+            output_fn(f"Approved script saved -> {script_path}")
+            return script
+        if lower in {"r", "reject"}:
+            script.approved = False
+            script_path.write_text(
+                script.model_dump_json(indent=2), encoding="utf-8"
+            )
+            output_fn(f"Rejected script (approved=False) saved -> {script_path}")
+            return script
+        if lower in {"q", "quit"}:
+            output_fn("Exited review without changing approval status.")
+            return script
+        if lower.startswith("e "):
+            beat_id = choice[2:].strip()
+            _apply_beat_edit(script, beat_id, pronunciation, input_fn, output_fn)
+            continue
+        output_fn("Invalid choice. Enter a, r, e <beat_id>, or q.")
+
+
+def require_approved_script(script_path: Path) -> EpisodeScript:
+    """Load ``script.json`` and enforce ``approved=True`` for downstream stages."""
+    if not script_path.is_file():
+        raise FileNotFoundError(f"Script file not found: {script_path}")
+    script = EpisodeScript.model_validate_json(
+        script_path.read_text(encoding="utf-8")
+    )
+    if not script.approved:
+        raise PermissionError(
+            f"Script {script_path} is not approved yet (approved=False). "
+            f"Review and approve it first with: python -m src.scriptwriter "
+            f"--review --date {script.run_date.isoformat()} --approve"
+        )
+    return script
+
+
 def main() -> None:
-    """CLI entrypoint for Stage 2 fact-grounded script & metadata generation."""
+    """CLI entrypoint for Stage 2 generation and human review gate."""
     parser = argparse.ArgumentParser(
-        description="TubeProject Stage 2: Generate fact-grounded script & metadata"
+        description="TubeProject Stage 2: Fact-grounded script & review gate"
     )
     parser.add_argument(
         "--date",
@@ -533,7 +743,24 @@ def main() -> None:
         default=None,
         help="Override number of stories to include from stories.json",
     )
+    parser.add_argument(
+        "--review",
+        action="store_true",
+        help="Run the Task 2.3 human review gate on existing script.json",
+    )
+    parser.add_argument(
+        "--approve",
+        action="store_true",
+        help="Non-interactively mark script.json approved=True (use with --review)",
+    )
+    parser.add_argument(
+        "--reject",
+        action="store_true",
+        help="Non-interactively mark script.json approved=False (use with --review)",
+    )
     args = parser.parse_args()
+    if args.approve and args.reject:
+        parser.error("Cannot specify both --approve and --reject")
 
     cfg = load_config()
     tz = resolve_timezone(cfg.channel.channel.timezone)
@@ -544,6 +771,22 @@ def main() -> None:
     )
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     stories_path = episode_dir / "stories.json"
+    script_path = episode_dir / "script.json"
+
+    if args.review or args.approve or args.reject:
+        decision: Optional[bool] = None
+        if args.approve:
+            decision = True
+        elif args.reject:
+            decision = False
+        reviewed = approve_script(
+            script_path,
+            approve=decision,
+            stories_path=stories_path if stories_path.is_file() else None,
+            pronunciation=cfg.pronunciation,
+        )
+        print(f"Review complete (approved={reviewed.approved}) -> {script_path}")
+        return
 
     script, metadata, script_path, meta_path = generate_script_and_metadata(
         stories_path=stories_path,

@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pydantic import HttpUrl
 
 from src.config_loader import (
     AppConfig,
@@ -24,11 +25,15 @@ from src.scriptwriter import (
     _LlmBeatDraft,
     _LlmEpisodeDraft,
     _LlmStoryScriptDraft,
+    approve_script,
     assemble_episode_script,
     build_scriptwriter_prompt,
+    format_script_review_summary,
     generate_script_and_metadata,
     normalize_pronunciation,
+    require_approved_script,
     select_stories_for_episode,
+    verify_script_grounding,
 )
 
 
@@ -294,3 +299,123 @@ def test_assemble_rejects_unknown_story_id_and_missing_file(tmp_path: Path) -> N
 
     with pytest.raises(FileNotFoundError):
         generate_script_and_metadata(tmp_path / "missing_stories.json", cfg)
+
+
+def test_approve_script_gate_and_require_approved(tmp_path: Path) -> None:
+    """require_approved_script blocks until approve_script sets approved=True."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    bundle = StoriesBundle(
+        run_date=date(2026, 12, 17),
+        cutoff_utc=datetime(2026, 12, 16, 6, 0, tzinfo=timezone.utc),
+        stories=[stories[0], stories[2]],
+    )
+    ep_dir = tmp_path / "output" / "2026-12-17"
+    ep_dir.mkdir(parents=True)
+    stories_path = ep_dir / "stories.json"
+    stories_path.write_text(bundle.model_dump_json(indent=2), encoding="utf-8")
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    _, _, script_path, _ = generate_script_and_metadata(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=ep_dir,
+        story_count=2,
+        draft_generator=lambda _p, _c: draft,
+    )
+
+    with pytest.raises(PermissionError, match="not approved yet"):
+        require_approved_script(script_path)
+
+    approved = approve_script(script_path, approve=True)
+    assert approved.approved is True
+    verified = require_approved_script(script_path)
+    assert verified.approved is True
+
+    rejected = approve_script(script_path, approve=False)
+    assert rejected.approved is False
+    with pytest.raises(PermissionError):
+        require_approved_script(script_path)
+
+
+def test_interactive_review_edits_beat_and_renormalizes_tts(tmp_path: Path) -> None:
+    """Interactive review supports editing a beat and re-running pronunciation."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    bundle = StoriesBundle(
+        run_date=date(2026, 12, 17),
+        cutoff_utc=datetime(2026, 12, 16, 6, 0, tzinfo=timezone.utc),
+        stories=[stories[0], stories[2]],
+    )
+    ep_dir = tmp_path / "output" / "2026-12-17"
+    ep_dir.mkdir(parents=True)
+    stories_path = ep_dir / "stories.json"
+    stories_path.write_text(bundle.model_dump_json(indent=2), encoding="utf-8")
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    script, _, script_path, _ = generate_script_and_metadata(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=ep_dir,
+        story_count=2,
+        draft_generator=lambda _p, _c: draft,
+    )
+    summary = format_script_review_summary(script)
+    assert "India-EU Trade Deal & AI Safety Briefing" in summary
+    assert "[beat_01]" in summary
+
+    inputs = iter(
+        [
+            "e beat_01",
+            "RBI और GDP पर नया समझौता।",
+            "India-EU FTA Covers RBI Talks",
+            "a",
+        ]
+    )
+    printed: list[str] = []
+    reviewed = approve_script(
+        script_path,
+        approve=None,
+        pronunciation=cfg.pronunciation,
+        input_fn=lambda _prompt: next(inputs),
+        output_fn=printed.append,
+    )
+    assert reviewed.approved is True
+    assert reviewed.beats[1].narration == "RBI और GDP पर नया समझौता।"
+    assert reviewed.beats[1].tts_text == "R B I और G D P पर नया समझौता।"
+    assert reviewed.beats[1].on_screen_text == "India-EU FTA Covers RBI Talks"
+
+
+def test_verify_script_grounding_flags_meta_exclusion_and_tampered_url(
+    tmp_path: Path,
+) -> None:
+    """Grounding check catches forbidden meta-exclusion copy and URL mismatches."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    bundle = StoriesBundle(
+        run_date=date(2026, 12, 17),
+        cutoff_utc=datetime(2026, 12, 16, 6, 0, tzinfo=timezone.utc),
+        stories=[stories[0], stories[2]],
+    )
+    ep_dir = tmp_path / "output" / "2026-12-17"
+    ep_dir.mkdir(parents=True)
+    stories_path = ep_dir / "stories.json"
+    stories_path.write_text(bundle.model_dump_json(indent=2), encoding="utf-8")
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    script, _, script_path, _ = generate_script_and_metadata(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=ep_dir,
+        story_count=2,
+        draft_generator=lambda _p, _c: draft,
+    )
+
+    script.beats[0].on_screen_text = "Verified updates with no celebrity news"
+    script.stories_used[0].url = HttpUrl("https://tampered.example.com/fake")
+    errors = verify_script_grounding(script, stories_path=stories_path)
+    assert len(errors) >= 2
+
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="fact-grounding check"):
+        approve_script(script_path, approve=True, stories_path=stories_path)

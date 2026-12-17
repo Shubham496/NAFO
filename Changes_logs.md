@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 15] - 2026-12-17 (Stage 2 Human Review Gate `approve_script` — Task 2.3, Phase 2 Complete)
+- **Feature Added / Modified**:
+  - Added [`approve_script`](src/scriptwriter.py), `verify_script_grounding`, `format_script_review_summary`, and `require_approved_script` to [`src/scriptwriter.py`](src/scriptwriter.py), plus `--review` / `--approve` / `--reject` CLI flags on `python -m src.scriptwriter`.
+  - Interactive review prints source-grounded stories and Hindi/English beat details and supports inline beat editing (`e <beat_id>`) with automatic [`config/pronunciation.json`](config/pronunciation.json) re-normalization; non-interactive `--approve` / `--reject` flags support single-command sign-off while validating `stories.json` URL/ID consistency and rejecting forbidden meta-exclusion text.
+  - Added 3 unit tests in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) covering approval gating (`require_approved_script`), interactive beat edits + TTS re-normalization, and grounding failure detection (33 total tests passing).
+  - Checked off **Task 2.3** (completing Phase 2) in [`docs/ROADMAP.md`](docs/ROADMAP.md) and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: Downstream stages can call `require_approved_script(script_path)` to enforce `approved=True` before TTS/visuals/rendering.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 14] - 2026-12-17 (Stage 2 Fact-Grounded Scriptwriter, Pronunciation & Metadata — Tasks 2.1 & 2.2)
 - **Feature Added / Modified**:
   - Implemented [`src/scriptwriter.py`](src/scriptwriter.py) (`generate_script_and_metadata`, `select_stories_for_episode`, `build_scriptwriter_prompt`, `assemble_episode_script`, `normalize_pronunciation`, `build_episode_metadata`, `EpisodeMetadata`, and `python -m src.scriptwriter` CLI) using `google-genai` structured output (`gemini-3.5-flash-lite`, 30s timeout, single retry) to generate beat-by-beat scripts strictly bound to `stories.json` IDs and verified source URLs.

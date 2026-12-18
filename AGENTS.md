@@ -1,11 +1,11 @@
-# AI Agent Directives & Operational Rules (AGENTS.md / agent.md)
+# AI Agent Directives & Operational Rules (AGENTS.md)
 
 > **PRIMARY DIRECTIVE FOR ALL AI AGENTS & CODING ASSISTANTS**:
 > You are working on the **TubeProject** repository (an automated daily news video pipeline: gather at 6:00 PM -> QA -> publish by 7:00 PM using copyright-safe stock visuals, branded graphics, and AI voiceover).
 > You must strictly observe the non-negotiable operational rules below on every task.
 >
 > *Scope*: This document governs **how AI agents work** (process, boundaries, lifecycle, git hygiene, content safety).
-> For **what the system is** (directory/resource layout, pipeline stages, schemas, config), see [`GUIDE.md`](GUIDE.md).
+> For **what the system is** (directory/resource layout, pipeline stages, schemas, config), see [`GUIDE.md`](GUIDE.md). For verified commands and technical patterns, see [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md).
 
 > [!TIP]
 > **TL;DR Operational Quick-Reference**:

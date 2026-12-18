@@ -38,3 +38,40 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 6.1**: Implement `src/pipeline.py` CLI supporting single-stage runs (`gather`, `script`, `tts`, `visuals`, `render`) and full daily runs (`--date YYYY-MM-DD`).
 - [x] **Task 6.2**: Add automated pre-publish QA checks (stream integrity, loudness range, duration sanity, missing source citations).
 - [x] **Task 6.3**: *(Optional)* Add YouTube Data API v3 draft/scheduled uploader (`status: private`, `publishAt: 19:00`) + `/schedule` 6:00 PM automation setup.
+
+---
+
+## Structure Fixes & Hinglish Audio Migration (see `TASK_structure_and_hinglish_fixes.md`)
+
+### Phase A: Documentation Consistency
+- [x] **T-A1**: Reconcile project status across docs so `docs/ROADMAP.md` is the single status source and test/file counts match reality.
+- [x] **T-A2**: Consolidate invariants into `AGENTS.md` and rename `agent.md` -> `docs/CURRENT_STATE.md` with updated links.
+- [ ] **T-A3**: Document the real Stage 3 contract (`timings.json`, `narration_full.wav`, per-story synthesis + DP silence split) in `docs/architecture.md` *(do after T-C1)*.
+
+### Phase B: Hinglish Language Mode
+- [ ] **T-B1**: Add `hinglish_audio_en_text` default in `config/channel.yaml`, `src/config_loader.py`, `src/schemas.py`, and `AGENTS.md`, keeping `hi_audio_en_text` as a deprecated alias with warning.
+- [ ] **T-B2**: Update `src/scriptwriter.py` to generate Roman-script Hinglish narration + `caption_text` with English on-screen fields and Hinglish validation tests.
+- [ ] **T-B3**: Extend `config/pronunciation.json` (`exact_replacements`) for Hinglish acronyms, units, and tech terms.
+- [ ] **T-B4**: Add Hinglish news-anchor TTS style prompt in `src/tts.py` (+ one owner-approved `output/samples/sample16_hinglish.wav` sample).
+- [ ] **T-B5**: Audit and remove or justify the Devanagari/headless-Edge rendering dependency.
+
+### Phase C: Schema & Artifact Contract Fixes
+- [ ] **T-C1**: Separate Stage 3 (`audio/timings.json`) and Stage 4 (`visuals/visuals.json`) outputs and merge them in Stage 5 (`manifest.json`), with legacy read-compat.
+- [ ] **T-C2**: Split polymorphic `visual_query` into explicit `stock_query` and `card` fields (Pydantic discriminated union + legacy loader).
+- [ ] **T-C3**: Add `caption_text`, `on_screen_headline`, `schema_version=2`, document `metadata.json`, and clarify `voice_id` / `voice_style_prompt`.
+- [ ] **T-C4**: Update `docs/architecture.md` schemas and flow diagram after C1–C3.
+
+### Phase D: Caption Sync
+- [ ] **T-D1**: Implement `faster-whisper` word-timestamp alignment (with proportional speech-window fallback) for Hinglish karaoke captions.
+
+### Phase E: Config & Test Infrastructure
+- [ ] **T-E1**: Move model names into config (`config/channel.yaml` or `config/models.yaml`) and replace hardcoded strings.
+- [ ] **T-E2**: Add committed `tests/fixtures/` (<200 KB) and switch `test_assembler.py`, `test_qa.py`, and `test_pipeline.py` to use them.
+
+### Phase F: Operations
+- [ ] **T-F1**: Define and implement quota-exhaustion failure policy and `--resume-from` in `src/pipeline.py` + runbook.
+- [ ] **T-F2**: Write and use `output/YYYY-MM-DD/run.json` stage state in `src/pipeline.py`.
+- [ ] **T-F3**: Add `pipeline.py cleanup --keep-days N` (dry-run by default, never deletes `output/samples/`).
+
+### Phase G: Optional Layout Refactor
+- [ ] **T-G1**: Group Stage 4 modules into `src/visuals/` package with re-exports *(only if owner confirms)*.

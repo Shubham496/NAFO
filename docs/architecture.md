@@ -5,6 +5,7 @@
 1. **Stage Isolation via `output/YYYY-MM-DD/`**: Every stage reads a deterministic JSON file from the previous stage and writes its own artifact. If rendering fails at 6:30 PM, you can re-run `render` without re-fetching news or re-generating TTS.
 2. **Audio-First Timing**: Visual durations are never guessed before speech synthesis. Stage 3 measures each generated WAV via `ffprobe`, and Stage 5 locks every image/card clip to that exact duration.
 3. **Human-in-the-Loop Checkpoints**: Fact checking (`script.json`) and final QA (`final.mp4` + `thumbnail.png`) are explicit gates between automated stages.
+4. **System Invariants**: Copyright-safe visual sourcing, fact-grounding, secrets hygiene, and language-mode rules are defined in [`AGENTS.md`](../AGENTS.md).
 
 ---
 
@@ -89,7 +90,7 @@ Audit log & exact timeline used by `ffmpeg`:
 ### `briefing_16x9` Long-Form Evening Briefing Preset (`1920x1080`, `30 fps`)
 1. **Structure (`@PowerTrain`-inspired clean chapters)**: Branded Intro Card -> **3–5 Non-Celebrity Stories** (Black Chapter Divider Card + Ken Burns stock photos + maroon stat callout card with lower-third source tag + bottom caption pill) -> Branded Outro & `1280x720` 4-panel collage thumbnail.
 2. **TTS Pacing & Rate-Limit Guard**: Generate narration per story using `models.generate_content` with an explicit `httpx.Client(timeout=30.0)` and `HttpRetryOptions(attempts=1)` (preventing `interactions.create` from stalling on `429` quota exhaustion), falling back cleanly across `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview` (wrapping raw `s16le` PCM into a RIFF WAV header when needed). Measure exact WAV duration via `wave` stdlib and subdivide story audio across visual beats cleanly so narration flows naturally without inter-sentence pauses.
-3. **Mandatory Hindi Narration (`hi_audio_en_text`)**: All videos **must** default to Hindi voiceover (`Puck`) paired with English on-screen headlines, chapter cards, stat cards, and captions—never generate English audio unless explicitly overridden by the owner.
+3. **Language Mode**: Follows the mandatory audio/text language rule in [`AGENTS.md`](../AGENTS.md).
 
 ### Rendering & Audio Mixing
 - **100% Local Pillow -> `ffmpeg` Frame Pipe**: Render composite `RGB` frames directly into `ffmpeg` (`-f rawvideo -pix_fmt rgb24 ... -i pipe:0`) on CPU for fast, pixel-accurate karaoke pills and smooth Ken Burns motion without AI video-generation calls or complex `libass` / `zoompan` overhead. Pre-fit stock photos once (`1.10x`) before per-frame cropping.

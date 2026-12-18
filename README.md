@@ -3,7 +3,7 @@
 An automated, human-reviewed daily YouTube Shorts / Reels & news briefing pipeline built in Python.  
 Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **`@mewsinsta`-inspired 70/30 visual template**, **copyright-safe stock images, locally rendered branded graphics, `ffmpeg` motion/mixing, and expressive Gemini TTS voiceover**.
 
-> **Status**: Git initialized on `master`; **Phase 1 Complete** (`src/config_loader.py`, `src/schemas.py`, `src/stock_catalog.py`, `src/gather.py`, `21` passing tests, `flake8`/`black`). `output/samples/` contains 15 verified prototypes (including ~9-min 8-chapter [`sample15_10min_hindi_16x9.mp4`](output/samples/sample15_10min_hindi_16x9.mp4)) and [`output/2026-12-15/final.mp4`](output/2026-12-15/final.mp4) (`briefing_16x9`, `hi_audio_en_text`) is verified. Next roadmap step: **Task 2.1**.
+> **Roadmap & Status**: See [`docs/ROADMAP.md`](docs/ROADMAP.md) for phased build status and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) for verified commands and technical patterns.
 
 ---
 
@@ -17,9 +17,8 @@ Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **
 ### 2. `briefing_16x9` Long-Form Evening Briefing (`1920×1080`, Multi-Story Roundup)
 * **Complete Daily Episode (`@PowerTrain`-inspired clean structure)**: Intro card → **3–5 curated non-celebrity stories** separated by bold black chapter divider cards → Ken Burns stock photos + lower-third source bars + maroon stat callouts → outro + synced `.srt` captions + `1280×720` 4-panel collage thumbnail.
 
-### Mandatory Voice & Text Mode
-* **Mandatory Default (`hi_audio_en_text`)**: **Hindi narration (`Puck`, `gemini-3.8-flash-tts`)** paired with **English on-screen headlines, chapter cards, stat cards, and captions**. All videos must use Hindi audio unless explicitly overridden.
-* **English Override (`en_audio_en_text`)**: **`Kore`** (`gemini-3.8-flash-tts`) crisp Indian English narration — used only when explicitly requested.
+### Voice & Text Mode
+See [`AGENTS.md`](AGENTS.md) for the mandatory default audio/text language rule and [`config/channel.yaml`](config/channel.yaml) for configuration.
 
 ---
 
@@ -28,7 +27,8 @@ Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **
 | Document | Purpose |
 | :--- | :--- |
 | **[`GUIDE.md`](GUIDE.md)** | **Resource Layout & Technical Guide** — exact folder/file map so AI agents & developers jump straight to the right resource |
-| **[`AGENTS.md`](AGENTS.md)** / **[`agent.md`](agent.md)** | **AI Agent Directives** — Golden Rules, incremental slicing workflow, copyright & fact-grounding invariants |
+| **[`AGENTS.md`](AGENTS.md)** | **AI Agent Directives** — Golden Rules, incremental slicing workflow, copyright & fact-grounding invariants |
+| **[`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md)** | **Current Technical State** — verified `.venv` commands, technical patterns & session-start protocol |
 | **[`Changes_logs.md`](Changes_logs.md)** | **Recent Change Log** — active rolling log of the latest 15 implemented changes |
 | **[`Changes_logs_old.md`](Changes_logs_old.md)** / **[`docs/Changes_logs_old.md`](docs/Changes_logs_old.md)** | **Archived Change Logs** — older implementation records kept out of default AI context |
 | **[`docs/ROADMAP.md`](docs/ROADMAP.md)** / **[`task_new.md`](task_new.md)** | **Implementation Roadmap** — phased build plan (Phases 0–6) broken into bounded slices |

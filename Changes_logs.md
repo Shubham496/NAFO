@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 30] - 2026-12-19 (Documentation Consistency & Invariant Consolidation — T-A1 & T-A2)
+- **Feature Added / Modified**:
+  - Reconciled project status across documentation (**T-A1**): verified real repository state (`15` modules + `__init__.py` in `src/`, `14` test files in `tests/`, `66` passing `pytest` tests, Phases 0–6 checked `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md)), made [`docs/ROADMAP.md`](docs/ROADMAP.md) the single canonical phase/task status source, replaced stale status claims in [`GUIDE.md`](GUIDE.md) and [`README.md`](README.md) with pointers to `docs/ROADMAP.md`, and removed stale `"to be implemented"` comments in [`GUIDE.md`](GUIDE.md).
+  - Consolidated system invariants and renamed operating guide (**T-A2**): renamed `agent.md` -> [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) via `git mv` (keeping commands, verified technical patterns, and session-start protocol), kept the full language-mode and system invariants strictly in [`AGENTS.md`](AGENTS.md) while linking to it from [`GUIDE.md`](GUIDE.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), [`docs/architecture.md`](docs/architecture.md), [`README.md`](README.md), [`docs/README.md`](docs/README.md), and workspace skills, and added the `T-A1..T-G1` migration checklist to [`docs/ROADMAP.md`](docs/ROADMAP.md).
+  - Archived `[Entry 15]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) to preserve the 15-entry rolling window.
+- **Files Affected**: `AGENTS.md`, `GUIDE.md`, `README.md`, `docs/CURRENT_STATE.md` (renamed from `agent.md`), `docs/architecture.md`, `docs/README.md`, `docs/ROADMAP.md`, `.agents/skills/daily-news-runbook/SKILL.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation-only slice).
+- **Bugs Fixed**: Eliminated conflicting Phase 1 vs. Phase 6 status claims and dead/duplicated invariant copies across docs.
+- **Breaking Changes**: `agent.md` moved to `docs/CURRENT_STATE.md`.
+
+---
+
 ## [Entry 29] - 2026-12-18 (Scriptwriter Transient 503/429 Model Fallback & `2026-12-18` Production Episode Render)
 - **Feature Added / Modified**:
   - Added `_DEFAULT_SCRIPT_FALLBACK_MODELS` and `_is_transient_gemini_error` in [`src/scriptwriter.py`](src/scriptwriter.py) (`_call_gemini_structured`) so transient `429`/`503` high-demand errors automatically fall back across `("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")`.
@@ -192,19 +204,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - Checked off **Tasks 3.1 & 3.2** (completing Phase 3) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 1]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) to preserve the 15-entry rolling window, and synced [`GUIDE.md`](GUIDE.md).
 - **Files Affected**: `src/tts.py`, `tests/test_tts.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Stage 3 writes per-beat WAVs, `audio/narration_full.wav`, `audio/timings.json` (`TtsTimingsReport`), and updates `output/YYYY-MM-DD/manifest.json` (`EpisodeManifest`).
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 15] - 2026-12-17 (Stage 2 Human Review Gate `approve_script` — Task 2.3, Phase 2 Complete)
-- **Feature Added / Modified**:
-  - Added [`approve_script`](src/scriptwriter.py), `verify_script_grounding`, `format_script_review_summary`, and `require_approved_script` to [`src/scriptwriter.py`](src/scriptwriter.py), plus `--review` / `--approve` / `--reject` CLI flags on `python -m src.scriptwriter`.
-  - Interactive review prints source-grounded stories and Hindi/English beat details and supports inline beat editing (`e <beat_id>`) with automatic [`config/pronunciation.json`](config/pronunciation.json) re-normalization; non-interactive `--approve` / `--reject` flags support single-command sign-off while validating `stories.json` URL/ID consistency and rejecting forbidden meta-exclusion text.
-  - Added 3 unit tests in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) covering approval gating (`require_approved_script`), interactive beat edits + TTS re-normalization, and grounding failure detection (33 total tests passing).
-  - Checked off **Task 2.3** (completing Phase 2) in [`docs/ROADMAP.md`](docs/ROADMAP.md) and synced [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: Downstream stages can call `require_approved_script(script_path)` to enforce `approved=True` before TTS/visuals/rendering.
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 

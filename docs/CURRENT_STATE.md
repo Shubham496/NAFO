@@ -1,0 +1,75 @@
+# TubeProject — Current Technical State & Commands (`docs/CURRENT_STATE.md`)
+
+> **Scope & Authority**:
+> This document contains verified `.venv` tooling commands, session-start protocol, and technical pipeline patterns for **TubeProject**.
+> It complements [`../AGENTS.md`](../AGENTS.md) (the authoritative governance & invariants ruleset) and [`../GUIDE.md`](../GUIDE.md) (the complete directory and file map).
+
+---
+
+## 1. Project Snapshot & Format Overview
+
+**TubeProject** is an automated, human-reviewed daily news video pipeline targeting a **6:00 PM gather -> 7:00 PM scheduled publish** cadence (`Asia/Kolkata`, configurable in [`../config/channel.yaml`](../config/channel.yaml)).
+
+- **Supported Video Formats**:
+  - `mews_9x16` (`1080x1920`, `30 fps`): Top ~65% visual zone (`1080x1240` Ken Burns stock photos + `#2C060E` maroon emphasis cards), active-word magenta-pill (`#D926AA`) karaoke captions, solid black lower-third with `[BRAND]` badge, white highlight-strip headlines, and a red-magenta-purple bottom bar.
+  - `briefing_16x9` (`1920x1080`, `30 fps`): Multi-story evening roundup / `@PowerTrain` (2017)-inspired highlights format (intro card -> curated non-celebrity stories with black chapter divider cards, slow Ken Burns stock photos, maroon stat callouts, lower-third source bars -> outro, `.srt` captions, and `1280x720` 4-panel collage thumbnail).
+- **Phase & Task Status**: See [`ROADMAP.md`](ROADMAP.md) (the single canonical source of phase/task completion status).
+- **Language Mode & Guardrails**: See [`../AGENTS.md`](../AGENTS.md).
+
+---
+
+## 2. Start-of-Session Context Protocol
+
+1. **Read [`../GUIDE.md`](../GUIDE.md)** to jump directly to exact file paths instead of scanning the repo.
+2. **Read only the top 15 entries of [`../Changes_logs.md`](../Changes_logs.md)**; ignore [`Changes_logs_old.md`](Changes_logs_old.md) unless tracing legacy decisions.
+3. **Check [`ROADMAP.md`](ROADMAP.md)** (via [`../task_new.md`](../task_new.md)) and select strictly **1–2 pending `[ ]` subtasks** per turn.
+4. **Check Git status** (`git status`) and inspect only the files relevant to your scoped slice before editing.
+5. **Consult workspace skills** under `.agents/skills/` when relevant:
+   - [`slice-workflow`](../.agents/skills/slice-workflow/SKILL.md) — bounded 1–2 subtask coding & changelog discipline
+   - [`daily-news-runbook`](../.agents/skills/daily-news-runbook/SKILL.md) — 6:00 PM -> 7:00 PM production workflow & QA checks
+   - [`safe-visual-sourcing`](../.agents/skills/safe-visual-sourcing/SKILL.md) — stock API rules, resolution/orientation filters & branded cards
+   - [`tts-and-audio-mixing`](../.agents/skills/tts-and-audio-mixing/SKILL.md) — Gemini TTS fallback, pronunciation pass & `-14 LUFS` mixing
+
+---
+
+## 3. Environment, Commands & Quality Gates (Windows PowerShell)
+
+All Python tooling runs inside `.venv/` (do not assume global PATH binaries).
+
+```powershell
+# Run full unit test suite (pytest config in pyproject.toml)
+.\.venv\Scripts\python.exe -m pytest -v
+
+# Lint and formatting checks (max line length 88, py310)
+.\.venv\Scripts\flake8.exe src tests
+.\.venv\Scripts\black.exe --check src tests
+```
+
+- **Two-tier test gate**: Run targeted `pytest` tests while iterating, then run full `pytest -v`, `flake8`, and `black --check` before completing a slice.
+- **Keep edits surgical**: Prefer compact edit blocks (`<50` lines), reuse [`../src/config_loader.py`](../src/config_loader.py) (`load_config`, `AppConfig`, `EnvSettings`, `ChannelConfig`, `SourcesConfig`, `PronunciationConfig`), and do not refactor working code or change manifest schemas unless requested.
+
+---
+
+## 4. Pipeline Architecture & Verified Patterns
+
+Respect decoupled stage boundaries via JSON artifacts in `output/YYYY-MM-DD/`:
+
+`gather.py` (`stories.json`) -> `scriptwriter.py` (`script.json` + `metadata.json`) -> `tts.py` (`audio/*.wav` + timings) -> `visuals.py` (`visuals/*` + `manifest.json`) -> `assembler.py` (`final.mp4` + `captions.srt`) -> `thumbnail.py` (`thumbnail.png`) + QA/Upload.
+
+Key verified technical constraints from prototype runs:
+- **News Filtering (`config/sources.yaml`)**: Curated tier-1 RSS feeds (`The Hindu - National`, `Indian Express - India`, `Economic Times - Tech`, `Livemint - News`, `BBC News - Technology`). Enforce strict **24-hour lookback** (`max_age_hours <= 24`).
+- **Scripting (`gemini-3.5-flash-lite`)**: Generate structured JSON beats grounded strictly in that run's `stories.json` with source attribution per beat. Never invent facts, quotes, or numbers.
+- **TTS (`src/tts.py` & `config/pronunciation.json`)**:
+  - Apply `exact_replacements` from `config/pronunciation.json` before synthesis.
+  - Call `models.generate_content` with `httpx.Client(timeout=30.0)` and `HttpRetryOptions(attempts=1)` so `429` quota limits fail fast (do **not** use `interactions.create`, which can hang on `429`).
+  - Fall back across `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview`; wrap raw `s16le` `24kHz` PCM responses in a RIFF WAV header when needed, and batch narration per story to conserve `10 RPD` free-tier quotas.
+  - Language mode rules are governed by [`../AGENTS.md`](../AGENTS.md).
+- **Audio-First Assembly (`ffmpeg 9.0.2` via `imageio-ffmpeg`, 100% Local Python)**:
+  - All video rendering/editing runs locally on CPU—never call AI video-generation APIs. Pre-fit stock photos once (`1.10x`) before Ken Burns cropping, measure WAV durations via `wave` stdlib/`ffprobe`, pipe Pillow `RGB` frames directly into `ffmpeg` (`-f rawvideo -pix_fmt rgb24 -i pipe:0`), duck background music (`assets/music/`) at `-22 dB`, and normalize with `loudnorm=I=-14:TP=-1.0:LRA=7,aresample=44100`.
+  - For Devanagari text overlays on Windows where Pillow lacks `raqm`, use headless Microsoft Edge (`--headless=new --default-background-color=00000000`).
+
+---
+
+## 5. Non-Negotiable Guardrails & Handoff Rules
+
+All non-negotiable operational, copyright-safety, secrets-hygiene, human-gate, local-commit, changelog, and language-mode invariants are maintained authoritatively in [`../AGENTS.md`](../AGENTS.md).

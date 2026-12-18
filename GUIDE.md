@@ -8,7 +8,7 @@
 > For **how AI agents work** (Golden Rules, git boundaries, copyright/fact-grounding rules), see [`AGENTS.md`](AGENTS.md).
 > For recent implementation history, see [`Changes_logs.md`](Changes_logs.md).
 >
-> *Status*: Phase 6 complete (`Task 6.3` complete: `src/uploader.py` + `src/qa.py` + `src/pipeline.py` + `src/thumbnail.py` + `src/assembler.py` + `src/visuals.py` + `src/cards.py` + `src/visual_qa.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
+> *Roadmap & Task Status*: See [`docs/ROADMAP.md`](docs/ROADMAP.md) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
 
 ---
 
@@ -29,7 +29,7 @@
 - **LLM & TTS SDK**: `google-genai` (`gemini-3.5-flash-lite` for fast JSON scripting & relevance filtering; `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview` fallback for narration & Voice Design)
 - **Video & Audio Engine**: `imageio-ffmpeg` (`ffmpeg 9.0.2`) + Python `wave` stdlib (audio-first exact timing, Pillow-to-`ffmpeg` rawvideo frame piping for Ken Burns + karaoke captions, `-14 LUFS` `loudnorm`, music ducking)
 - **HTML/CSS Overlay Renderer *(optional)*:** Microsoft Edge headless (`--headless=new --default-background-color=00000000`) for multi-script/CSS sprite sheets when complex text shaping is needed
-- **Language Modes**: `hi_audio_en_text` (`Puck` Hindi audio + English on-screen headlines/cards/captions) is the **mandatory default**; `en_audio_en_text` (`Kore`) is only for explicit English overrides.
+- **Language Modes**: Configured in [`config/channel.yaml`](config/channel.yaml); mandatory default and override rules live in [`AGENTS.md`](AGENTS.md).
 - **News & HTTP**: `feedparser`, `httpx`, `beautifulsoup4` (text extraction only—never scraping article photos), `pyyaml`, `python-dotenv`, `pydantic`
 - **Graphics & Alignment**: `Pillow` (70/30 lower-thirds, white-strip headlines, maroon emphasis cards, karaoke pills, thumbnails), optional `faster-whisper` (word-level timestamps)
 - **Testing**: `pytest`
@@ -43,8 +43,8 @@ TubeProject/
 │
 ├── GUIDE.md                         # THIS FILE — single-source-of-truth resource layout & specs
 ├── AGENTS.md                        # Authoritative AI Golden Rules, slicing protocol & safety invariants
-├── agent.md                         # Project-grounded AI agent operating guide (complements AGENTS.md)
 ├── README.md                        # Top-level project overview, setup & quick navigation
+├── TASK_structure_and_hinglish_fixes.md  # Active structure & Hinglish migration task list
 ├── Changes_logs.md                  # Active rolling changelog (latest 15 entries ONLY)
 ├── Changes_logs_old.md              # Pointer to docs/Changes_logs_old.md
 ├── task_new.md                      # Quick pointer to docs/ROADMAP.md
@@ -81,10 +81,11 @@ TubeProject/
 │   ├── README.md                    # Central documentation index
 │   ├── architecture.md              # Pipeline stages, Python module layout & JSON data contracts
 │   ├── copyright_and_policy.md      # Safe visuals, Fair Use risks, YouTube Reused/Synthetic policies
-│   ├── ROADMAP.md                   # Phased implementation checklist (Phases 0–6)
+│   ├── CURRENT_STATE.md             # Verified commands, technical patterns & session-start protocol
+│   ├── ROADMAP.md                   # Phased implementation checklist (canonical task status)
 │   └── Changes_logs_old.md          # Archived changelog entries (Entry 16+ oldest records)
 │
-├── src/                             # Application source code (to be implemented per docs/ROADMAP.md)
+├── src/                             # Application source code (15 pipeline & helper modules)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── theme.py                     # Theme palettes, font stack resolver & NAFO brand asset generator
@@ -115,7 +116,7 @@ TubeProject/
 │       ├── metadata.json            # YouTube title, description, chapters & tags
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite
+└── tests/                           # Automated pytest suite (14 test files)
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
@@ -138,7 +139,8 @@ TubeProject/
 
 | Task / Question | Go Directly To |
 | :--- | :--- |
-| Agent rules, git limits, or slice size | [`AGENTS.md`](AGENTS.md) |
+| Agent rules, git limits, or invariants | [`AGENTS.md`](AGENTS.md) |
+| Verified commands & technical patterns | [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) |
 | Current pending development task | [`docs/ROADMAP.md`](docs/ROADMAP.md) (via [`task_new.md`](task_new.md)) |
 | Recent changes (latest 15) | [`Changes_logs.md`](Changes_logs.md) |
 | Older implementation history | [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) |
@@ -150,11 +152,6 @@ TubeProject/
 
 ---
 
-## 5. Non-Negotiable System Invariants
+## 5. System Invariants
 
-1. **Zero Scraped News Photos**: Visuals come **only** from licensed stock APIs, verified public-domain/CC portals, or local branded graphic rendering. Never download article `og:image` thumbnails from news sites for video assembly.
-2. **Source-Grounded Scripts**: Every factual claim in `script.json` must trace back to a fetched item in `stories.json` from the last 24 hours.
-3. **Audio-First Assembly**: Exact visual segment durations are derived from `ffprobe` measurements of generated TTS files, never hardcoded.
-4. **Human Gate Before Public Release**: Scripts (fact check) and final renders (QA watch) require human sign-off before public YouTube release.
-5. **Strict Secrets Hygiene**: All API keys and tokens live in `.env` (git-ignored) and are documented without values in `.env.example`.
-6. **Mandatory Hindi Voiceover**: All generated videos must use **Hindi audio** (`hi_audio_en_text`, `Puck`) unless the owner explicitly overrides it; celebrity/gossip items are filtered out silently via `config/sources.yaml`.
+All non-negotiable operational, copyright-safety, fact-grounding, audio-first timing, human-gate, secrets-hygiene, and language-mode invariants are maintained authoritatively in [`AGENTS.md`](AGENTS.md).

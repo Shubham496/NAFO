@@ -50,3 +50,6 @@ visuals:
   allow_scraped_news_images: false # MUST stay false (copyright invariant)
   min_stock_width: 1080
   min_stock_height: 1080
+  min_local_pool_size: 5 # Fetch fresh stock if < 5 distinct eligible local matches exist
+  reuse_cooldown_days: 7 # Avoid re-using the same local stock photo within N days
+  enable_public_domain_search: true # Allow verified Wikimedia Commons PD/CC-BY lookups

@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 17] - 2026-12-18 (Stage 4 Diversity & Subtype-Aware Visual Resolver — Task 4.1)
+- **Feature Added / Modified**:
+  - Implemented [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode`, `resolve_stock_image_for_beat`, `evaluate_candidate_relevance`, `fetch_remote_candidates`, `should_try_public_domain`, `infer_stock_category`, and `python -m src.visuals` CLI).
+  - Enforced **stock pool diversity & rotation prevention**: added `min_local_pool_size` (`5`), `reuse_cooldown_days` (`7`), and `enable_public_domain_search` (`true`) to [`config/channel.yaml`](config/channel.yaml) and [`src/config_loader.py`](src/config_loader.py) (`VisualsConfig`), plus `exclude_ids`, `cooldown_days`, `has_provider_asset`, and `get_by_provider_asset` to [`src/stock_catalog.py`](src/stock_catalog.py). When eligible local matches fall below `min_local_pool_size` (and no `use_count=0` unused asset exists), `src/visuals.py` fetches fresh assets from remote APIs to grow the pool instead of rotating 1–2 images.
+  - Enforced **structural/subject subtype compatibility & copyright-safe original subject lookups**: added table-driven subtype conflict rules (e.g., rejecting `suspension`/`cable-stayed`/`wooden` bridge images when `concrete`/`viaduct`/`arch`/`railway` is requested, and similar rules for rail, energy, aviation, and shipping), anti-mockup/watermark filtering, Wikimedia Commons lookup strictly filtered to commercial-safe PD/CC-BY/CC-BY-SA licenses for named landmarks/bridges, and updated [`src/scriptwriter.py`](src/scriptwriter.py) prompt guidance for structural specificity in `visual_query`.
+  - Added 5 unit tests in [`tests/test_visuals.py`](tests/test_visuals.py) covering concrete-vs-suspension subtype filtering, pool-diversity fresh fetching, local LRU reuse + Stage 3 audio preservation, Wikimedia Commons PD/CC license filtering, and approval gating (42 total tests passing; `flake8` clean).
+  - Checked off **Task 4.1** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 2]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/visuals.py`, `tests/test_visuals.py`, `src/stock_catalog.py`, `src/config_loader.py`, `src/scriptwriter.py`, `config/channel.yaml`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Added optional `min_local_pool_size`, `reuse_cooldown_days`, and `enable_public_domain_search` fields to `VisualsConfig` / `config/channel.yaml`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 16] - 2026-12-18 (Stage 3 Expressive TTS Voiceover, DP Silence Splitting & Manifest Timing — Tasks 3.1 & 3.2, Phase 3 Complete)
 - **Feature Added / Modified**:
   - Implemented [`src/tts.py`](src/tts.py) (`generate_tts_for_episode`, `synthesize_speech_bytes`, `resolve_tts_voice`, `build_tts_model_chain`, `create_gemini_tts_client`, `ensure_wav_bytes`, `split_pcm_by_dp_silences`, `detect_speech_windows`, `measure_wav_duration`, `probe_audio_duration`, `concat_beat_wavs`, and `python -m src.tts` CLI).
@@ -181,18 +195,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `README.md`, `GUIDE.md`, `config/channel.yaml`, `config/sources.yaml`, `docs/architecture.md`, `docs/ROADMAP.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: Added `briefing_16x9` preset, `language_mode` config keys, and per-story TTS batching + `429` model fallback.
 - **Bugs Fixed**: Resolved Windows Pillow missing `raqm` Devanagari shaping via headless Edge sprite sheets; resolved TTS `429` daily quota block via automatic `gemini-3.8-flash-lite-tts` fallback.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 2] - 2026-12-15 (Architecture Alignment, Environment Verification & `@mewsinsta`-Style Sample Prototypes)
-- **Feature Added / Modified**: Completed Phase 0 Task 0.1 environment setup (`.venv`, `google-genai`, `imageio-ffmpeg` bundling `ffmpeg 9.0.2`), verified live APIs (`BBC Technology RSS`, `Pixabay`, `Unsplash`, `gemini-3.5-flash-lite`, `gemini-3.8-flash-tts`), generated 6 playable sample videos in `output/samples/` (including `sample6_mews_style_9x16.mp4` modeled on `@mewsinsta`), and updated project documentation & starter config templates for editing before coding:
-  - Added `imageio-ffmpeg>=0.6.0` to `requirements.txt`.
-  - Updated `README.md`, `GUIDE.md`, `docs/architecture.md`, `docs/ROADMAP.md`, `.agents/skills/safe-visual-sourcing/SKILL.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, and `config/channel.yaml` to codify the **`mews_9x16` 70/30 visual template** (top visual zone + magenta-pill karaoke captions + solid black lower-third with `[BRAND]` badge, white highlight-strip headline, and red-to-purple bottom gradient bar + dark maroon yellow-italic emphasis cards), `wave` stdlib audio-first timing, Pillow-to-`ffmpeg` frame piping, and mockup/green-screen image filtering.
-  - Checked off **Task 0.1** in `docs/ROADMAP.md`.
-- **Files Affected**: `README.md`, `GUIDE.md`, `requirements.txt`, `config/channel.yaml`, `docs/architecture.md`, `docs/ROADMAP.md`, `.agents/skills/safe-visual-sourcing/SKILL.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: Default `config/channel.yaml` switched to `style_preset: "mews_9x16"` (`1080x1920`, `gemini-3.5-flash-lite`, `Puck`, `pixabay`/`unsplash`).
-- **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 
 ---

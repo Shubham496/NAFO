@@ -8,7 +8,7 @@
 > For **how AI agents work** (Golden Rules, git boundaries, copyright/fact-grounding rules), see [`AGENTS.md`](AGENTS.md).
 > For recent implementation history, see [`Changes_logs.md`](Changes_logs.md).
 >
-> *Status*: Phase 3 Complete (`src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 4.1) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
+> *Status*: Phase 4 in progress (`Task 4.1` complete: `src/visuals.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 4.2) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
 
 ---
 
@@ -118,7 +118,8 @@ TubeProject/
     ├── test_scriptwriter.py         # Unit tests for Stage 2 scriptwriter, pronunciation & metadata
     ├── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
     ├── test_theme.py                # Unit tests for NAFO themes, fonts, contrast & brand assets
-    └── test_tts.py                  # Unit tests for Gemini TTS fallback, DP silence split & timings
+    ├── test_tts.py                  # Unit tests for Gemini TTS fallback, DP silence split & timings
+    └── test_visuals.py              # Unit tests for stock pool diversity, subtype matching & PD/CC visuals
 ```
 
 ---

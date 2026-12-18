@@ -246,6 +246,9 @@ class VisualsConfig(BaseModel):
     allow_scraped_news_images: Literal[False] = False
     min_stock_width: int = Field(ge=320)
     min_stock_height: int = Field(ge=320)
+    min_local_pool_size: int = Field(default=5, ge=1, le=50)
+    reuse_cooldown_days: int = Field(default=7, ge=0, le=365)
+    enable_public_domain_search: bool = True
 
 
 class ChannelConfig(BaseModel):

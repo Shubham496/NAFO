@@ -1,0 +1,455 @@
+"""Unit tests for Stage 4 Task 4.1 diversity & subtype-aware visuals resolver."""
+
+from __future__ import annotations
+
+import io
+import json
+from datetime import date
+from pathlib import Path
+
+import httpx
+import pytest
+from PIL import Image
+
+from src.config_loader import AppConfig, load_config
+from src.schemas import (
+    BeatTiming,
+    EpisodeManifest,
+    EpisodeScript,
+    ScriptBeat,
+    StorySourceRef,
+    VisualAsset,
+)
+from src.stock_catalog import StockCatalog
+from src.visuals import (
+    evaluate_candidate_relevance,
+    resolve_visuals_for_episode,
+)
+
+
+def _jpeg_bytes(
+    width: int, height: int, color: tuple[int, int, int] = (40, 80, 120)
+) -> bytes:
+    """Create a valid JPEG byte payload of the requested pixel dimensions."""
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), color).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def _isolated_cfg(tmp_path: Path) -> AppConfig:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "GEMINI_API_KEY=test-key\n"
+        "PIXABAY_API_KEY=pix-test-key\n"
+        "UNSPLASH_ACCESS_KEY=uns-test-key\n",
+        encoding="utf-8",
+    )
+    return load_config(env_file=env_file)
+
+
+def _make_script(
+    *,
+    approved: bool = True,
+    style_preset: str = "briefing_16x9",
+    beats: list[ScriptBeat] | None = None,
+) -> EpisodeScript:
+    default_beats = beats or [
+        ScriptBeat(
+            beat_id="beat_00",
+            section="intro",
+            chapter_title="Intro",
+            narration="नमस्कार आज की बड़ी खबरें।",
+            on_screen_text="Daily Briefing",
+            visual_type="chapter_card",
+            visual_query="NAFO Daily Briefing",
+            on_screen_source="NAFO",
+            motion="static",
+        ),
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="Concrete Viaduct Bridge Opened",
+            category="INFRA",
+            narration="नया कंक्रीट पुल आज यातायात के लिए खोल दिया गया।",
+            on_screen_text="New Concrete Viaduct Bridge Opens",
+            visual_type="stock_photo",
+            visual_query="concrete highway viaduct bridge",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/bridge",
+            motion="zoom_in",
+        ),
+    ]
+    return EpisodeScript(
+        run_date=date(2026, 12, 18),
+        approved=approved,
+        style_preset=style_preset,  # type: ignore[arg-type]
+        language_mode="hi_audio_en_text",
+        voice="Puck",
+        episode_title="Infrastructure Update",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Concrete Viaduct Opens",
+                source_name="The Hindu",
+                url="https://example.com/bridge",
+            )
+        ],
+        beats=default_beats,
+    )
+
+
+def test_subtype_relevance_rejects_suspension_for_concrete_and_mockups() -> None:
+    """Concrete bridge queries must reject suspension bridges & mockups."""
+    q = "concrete highway viaduct bridge"
+
+    bad_suspension = evaluate_candidate_relevance(
+        q, "golden gate suspension bridge sunset cables"
+    )
+    assert bad_suspension.eligible is False
+    assert "subtype conflict" in bad_suspension.reason
+
+    bad_mockup = evaluate_candidate_relevance(
+        q, "concrete bridge green screen mockup vector"
+    )
+    assert bad_mockup.eligible is False
+    assert "disallowed" in bad_mockup.reason
+
+    generic_ok = evaluate_candidate_relevance(q, "highway bridge road infrastructure")
+    concrete_ok = evaluate_candidate_relevance(
+        q, "concrete viaduct highway bridge pillars"
+    )
+    assert generic_ok.eligible is True
+    assert concrete_ok.eligible is True
+    assert concrete_ok.score > generic_ok.score
+
+
+def test_pool_diversity_fetches_fresh_when_local_pool_too_small(tmp_path: Path) -> None:
+    """When < min_local_pool_size eligible local photos exist, fetch fresh stock."""
+    cfg = _isolated_cfg(tmp_path)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    ep_dir.mkdir(parents=True)
+
+    # Seed only 1 already-used concrete bridge photo (below min_local_pool_size=5).
+    with StockCatalog(stock_root) as cat:
+        p1 = cat.target_path("infra", "concrete bridge", 1920, 1080, "pixabay", "10")
+        p1.write_bytes(_jpeg_bytes(1920, 1080))
+        rec1 = cat.register_asset(
+            provider="pixabay",
+            provider_asset_id="10",
+            category="infra",
+            rel_path=p1.relative_to(stock_root).as_posix(),
+            width=1920,
+            height=1080,
+            tags="concrete highway bridge road",
+            query="concrete highway viaduct bridge",
+            license_name="Pixabay Content License",
+            source_url="https://pixabay.com/photos/10/",
+        )
+        cat.mark_used(rec1.id)
+
+    script_path = ep_dir / "script.json"
+    script_path.write_text(
+        _make_script(approved=True).model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    api_calls: list[str] = []
+    fresh_img = _jpeg_bytes(1920, 1080, (20, 120, 60))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        api_calls.append(url)
+        if "pixabay.com/api" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "hits": [
+                        {
+                            "id": 201,
+                            "imageWidth": 1920,
+                            "imageHeight": 1080,
+                            "largeImageURL": "https://cdn.pixabay.com/img_201.jpg",
+                            "pageURL": "https://pixabay.com/photos/201/",
+                            "tags": "suspension bridge golden gate cables",
+                        },
+                        {
+                            "id": 202,
+                            "imageWidth": 1920,
+                            "imageHeight": 1080,
+                            "largeImageURL": "https://cdn.pixabay.com/img_202.jpg",
+                            "pageURL": "https://pixabay.com/photos/202/",
+                            "tags": "concrete viaduct highway bridge pillars",
+                        },
+                    ]
+                },
+            )
+        if "img_202.jpg" in url:
+            return httpx.Response(200, content=fresh_img)
+        return httpx.Response(404, json={})
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    assets, manifest, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+    )
+
+    assert any("pixabay.com/api" in u for u in api_calls)
+    stock_asset = next(a for a in assets if a.beat_id == "beat_01")
+    # Must pick the concrete viaduct (202), NOT suspension (201) and NOT rotate (10).
+    assert stock_asset.source_url == "https://pixabay.com/photos/202/"
+    assert Path(stock_asset.local_path).is_file()
+    with StockCatalog(stock_root) as cat:
+        assert cat.stats()["usable"] == 2
+        assert len(manifest.beats) == 2
+
+
+def test_local_pool_used_without_api_when_diverse_and_preserves_audio(
+    tmp_path: Path,
+) -> None:
+    """When >= 5 distinct local matches exist, reuse LRU locally and keep audio."""
+    cfg = _isolated_cfg(tmp_path)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    ep_dir.mkdir(parents=True)
+
+    with StockCatalog(stock_root) as cat:
+        for idx in range(6):
+            pid = str(500 + idx)
+            p = cat.target_path("infra", "concrete bridge", 1920, 1080, "pixabay", pid)
+            p.write_bytes(_jpeg_bytes(1920, 1080))
+            rec = cat.register_asset(
+                provider="pixabay",
+                provider_asset_id=pid,
+                category="infra",
+                rel_path=p.relative_to(stock_root).as_posix(),
+                width=1920,
+                height=1080,
+                tags="concrete viaduct highway bridge",
+                query="concrete highway viaduct bridge",
+                license_name="Pixabay Content License",
+                source_url=f"https://pixabay.com/photos/{pid}/",
+            )
+            cat.mark_used(rec.id)
+        # Wait: simulate cooldown passed for id=500 by setting old last_used_at
+        cat._conn.execute(
+            "UPDATE stock_assets SET last_used_at = '2026-12-01T00:00:00+00:00'"
+        )
+        cat._conn.commit()
+
+    # Pre-seed Stage 3 manifest audio timings that must be preserved.
+    pre_manifest = EpisodeManifest(
+        run_date=date(2026, 12, 18),
+        style_preset="briefing_16x9",
+        language_mode="hi_audio_en_text",
+        voice_id="Puck",
+        total_duration_sec=8.5,
+        beats=[
+            BeatTiming(
+                beat_id="beat_00",
+                audio_path=str(ep_dir / "audio" / "beat_00.wav"),
+                duration_sec=3.2,
+                tts_model="gemini-3.8-flash-tts",
+                visual_asset=VisualAsset(
+                    beat_id="beat_00",
+                    local_path="pending",
+                    provider="local_card",
+                    license="Pending Stage 4",
+                    source_url="pending",
+                    width=1920,
+                    height=1080,
+                ),
+            ),
+            BeatTiming(
+                beat_id="beat_01",
+                audio_path=str(ep_dir / "audio" / "beat_01.wav"),
+                duration_sec=4.8,
+                tts_model="gemini-3.8-flash-tts",
+                visual_asset=VisualAsset(
+                    beat_id="beat_01",
+                    local_path="pending",
+                    provider="local_card",
+                    license="Pending Stage 4",
+                    source_url="pending",
+                    width=1920,
+                    height=1080,
+                ),
+            ),
+        ],
+    )
+    (ep_dir / "manifest.json").write_text(
+        pre_manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    # Create two beats requesting the same query; both must get distinct assets.
+    beats = _make_script(approved=True).beats
+    beats.append(
+        ScriptBeat(
+            beat_id="beat_02",
+            story_id="s1",
+            section="context",
+            chapter_title="Concrete Viaduct Bridge Opened",
+            category="INFRA",
+            narration="इससे यात्रा का समय आधा हो जाएगा।",
+            on_screen_text="Travel Time Cut in Half",
+            visual_type="stock_photo",
+            visual_query="concrete highway viaduct bridge",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/bridge",
+            motion="pan_left",
+        )
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(
+        _make_script(approved=True, beats=beats).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+
+    remote_called = False
+
+    def _fail_if_called(request: httpx.Request) -> httpx.Response:
+        nonlocal remote_called
+        remote_called = True
+        return httpx.Response(500)
+
+    client = httpx.Client(transport=httpx.MockTransport(_fail_if_called))
+    assets, manifest, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+    )
+
+    assert remote_called is False
+    b1 = next(a for a in assets if a.beat_id == "beat_01")
+    b2 = next(a for a in assets if a.beat_id == "beat_02")
+    assert b1.source_url != b2.source_url
+    mb1 = next(b for b in manifest.beats if b.beat_id == "beat_01")
+    assert mb1.duration_sec == 4.8
+    assert mb1.tts_model == "gemini-3.8-flash-tts"
+
+
+def test_public_domain_commons_named_bridge_and_license_filter(
+    tmp_path: Path,
+) -> None:
+    """Named bridge tries Wikimedia Commons, rejects NC/Fair Use, accepts CC-BY-SA."""
+    cfg = _isolated_cfg(tmp_path)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    ep_dir.mkdir(parents=True)
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="Chenab Rail Bridge Arch Completed",
+            category="INFRA",
+            narration="चिनाब रेल ब्रिज का आर्च कार्य पूरा हो गया है।",
+            on_screen_text="Chenab Rail Bridge Arch Completed",
+            visual_type="stock_photo",
+            visual_query="Chenab Rail Bridge steel arch",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/chenab",
+            motion="zoom_in",
+        )
+    ]
+    script_path = ep_dir / "script.json"
+    script_path.write_text(
+        _make_script(approved=True, beats=beats).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+
+    valid_img = _jpeg_bytes(1920, 1080)
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "commons.wikimedia.org" in url:
+            payload = {
+                "query": {
+                    "pages": {
+                        "11": {
+                            "title": "File:Chenab_NonCommercial.jpg",
+                            "imageinfo": [
+                                {
+                                    "mime": "image/jpeg",
+                                    "width": 1920,
+                                    "height": 1080,
+                                    "url": "https://upload.wikimedia.org/nc.jpg",
+                                    "descriptionurl": (
+                                        "https://commons.wikimedia.org/wiki/File:NC"
+                                    ),
+                                    "extmetadata": {
+                                        "LicenseShortName": {"value": "CC BY-NC 4.0"},
+                                    },
+                                }
+                            ],
+                        },
+                        "12": {
+                            "title": "File:Chenab_Rail_Bridge_Arch.jpg",
+                            "imageinfo": [
+                                {
+                                    "mime": "image/jpeg",
+                                    "width": 1920,
+                                    "height": 1080,
+                                    "thumburl": (
+                                        "https://upload.wikimedia.org/chenab_arch.jpg"
+                                    ),
+                                    "descriptionurl": (
+                                        "https://commons.wikimedia.org/wiki/"
+                                        "File:Chenab_Arch"
+                                    ),
+                                    "extmetadata": {
+                                        "LicenseShortName": {"value": "CC BY-SA 4.0"},
+                                        "ImageDescription": {
+                                            "value": (
+                                                "Chenab Rail Bridge steel arch "
+                                                "in Jammu"
+                                            )
+                                        },
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                }
+            }
+            return httpx.Response(200, content=json.dumps(payload).encode("utf-8"))
+        if "chenab_arch.jpg" in url:
+            return httpx.Response(200, content=valid_img)
+        return httpx.Response(200, json={"hits": [], "results": []})
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+    )
+
+    assert len(assets) == 1
+    assert assets[0].provider == "public_domain"
+    assert "CC BY-SA 4.0" in assets[0].license
+    assert assets[0].source_url == "https://commons.wikimedia.org/wiki/File:Chenab_Arch"
+    assert Path(assets[0].local_path).is_file()
+
+
+def test_resolve_visuals_enforces_approval_gate(tmp_path: Path) -> None:
+    """Stage 4 must refuse unapproved scripts unless allow_unapproved=True."""
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    ep_dir.mkdir(parents=True)
+    script_path = ep_dir / "script.json"
+    script_path.write_text(
+        _make_script(approved=False).model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    with pytest.raises(PermissionError, match="not approved"):
+        resolve_visuals_for_episode(
+            script_path, cfg, output_dir=ep_dir, stock_root=tmp_path / "stock"
+        )

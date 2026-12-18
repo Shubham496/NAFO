@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -332,6 +332,8 @@ class StockCatalog:
         min_width: int = 1280,
         min_height: int = 720,
         category: Optional[str] = None,
+        exclude_ids: Optional[set[int]] = None,
+        cooldown_days: Optional[int] = None,
         limit: int = 5,
     ) -> list[StockRecord]:
         """Search reusable QA-approved assets via FTS5, preferring least-used items."""
@@ -352,6 +354,16 @@ class StockCatalog:
         if category is not None:
             clauses.append("a.category = ?")
             params.append(validate_category(category))
+        if exclude_ids:
+            placeholders = ", ".join("?" for _ in exclude_ids)
+            clauses.append(f"a.id NOT IN ({placeholders})")
+            params.extend(sorted(exclude_ids))
+        if cooldown_days is not None and cooldown_days > 0:
+            cutoff = (
+                datetime.now(timezone.utc) - timedelta(days=cooldown_days)
+            ).isoformat()
+            clauses.append("(a.last_used_at IS NULL OR a.last_used_at < ?)")
+            params.append(cutoff)
 
         params.append(limit)
         sql = f"""
@@ -367,6 +379,24 @@ class StockCatalog:
         """
         rows = self._conn.execute(sql, params).fetchall()
         return [_row_to_record(row) for row in rows]
+
+    def has_provider_asset(self, provider: str, provider_asset_id: str) -> bool:
+        """Check whether ``(provider, provider_asset_id)`` is already indexed."""
+        row = self._conn.execute(
+            "SELECT 1 FROM stock_assets WHERE provider = ? AND provider_asset_id = ?",
+            (provider, str(provider_asset_id)),
+        ).fetchone()
+        return row is not None
+
+    def get_by_provider_asset(
+        self, provider: str, provider_asset_id: str
+    ) -> Optional[StockRecord]:
+        """Fetch an indexed asset by ``(provider, provider_asset_id)`` if present."""
+        row = self._conn.execute(
+            "SELECT * FROM stock_assets WHERE provider = ? AND provider_asset_id = ?",
+            (provider, str(provider_asset_id)),
+        ).fetchone()
+        return _row_to_record(row) if row is not None else None
 
     def mark_used(self, asset_id: int) -> None:
         """Increment usage counter and timestamp when an asset is placed in a video."""

@@ -1,0 +1,357 @@
+"""Unit tests for Stage 3 Gemini TTS, DP silence splitting, and manifest timings."""
+
+from __future__ import annotations
+
+import io
+import math
+import wave
+from array import array
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from src.config_loader import AppConfig, load_config
+from src.schemas import (
+    EpisodeManifest,
+    EpisodeScript,
+    ScriptBeat,
+    StorySourceRef,
+    VisualAsset,
+)
+from src.tts import (
+    _pcm_to_wav_bytes,
+    detect_speech_windows,
+    ensure_wav_bytes,
+    generate_tts_for_episode,
+    measure_wav_duration,
+    resolve_tts_voice,
+    split_pcm_by_dp_silences,
+    synthesize_speech_bytes,
+)
+
+
+def _tone_samples(
+    duration_sec: float,
+    freq_hz: float = 440.0,
+    amp: int = 12000,
+    rate: int = 24000,
+) -> array:
+    """Generate a 16-bit mono sine wave array."""
+    count = int(round(duration_sec * rate))
+    buf = array("h")
+    for i in range(count):
+        val = int(amp * math.sin(2.0 * math.pi * freq_hz * i / rate))
+        buf.append(val)
+    return buf
+
+
+def _silence_samples(duration_sec: float, rate: int = 24000) -> array:
+    """Generate a 16-bit mono zero-amplitude silence array."""
+    return array("h", [0] * int(round(duration_sec * rate)))
+
+
+def _make_script(
+    *,
+    approved: bool = True,
+    language_mode: str = "hi_audio_en_text",
+    voice: str = "Puck",
+) -> EpisodeScript:
+    """Build a minimal valid EpisodeScript for TTS unit tests."""
+    return EpisodeScript(
+        run_date=date(2026, 12, 18),
+        approved=approved,
+        style_preset="briefing_16x9",
+        language_mode=language_mode,  # type: ignore[arg-type]
+        voice=voice,
+        episode_title="Test Daily Briefing",
+        stories_used=[
+            StorySourceRef(
+                story_id="story_01",
+                title="RBI Updates Policy Rate",
+                source_name="Livemint",
+                url="https://example.com/rbi-policy",
+            )
+        ],
+        beats=[
+            ScriptBeat(
+                beat_id="beat_00",
+                section="intro",
+                chapter_title="Intro",
+                narration="नमस्कार आज की मुख्य खबरों में आपका स्वागत है।",
+                tts_text="नमस्कार आज की मुख्य खबरों में आपका स्वागत है।",
+                on_screen_text="Daily Briefing",
+                visual_type="chapter_card",
+                visual_query="NAFO Daily Briefing",
+                on_screen_source="NAFO",
+                motion="static",
+            ),
+            ScriptBeat(
+                beat_id="beat_01",
+                story_id="story_01",
+                section="story",
+                chapter_title="RBI Policy Update",
+                narration=(
+                    "भारतीय रिजर्व बैंक ने आज प्रमुख नीतिगत दरों को "
+                    "स्थिर रखा है।"
+                ),
+                tts_text=(
+                    "भारतीय रिज़र्व बैंक ने आज प्रमुख नीतिगत दरों को "
+                    "स्थिर रखा है।"
+                ),
+                on_screen_text="RBI Holds Key Policy Rate",
+                visual_type="headline_card",
+                visual_query="central bank building india",
+                on_screen_source="Source: Livemint",
+                source_url="https://example.com/rbi-policy",
+                motion="zoom_in",
+            ),
+            ScriptBeat(
+                beat_id="beat_02",
+                story_id="story_01",
+                section="context",
+                chapter_title="RBI Policy Update",
+                narration="महंगाई को नियंत्रित रखने के लिए यह फैसला लिया गया है।",
+                tts_text="महंगाई को नियंत्रित रखने के लिए यह फैसला लिया गया है।",
+                on_screen_text="Inflation Control Focus",
+                visual_type="stat_card",
+                visual_query="indian economy chart",
+                stat_value="6.5%",
+                stat_label="Repo Rate",
+                on_screen_source="Source: Livemint",
+                source_url="https://example.com/rbi-policy",
+                motion="static",
+            ),
+        ],
+    )
+
+
+def _isolated_cfg(tmp_path: Path, custom_voice_id: str = "") -> AppConfig:
+    """Load repository configs with an isolated .env file."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        f"GEMINI_API_KEY=test-key-123\nGEMINI_TTS_VOICE_ID={custom_voice_id}\n",
+        encoding="utf-8",
+    )
+    return load_config(env_file=env_file)
+
+
+def test_resolve_tts_voice_enforces_hindi_and_custom_voice_id(tmp_path: Path) -> None:
+    cfg = _isolated_cfg(tmp_path)
+    hi_script = _make_script(language_mode="hi_audio_en_text", voice="Puck")
+    voice, is_custom = resolve_tts_voice(hi_script, cfg)
+    assert voice == "Puck"
+    assert is_custom is False
+
+    # Rejects English mode unless explicitly allowed.
+    en_script = _make_script(language_mode="en_audio_en_text", voice="Kore")
+    with pytest.raises(ValueError, match="Mandatory Hindi audio"):
+        resolve_tts_voice(en_script, cfg)
+
+    en_voice, is_custom_en = resolve_tts_voice(en_script, cfg, allow_english=True)
+    assert en_voice == "Kore"
+    assert is_custom_en is False
+
+    # Prefers GEMINI_TTS_VOICE_ID when configured in .env.
+    cfg_custom = _isolated_cfg(tmp_path, custom_voice_id="voice_nafo_hindi_anchor")
+    custom_voice, is_custom_flag = resolve_tts_voice(hi_script, cfg_custom)
+    assert custom_voice == "voice_nafo_hindi_anchor"
+    assert is_custom_flag is True
+
+
+def test_synthesize_speech_bytes_fallbacks_on_429_and_wraps_pcm(
+    tmp_path: Path,
+) -> None:
+    cfg = _isolated_cfg(tmp_path)
+    raw_pcm = _tone_samples(0.6, rate=24000).tobytes()
+    calls: list[str] = []
+
+    class _FakeModels:
+        def generate_content(
+            self, *, model: str, contents: str, config: object
+        ) -> object:
+            calls.append(model)
+            if model in {"gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"}:
+                raise RuntimeError("429 RESOURCE_EXHAUSTED: daily quota hit")
+            part = SimpleNamespace(
+                inline_data=SimpleNamespace(
+                    data=raw_pcm, mime_type="audio/l16;rate=24000"
+                )
+            )
+            return SimpleNamespace(
+                candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]))]
+            )
+
+    fake_client = SimpleNamespace(models=_FakeModels())
+    wav_bytes, used_model = synthesize_speech_bytes(
+        "नमस्कार आज की बड़ी खबर",
+        "Puck",
+        False,
+        cfg,
+        client=fake_client,  # type: ignore[arg-type]
+    )
+
+    assert calls == [
+        "gemini-3.8-flash-tts",
+        "gemini-3.8-flash-lite-tts",
+        "gemini-3.1-flash-tts-preview",
+    ]
+    assert used_model == "gemini-3.1-flash-tts-preview"
+    assert wav_bytes[:4] == b"RIFF"
+    with wave.open(io.BytesIO(wav_bytes), "rb") as reader:
+        assert reader.getnchannels() == 1
+        assert reader.getframerate() == 24000
+        assert reader.getnframes() == int(0.6 * 24000)
+
+    # Ensure downmix from stereo WAV works cleanly too.
+    stereo_buf = io.BytesIO()
+    mono = _tone_samples(0.2, rate=24000)
+    interleaved = array("h")
+    for s in mono:
+        interleaved.extend([s, s])
+    with wave.open(stereo_buf, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(interleaved.tobytes())
+    normalized = ensure_wav_bytes(stereo_buf.getvalue(), "audio/wav")
+    with wave.open(io.BytesIO(normalized), "rb") as reader:
+        assert reader.getnchannels() == 1
+
+
+def test_dp_silence_splitting_and_speech_windows(tmp_path: Path) -> None:
+    rate = 24000
+    # Construct 3 loud tone bursts separated by clear 0.35s silence gaps.
+    pcm = array("h")
+    pcm.extend(_tone_samples(1.2, rate=rate))
+    pcm.extend(_silence_samples(0.35, rate=rate))
+    pcm.extend(_tone_samples(1.6, rate=rate))
+    pcm.extend(_silence_samples(0.35, rate=rate))
+    pcm.extend(_tone_samples(1.1, rate=rate))
+
+    texts = [
+        "Short intro text here",
+        "Medium length news story narration about policy update",
+        "Brief closing note",
+    ]
+    segments = split_pcm_by_dp_silences(pcm, rate, texts, min_segment_sec=0.6)
+    assert len(segments) == 3
+
+    # Cut 1 lands inside gap 1 (1.20..1.55s), Cut 2 inside gap 2 (3.15..3.50s).
+    d0 = len(segments[0]) / rate
+    d1 = len(segments[1]) / rate
+    d2 = len(segments[2]) / rate
+    assert 1.18 <= d0 <= 1.57
+    assert 1.60 <= d1 <= 2.25
+    assert 1.08 <= d2 <= 1.48
+    assert sum(len(s) for s in segments) == len(pcm)
+
+    # Check speech window detection on a WAV with a pause in the middle.
+    wav_path = tmp_path / "speech.wav"
+    combo = array("h")
+    combo.extend(_tone_samples(0.5, rate=rate))
+    combo.extend(_silence_samples(0.3, rate=rate))
+    combo.extend(_tone_samples(0.5, rate=rate))
+    wav_path.write_bytes(_pcm_to_wav_bytes(combo, rate))
+
+    assert measure_wav_duration(wav_path) == pytest.approx(1.3, abs=0.01)
+    windows = detect_speech_windows(wav_path)
+    assert len(windows) == 2
+    assert windows[0].start_sec < 0.05
+    assert windows[0].end_sec == pytest.approx(0.5, abs=0.05)
+    assert windows[1].start_sec == pytest.approx(0.8, abs=0.05)
+
+
+def test_generate_tts_for_episode_gate_and_manifest_preservation(
+    tmp_path: Path,
+) -> None:
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    ep_dir.mkdir(parents=True)
+
+    unapproved_path = ep_dir / "script.json"
+    unapproved_path.write_text(
+        _make_script(approved=False).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(PermissionError, match="not approved"):
+        generate_tts_for_episode(unapproved_path, cfg)
+
+    approved_script = _make_script(approved=True)
+    unapproved_path.write_text(
+        approved_script.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    # Pre-seed manifest.json with a Stage 4 visual_asset to verify preservation.
+    existing_visual = VisualAsset(
+        beat_id="beat_01",
+        local_path=str(ep_dir / "visuals" / "beat_01.png"),
+        provider="pixabay",
+        license="Pixabay Content License",
+        source_url="https://pixabay.com/photos/test-123/",
+        width=1920,
+        height=1080,
+    )
+    pre_manifest = EpisodeManifest(
+        run_date=date(2026, 12, 18),
+        style_preset="briefing_16x9",
+        language_mode="hi_audio_en_text",
+        voice_id="Puck",
+        total_duration_sec=10.0,
+        beats=[
+            {
+                "beat_id": "beat_01",
+                "audio_path": "pending.wav",
+                "duration_sec": 3.0,
+                "visual_asset": existing_visual,
+            }
+        ],
+    )
+    (ep_dir / "manifest.json").write_text(
+        pre_manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    # Mock single_batch synthesizer returning 3 tones separated by silences.
+    rate = 24000
+    batch_pcm = array("h")
+    batch_pcm.extend(_tone_samples(1.1, rate=rate))
+    batch_pcm.extend(_silence_samples(0.3, rate=rate))
+    batch_pcm.extend(_tone_samples(1.4, rate=rate))
+    batch_pcm.extend(_silence_samples(0.3, rate=rate))
+    batch_pcm.extend(_tone_samples(1.2, rate=rate))
+    batch_wav = _pcm_to_wav_bytes(batch_pcm, rate)
+
+    synth_calls: list[tuple[str, str, bool]] = []
+
+    def _fake_synth(
+        text: str, voice_id: str, is_custom: bool, _cfg: AppConfig
+    ) -> tuple[bytes, str]:
+        synth_calls.append((text, voice_id, is_custom))
+        return batch_wav, "gemini-3.8-flash-tts"
+
+    report, manifest, timings_path, manifest_path = generate_tts_for_episode(
+        unapproved_path,
+        cfg,
+        output_dir=ep_dir,
+        strategy="single_batch",
+        synthesizer=_fake_synth,
+    )
+
+    assert len(synth_calls) == 1
+    assert "<short pause>" in synth_calls[0][0]
+    assert synth_calls[0][1] == "Puck"
+    assert timings_path.is_file()
+    assert manifest_path.is_file()
+    assert Path(report.full_audio_path).is_file()
+    assert len(report.beats) == 3
+    assert len(manifest.beats) == 3
+    assert all(Path(b.audio_path).is_file() for b in manifest.beats)
+    assert all(b.duration_sec > 0.5 for b in manifest.beats)
+    # Existing Stage 4 visual metadata for beat_01 was preserved.
+    beat_01 = next(b for b in manifest.beats if b.beat_id == "beat_01")
+    assert beat_01.visual_asset.provider == "pixabay"
+    assert beat_01.visual_asset.source_url == "https://pixabay.com/photos/test-123/"
+    # Total duration includes inter-beat / inter-story silence gaps.
+    assert manifest.total_duration_sec > sum(b.duration_sec for b in manifest.beats)

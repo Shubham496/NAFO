@@ -20,8 +20,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 2.3**: Add interactive/CLI human review gate (`approve_script`) saving human-verified `script.json` before rendering proceeds.
 
 ## Phase 3: Expressive TTS Voiceover & Timing (Audio-First Stage)
-- [ ] **Task 3.1**: Implement TTS helper in `src/tts.py` using `gemini-3.8-flash-tts` (mandatory `hi_audio_en_text` `Puck` default, 3-tier fallback, `single_batch` + DP silence splitting, optional `GEMINI_TTS_VOICE_ID`, strict HTTP timeouts, and `429` fail-fast).
-- [ ] **Task 3.2**: Generate per-beat/per-story WAV audio files, measure exact durations + speech envelopes via `wave` / `ffmpeg`, and write timing metadata into `manifest.json` + tests.
+- [x] **Task 3.1**: Implement TTS helper in `src/tts.py` using `gemini-3.8-flash-tts` (mandatory `hi_audio_en_text` `Puck` default, 3-tier fallback, `single_batch` + DP silence splitting, optional `GEMINI_TTS_VOICE_ID`, strict HTTP timeouts, and `429` fail-fast).
+- [x] **Task 3.2**: Generate per-beat/per-story WAV audio files, measure exact durations + speech envelopes via `wave` / `ffmpeg`, and write timing metadata into `manifest.json` + tests.
 
 ## Phase 4: Copyright-Safe Visuals, Stock Catalog & Branded Templates
 - [x] **Task 4.0**: Implement `src/stock_catalog.py` (SQLite + FTS5 searchable library `assets/stock/catalog.db`, category folders, `<category>__<slug>__<aspect>__<provider>_<id>.ext` nomenclature, LRU reuse) + `assets/templates/briefing_16x9.yaml` + unit tests in `tests/test_stock_catalog.py`.

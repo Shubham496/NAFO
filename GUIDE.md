@@ -8,7 +8,7 @@
 > For **how AI agents work** (Golden Rules, git boundaries, copyright/fact-grounding rules), see [`AGENTS.md`](AGENTS.md).
 > For recent implementation history, see [`Changes_logs.md`](Changes_logs.md).
 >
-> *Status*: Phase 2 Complete (`src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 3.1) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
+> *Status*: Phase 3 Complete (`src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 4.1) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
 
 ---
 
@@ -103,7 +103,7 @@ TubeProject/
 │   └── YYYY-MM-DD/                  # Isolated workspace per daily run
 │       ├── stories.json             # Raw deduplicated news items from Stage 1
 │       ├── script.json              # Approved beat-by-beat script & source URLs
-│       ├── audio/                   # Per-beat WAVs (beat_01.wav ...) + full narration
+│       ├── audio/                   # Per-beat WAVs (beat_01.wav ...), narration_full.wav & timings.json
 │       ├── visuals/                 # Sourced stock photos & rendered headline cards
 │       ├── manifest.json            # Asset attribution, licenses & exact beat timings
 │       ├── captions.srt             # Synced subtitles
@@ -117,7 +117,8 @@ TubeProject/
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
     ├── test_scriptwriter.py         # Unit tests for Stage 2 scriptwriter, pronunciation & metadata
     ├── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
-    └── test_theme.py                # Unit tests for NAFO themes, fonts, contrast & brand assets
+    ├── test_theme.py                # Unit tests for NAFO themes, fonts, contrast & brand assets
+    └── test_tts.py                  # Unit tests for Gemini TTS fallback, DP silence split & timings
 ```
 
 ---

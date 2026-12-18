@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 19] - 2026-12-18 (Stage 5 Per-Chapter GPU Assembler, Audio Mixing & SRT Export — Tasks 5.1 & 5.2)
+- **Feature Added / Modified**:
+  - Implemented [`src/assembler.py`](src/assembler.py) (`assemble_episode`, `render_chapter_segment`, `concat_chapters`, `mix_episode_audio`, `export_srt_captions`, `build_beat_slots`, `group_slots_into_chapters`, `select_video_encoder`, `find_background_music`, and `python -m src.assembler` CLI).
+  - Built per-chapter C-level `ffmpeg` filtergraph rendering supporting `zoompan` (`zoom_in`/`zoom_out`), animated `crop` (`pan_left`/`pan_right`), slide-in Pillow lower-third overlays on `stock_photo` beats, animated stat accent ramps on `stat_card` beats, exact-duration-preserving `xfade` transitions, `h264_amf` GPU encoding (with automatic `libx264` fallback), and zero-reencode `-f concat -c copy` chapter stitching for 10–15 min targets.
+  - Added `mix_episode_audio` ducking optional background music from `assets/music/` at `-22 dB` beneath speech via `sidechaincompress` + `-14 LUFS` `loudnorm` (`44.1 kHz` AAC mux into `final.mp4`), plus `export_srt_captions` synced to exact beat timelines and RMS speech windows.
+  - Added 3 unit & real-`ffmpeg` integration tests in [`tests/test_assembler.py`](tests/test_assembler.py) (48 total tests passing; `flake8` clean).
+  - Checked off **Tasks 5.1 & 5.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 4]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/assembler.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 5 writes `render/chapter_*.mp4`, `audio/mixed_master.wav`, `captions.srt`, and `final.mp4`, and updates `output/YYYY-MM-DD/manifest.json` (`output_video_path`, `captions_path`, `encoder`, `total_duration_sec`).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 18] - 2026-12-18 (Stage 4 Branded Card Renderer & Automated Visual QA Filter — Tasks 4.2 & 4.3, Phase 4 Complete)
 - **Feature Added / Modified**:
   - Implemented [`src/cards.py`](src/cards.py) (`render_beat_card`, `render_timeline_split_card`, `load_template_spec`, `ensure_brand_frame`) generating Pillow PNG cards for both `briefing_16x9` (`1920x1080`) and `mews_9x16` (`1080x1920`) using [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml), `assets/brand/frames/`, and [`src/theme.py`](src/theme.py) (`nafo_crimson_wire`), supporting `chapter_card`, white highlight-strip `headline_card`, dark maroon `stat_card`, `quote_card`, and `A -> B` / `A vs B` timeline split cards.
@@ -179,18 +193,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/__init__.py`, `src/config_loader.py`, `tests/test_config_loader.py`, `pyproject.toml`, `.flake8`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 4] - 2026-12-15 (Complete 16:9 Hindi-Audio + English-Text Briefing & Bilingual Default)
-- **Feature Added / Modified**:
-  - Updated `config/channel.yaml` default `language_mode` to `"hi_audio_en_text"` (Hindi narration paired with English on-screen headlines, stat cards, and captions).
-  - Generated and verified the complete 4-story `16:9` Hindi-audio evening briefing (`sample11_full_briefing_hindi_audio_16x9.mp4`, `78.34s` / `10.63 MB`, `1920x1080`, `30 fps`, `-14 LUFS`) plus `sample11_captions.srt` using `Puck` Hindi TTS across Intro + 4 real stories (Azure Outage & 8 Special Trains, Quick Commerce Profitability Shift, ₹3,204.11 Cr Mumbai MTNL Land Deal, Russia Telegram/YouTube Advertiser Fines) + Outro.
-  - Verified multi-tier TTS quota fallback: `gemini-3.8-flash-tts` (`10 RPD`) -> `gemini-3.8-flash-lite-tts` (`10 RPD`) -> `gemini-3.1-flash-tts-preview` (requires wrapping raw `s16le` `24kHz` PCM output into a RIFF WAV header).
-- **Files Affected**: `config/channel.yaml`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: Wrapped raw `audio/l16` PCM from `gemini-3.1-flash-tts-preview` into valid RIFF WAV headers so `wave` stdlib & `ffmpeg` concat handle fallback audio seamlessly.
 - **Breaking Changes**: None.
 
 ---

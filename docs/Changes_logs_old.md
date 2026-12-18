@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 4] - 2026-12-15 (Complete 16:9 Hindi-Audio + English-Text Briefing & Bilingual Default)
+- **Feature Added / Modified**:
+  - Updated `config/channel.yaml` default `language_mode` to `"hi_audio_en_text"` (Hindi narration paired with English on-screen headlines, stat cards, and captions).
+  - Generated and verified the complete 4-story `16:9` Hindi-audio evening briefing (`sample11_full_briefing_hindi_audio_16x9.mp4`, `78.34s` / `10.63 MB`, `1920x1080`, `30 fps`, `-14 LUFS`) plus `sample11_captions.srt` using `Puck` Hindi TTS across Intro + 4 real stories (Azure Outage & 8 Special Trains, Quick Commerce Profitability Shift, ₹3,204.11 Cr Mumbai MTNL Land Deal, Russia Telegram/YouTube Advertiser Fines) + Outro.
+  - Verified multi-tier TTS quota fallback: `gemini-3.8-flash-tts` (`10 RPD`) -> `gemini-3.8-flash-lite-tts` (`10 RPD`) -> `gemini-3.1-flash-tts-preview` (requires wrapping raw `s16le` `24kHz` PCM output into a RIFF WAV header).
+- **Files Affected**: `config/channel.yaml`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Wrapped raw `audio/l16` PCM from `gemini-3.1-flash-tts-preview` into valid RIFF WAV headers so `wave` stdlib & `ffmpeg` concat handle fallback audio seamlessly.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 3] - 2026-12-15 (Indian News Prototypes, Bilingual Mode, Live RSS Sources & Complete 16:9 Long-Form Briefing)
 - **Feature Added / Modified**:
   - Updated `README.md`, `GUIDE.md`, `config/channel.yaml`, `config/sources.yaml`, `docs/architecture.md`, `docs/ROADMAP.md`, and `.agents/skills/tts-and-audio-mixing/SKILL.md`:

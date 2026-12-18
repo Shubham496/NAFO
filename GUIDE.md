@@ -8,7 +8,7 @@
 > For **how AI agents work** (Golden Rules, git boundaries, copyright/fact-grounding rules), see [`AGENTS.md`](AGENTS.md).
 > For recent implementation history, see [`Changes_logs.md`](Changes_logs.md).
 >
-> *Status*: Phase 4 Complete (`src/visuals.py` + `src/cards.py` + `src/visual_qa.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 5.1) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
+> *Status*: Phase 5 in progress (`Tasks 5.1 & 5.2` complete: `src/assembler.py` + `src/visuals.py` + `src/cards.py` + `src/visual_qa.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 5.3) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
 
 ---
 
@@ -122,7 +122,8 @@ TubeProject/
     ├── test_theme.py                # Unit tests for NAFO themes, fonts, contrast & brand assets
     ├── test_tts.py                  # Unit tests for Gemini TTS fallback, DP silence split & timings
     ├── test_visuals.py              # Unit tests for stock pool diversity, subtype matching & PD/CC visuals
-    └── test_cards_and_qa.py         # Unit tests for Pillow branded cards & automated visual QA filter
+    ├── test_cards_and_qa.py         # Unit tests for Pillow branded cards & automated visual QA filter
+    └── test_assembler.py            # Unit & ffmpeg integration tests for Stage 5 assembly, ducking & SRT
 ```
 
 ---

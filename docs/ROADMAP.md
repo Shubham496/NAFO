@@ -30,8 +30,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 4.3**: Add automated visual QA filter (rejecting green-screen mockups, watermarks, cartoons, or off-topic stock photos via heuristics / `gemini-3.5-flash-lite` and marking rejected items in `catalog.db`).
 
 ## Phase 5: `ffmpeg`-Native GPU Assembler, Animations & Audio Mix
-- [ ] **Task 5.1**: Implement `src/assembler.py` with per-chapter `ffmpeg` segment rendering (C-level `zoompan`/`crop` Ken Burns, `xfade` transitions, slide-in overlays, animated stat counters, `h264_amf` GPU encoding) + fast `-c copy` concat for 10–15 min targets.
-- [ ] **Task 5.2**: Add audio mixer (background music bed ducked `-22 dB` under speech + `-14 LUFS` `loudnorm`) and `.srt` export.
+- [x] **Task 5.1**: Implement `src/assembler.py` with per-chapter `ffmpeg` segment rendering (C-level `zoompan`/`crop` Ken Burns, `xfade` transitions, slide-in overlays, animated stat counters, `h264_amf` GPU encoding) + fast `-c copy` concat for 10–15 min targets.
+- [x] **Task 5.2**: Add audio mixer (background music bed ducked `-22 dB` under speech + `-14 LUFS` `loudnorm`) and `.srt` export.
 - [ ] **Task 5.3**: Implement `src/thumbnail.py` generating `1280x720` high-contrast episode thumbnails.
 
 ## Phase 6: Orchestrator, QA Gate & Scheduled Upload

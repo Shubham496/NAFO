@@ -1,0 +1,950 @@
+"""Stage 5 (Tasks 5.1 & 5.2): ffmpeg-native GPU assembler, animations & audio mix.
+
+Builds per-chapter video segments using native C-level ``ffmpeg`` filters
+(``zoompan`` / ``crop`` Ken Burns motion, ``xfade`` transitions, slide-in
+lower-third overlays, and animated stat accent ramps), encodes with ``h264_amf``
+(automatic ``libx264`` fallback), concatenates chapters via fast ``-c copy``,
+mixes optional background music ducked ``-22 dB`` under speech with ``-14 LUFS``
+``loudnorm``, exports ``captions.srt``, and outputs ``output/YYYY-MM-DD/final.mp4``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+from datetime import date, datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+import imageio_ffmpeg
+from PIL import Image, ImageDraw
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.cards import _resolve_active_theme, _wrap_text, load_template_spec
+from src.config_loader import AppConfig, load_config
+from src.gather import resolve_timezone
+from src.schemas import (
+    BeatTiming,
+    EpisodeManifest,
+    EpisodeScript,
+    ScriptBeat,
+    StylePreset,
+    VideoEncoder,
+)
+from src.scriptwriter import require_approved_script
+from src.theme import (
+    ResolvedTheme,
+    _draw_horizontal_gradient,
+    best_contrast_text,
+    hex_to_rgb,
+)
+from src.tts import TtsTimingsReport, concat_beat_wavs, probe_audio_duration
+
+_AUDIO_EXTS: tuple[str, ...] = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac")
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+class BeatSlot(BaseModel):
+    """Exact timeline window for a beat in the assembled episode."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    beat_index: int = Field(ge=0)
+    beat: ScriptBeat
+    timing: BeatTiming
+    start_sec: float = Field(ge=0.0)
+    speech_end_sec: float = Field(gt=0.0)
+    slot_duration_sec: float = Field(gt=0.0)
+
+
+@lru_cache(maxsize=4)
+def select_video_encoder(preferred: VideoEncoder = "h264_amf") -> VideoEncoder:
+    """Probe hardware encoder availability and fall back cleanly to ``libx264``."""
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    if preferred != "libx264":
+        probe = subprocess.run(
+            [
+                ffmpeg_exe,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=640x360:d=0.1",
+                "-frames:v",
+                "2",
+                "-c:v",
+                preferred,
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if probe.returncode == 0:
+            return preferred
+    return "libx264"
+
+
+def _format_srt_timestamp(seconds: float) -> str:
+    """Format seconds into ``HH:MM:SS,mmm`` SRT timestamp."""
+    total_ms = max(0, int(round(seconds * 1000)))
+    hours, rem = divmod(total_ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{ms:03d}"
+
+
+def build_beat_slots(
+    script: EpisodeScript,
+    manifest: EpisodeManifest,
+    cfg: AppConfig,
+) -> list[BeatSlot]:
+    """Compute exact start/end timeline slots matching ``concat_beat_wavs`` gaps."""
+    beat_by_id = {b.beat_id: b for b in script.beats}
+    timing_by_id = {t.beat_id: t for t in manifest.beats}
+    gap_beat = cfg.channel.audio.gap_between_beats_sec
+    gap_story = cfg.channel.audio.gap_between_stories_sec
+
+    slots: list[BeatSlot] = []
+    cursor = 0.0
+    ordered_beats = [b for b in script.beats if b.beat_id in timing_by_id]
+    for idx, beat in enumerate(ordered_beats):
+        timing = timing_by_id[beat.beat_id]
+        trailing_gap = 0.0
+        if idx < len(ordered_beats) - 1:
+            next_beat = ordered_beats[idx + 1]
+            is_new_story = next_beat.story_id != beat.story_id
+            trailing_gap = gap_story if is_new_story else gap_beat
+        speech_end = cursor + timing.duration_sec
+        slot_dur = timing.duration_sec + trailing_gap
+        slots.append(
+            BeatSlot(
+                beat_index=idx,
+                beat=beat_by_id[beat.beat_id],
+                timing=timing,
+                start_sec=round(cursor, 4),
+                speech_end_sec=round(speech_end, 4),
+                slot_duration_sec=round(slot_dur, 4),
+            )
+        )
+        cursor += slot_dur
+    return slots
+
+
+def _split_caption_cues(
+    text: str, start_sec: float, end_sec: float, max_chars: int = 58
+) -> list[tuple[float, float, str]]:
+    """Split a beat caption into 1-2 balanced SRT cues proportionally by words."""
+    cleaned = _WHITESPACE_RE.sub(" ", text).strip()
+    if not cleaned:
+        return []
+    words = cleaned.split(" ")
+    if len(cleaned) <= max_chars or len(words) <= 4:
+        return [(start_sec, end_sec, cleaned)]
+
+    mid = len(words) // 2
+    chunks = [" ".join(words[:mid]), " ".join(words[mid:])]
+    total_chars = max(1, sum(len(c) for c in chunks))
+    dur = max(0.2, end_sec - start_sec)
+    t0 = start_sec
+    cues: list[tuple[float, float, str]] = []
+    for i, chunk in enumerate(chunks):
+        frac = len(chunk) / total_chars
+        t1 = end_sec if i == len(chunks) - 1 else round(t0 + dur * frac, 3)
+        cues.append((t0, t1, chunk))
+        t0 = t1
+    return cues
+
+
+def export_srt_captions(
+    slots: list[BeatSlot],
+    script: EpisodeScript,
+    output_path: Path,
+    *,
+    timings_report: Optional[TtsTimingsReport] = None,
+) -> Path:
+    """Export synced ``captions.srt`` aligned to Stage 3 WAV durations."""
+    windows_by_beat = (
+        {b.beat_id: b.speech_windows for b in timings_report.beats}
+        if timings_report is not None
+        else {}
+    )
+    entries: list[str] = []
+    cue_num = 1
+
+    for slot in slots:
+        beat = slot.beat
+        if script.language_mode == "hi_audio_en_text":
+            caption_text = (beat.on_screen_text or beat.narration).strip()
+        else:
+            caption_text = beat.narration.strip()
+
+        win_list = windows_by_beat.get(beat.beat_id) or []
+        if win_list:
+            c_start = slot.start_sec + win_list[0].start_sec
+            c_end = min(slot.speech_end_sec, slot.start_sec + win_list[-1].end_sec)
+            if c_end <= c_start + 0.15:
+                c_start, c_end = slot.start_sec, slot.speech_end_sec
+        else:
+            c_start, c_end = slot.start_sec, slot.speech_end_sec
+
+        for t0, t1, text in _split_caption_cues(caption_text, c_start, c_end):
+            entries.append(
+                f"{cue_num}\n"
+                f"{_format_srt_timestamp(t0)} --> {_format_srt_timestamp(t1)}\n"
+                f"{text}\n"
+            )
+            cue_num += 1
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text("\n".join(entries), encoding="utf-8")
+    return output_path
+
+
+def find_background_music(
+    project_root: Path, explicit_music: Optional[Path] = None
+) -> Optional[Path]:
+    """Return an explicit music path or the first royalty-free track in assets/music."""
+    if explicit_music is not None:
+        return explicit_music if explicit_music.is_file() else None
+    music_dir = project_root / "assets" / "music"
+    if not music_dir.is_dir():
+        return None
+    tracks = sorted(
+        p for p in music_dir.iterdir()
+        if p.is_file() and p.suffix.lower() in _AUDIO_EXTS
+    )
+    return tracks[0] if tracks else None
+
+
+def mix_episode_audio(
+    narration_wav: Path,
+    output_wav: Path,
+    cfg: AppConfig,
+    *,
+    music_path: Optional[Path] = None,
+    target_duration_sec: Optional[float] = None,
+) -> Path:
+    """Mix narration with -22 dB ducked music bed and -14 LUFS loudnorm."""
+    if not narration_wav.is_file():
+        raise FileNotFoundError(f"Narration WAV not found: {narration_wav}")
+
+    audio_cfg = cfg.channel.audio
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    output_wav.parent.mkdir(parents=True, exist_ok=True)
+    dur = target_duration_sec or probe_audio_duration(narration_wav)
+
+    if music_path is not None and music_path.is_file():
+        fc = (
+            "[0:a]asplit=2[sp_key][sp_mix];"
+            f"[1:a]atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,"
+            f"volume={audio_cfg.music_volume_db:.1f}dB[mus];"
+            "[mus][sp_key]sidechaincompress=threshold=0.02:ratio=6:"
+            "attack=40:release=350[ducked];"
+            "[sp_mix][ducked]amix=inputs=2:duration=first:normalize=0,"
+            f"loudnorm=I={audio_cfg.target_lufs:.1f}:"
+            f"TP={audio_cfg.true_peak_db:.1f}:LRA=7,aresample=44100[aout]"
+        )
+        cmd = [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            str(narration_wav),
+            "-stream_loop",
+            "-1",
+            "-i",
+            str(music_path),
+            "-filter_complex",
+            fc,
+            "-map",
+            "[aout]",
+            "-c:a",
+            "pcm_s16le",
+            "-ar",
+            "44100",
+            str(output_wav),
+        ]
+    else:
+        af = (
+            f"loudnorm=I={audio_cfg.target_lufs:.1f}:"
+            f"TP={audio_cfg.true_peak_db:.1f}:LRA=7,aresample=44100"
+        )
+        cmd = [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            str(narration_wav),
+            "-af",
+            af,
+            "-c:a",
+            "pcm_s16le",
+            "-ar",
+            "44100",
+            str(output_wav),
+        ]
+
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"ffmpeg audio mix failed ({res.returncode}): {res.stderr[-400:]}"
+        )
+    return output_wav
+
+
+def _render_lower_third_overlay(
+    beat: ScriptBeat,
+    style_preset: StylePreset,
+    width: int,
+    height: int,
+    theme: ResolvedTheme,
+    output_path: Path,
+) -> Path:
+    """Render transparent RGBA lower-third PNG for ``stock_photo`` beats."""
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    if style_preset == "mews_9x16":
+        scale = theme.typography.scale_9x16
+        draw.rectangle(
+            [(0, 1240), (width, 1906)], fill=theme.rgba("bg_lower_third", 255)
+        )
+        draw.rectangle(
+            [(0, 1240), (width, 1244)], fill=theme.rgba("accent_primary", 255)
+        )
+        _draw_horizontal_gradient(
+            img,
+            (0, 1906, width, height),
+            theme.rgb("gradient_start"),
+            theme.rgb("gradient_mid"),
+            theme.rgb("gradient_end"),
+        )
+        draw.rectangle(
+            [(56, 1274), (196, 1328)],
+            fill=theme.rgba("badge_bg", 255),
+            outline=theme.rgba("badge_border", 255),
+            width=3,
+        )
+        draw.text(
+            (126, 1301),
+            theme.brand.badge_text,
+            font=theme.font("display", 30),
+            fill=theme.rgba("accent_primary", 255),
+            anchor="mm",
+        )
+        draw.text(
+            (218, 1301),
+            (beat.category or theme.brand.tagline).upper(),
+            font=theme.font("mono", 22),
+            fill=theme.rgba("accent_primary", 255),
+            anchor="lm",
+        )
+        headline = (beat.on_screen_text or beat.chapter_title or "").strip().upper()
+        hl_font = theme.font("headline", scale.headline)
+        lines = _wrap_text(draw, headline, hl_font, width - 140, max_lines=3)
+        bar_rgb = theme.rgb("highlight_bar")
+        fg_rgb = hex_to_rgb(
+            best_contrast_text(
+                theme.palette.highlight_bar,
+                theme.palette.text_primary,
+                theme.palette.text_on_light,
+            )
+        )
+        cy = 1368
+        for line in lines:
+            lw = int(draw.textlength(line, font=hl_font)) + 32
+            draw.rectangle([(56, cy), (56 + lw, cy + 72)], fill=(*bar_rgb, 255))
+            draw.text(
+                (72, cy + 36), line, font=hl_font, fill=(*fg_rgb, 255), anchor="lm"
+            )
+            cy += 84
+        draw.text(
+            (56, 1858),
+            beat.on_screen_source.upper(),
+            font=theme.font("mono", scale.source_tag),
+            fill=theme.rgba("text_muted", 255),
+        )
+    else:
+        scale = theme.typography.scale_16x9
+        draw.rectangle([(0, 884), (width, 1068)], fill=theme.palette.lower_third_rgba)
+        draw.rectangle([(0, 884), (width, 888)], fill=theme.rgba("accent_primary", 240))
+        _draw_horizontal_gradient(
+            img,
+            (0, 1068, width, height),
+            theme.rgb("gradient_start"),
+            theme.rgb("gradient_mid"),
+            theme.rgb("gradient_end"),
+        )
+        draw.rectangle(
+            [(64, 912), (204, 962)],
+            fill=theme.rgba("badge_bg", 255),
+            outline=theme.rgba("badge_border", 255),
+            width=3,
+        )
+        draw.text(
+            (134, 937),
+            theme.brand.badge_text,
+            font=theme.font("display", 30),
+            fill=theme.rgba("accent_primary", 255),
+            anchor="mm",
+        )
+        kicker = (beat.category or beat.chapter_title or "VERIFIED BRIEFING").upper()
+        draw.text(
+            (226, 937),
+            kicker,
+            font=theme.font("mono", 22),
+            fill=theme.rgba("accent_primary", 255),
+            anchor="lm",
+        )
+        headline = (beat.on_screen_text or beat.chapter_title or "").strip()
+        hl_font = theme.font("headline", scale.headline)
+        lines = _wrap_text(draw, headline, hl_font, width - 160, max_lines=1)
+        if lines:
+            draw.text(
+                (64, 998),
+                lines[0],
+                font=hl_font,
+                fill=theme.rgba("text_primary", 255),
+                anchor="lm",
+            )
+        draw.text(
+            (width - 64, 937),
+            beat.on_screen_source.upper(),
+            font=theme.font("mono", scale.source_tag),
+            fill=theme.rgba("text_muted", 255),
+            anchor="rm",
+        )
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(output_path, format="PNG")
+    return output_path
+
+
+def _render_stat_accent_bar(
+    theme: ResolvedTheme, width: int, output_path: Path
+) -> Path:
+    """Create a crisp horizontal accent bar PNG for stat-card reveal animation."""
+    bar_w = max(240, int(width * 0.56))
+    bar = Image.new("RGBA", (bar_w, 8), theme.rgba("accent_primary", 255))
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    bar.save(output_path, format="PNG")
+    return output_path
+
+
+def group_slots_into_chapters(slots: list[BeatSlot]) -> list[list[BeatSlot]]:
+    """Group ordered beat slots into chapter chunks for per-chapter rendering."""
+    if not slots:
+        return []
+    chapters: list[list[BeatSlot]] = []
+    current: list[BeatSlot] = [slots[0]]
+    for slot in slots[1:]:
+        prev = current[-1]
+        same_story = (
+            slot.beat.story_id is not None
+            and slot.beat.story_id == prev.beat.story_id
+            and prev.beat.section not in {"intro", "outro"}
+            and slot.beat.section not in {"intro", "outro"}
+        )
+        if same_story:
+            current.append(slot)
+        else:
+            chapters.append(current)
+            current = [slot]
+    chapters.append(current)
+    return chapters
+
+
+def _build_motion_filter(
+    input_idx: int,
+    out_label: str,
+    motion: str,
+    dur: float,
+    fps: int,
+    width: int,
+    height: int,
+    zone_h: int,
+    zoom_max: float,
+) -> str:
+    """Build C-level ``ffmpeg`` Ken Burns / crop / static video filter for one beat."""
+    frames = max(2, int(round(dur * fps)))
+    is_zone = zone_h < height
+    zw, zh = width, zone_h
+    up_w, up_h = int(zw * 1.12), int(zh * 1.12)
+    z_step = max(0.02, zoom_max - 1.0)
+
+    if motion == "zoom_in":
+        base = (
+            f"[{input_idx}:v]scale={zw * 2}:{zh * 2}:"
+            f"force_original_aspect_ratio=increase,crop={zw * 2}:{zh * 2},"
+            f"zoompan=z='min({zoom_max:.3f},1.0+{z_step:.3f}*on/{frames})':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d={frames}:s={zw}x{zh}:fps={fps},setpts=PTS-STARTPTS"
+        )
+    elif motion == "zoom_out":
+        base = (
+            f"[{input_idx}:v]scale={zw * 2}:{zh * 2}:"
+            f"force_original_aspect_ratio=increase,crop={zw * 2}:{zh * 2},"
+            f"zoompan=z='max(1.0,{zoom_max:.3f}-{z_step:.3f}*on/{frames})':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+            f"d={frames}:s={zw}x{zh}:fps={fps},setpts=PTS-STARTPTS"
+        )
+    elif motion in {"pan_left", "pan_right"}:
+        x_expr = (
+            f"(iw-ow)*min(1\\,t/{dur:.3f})"
+            if motion == "pan_right"
+            else f"(iw-ow)*(1-min(1\\,t/{dur:.3f}))"
+        )
+        base = (
+            f"[{input_idx}:v]scale={up_w}:{up_h}:"
+            f"force_original_aspect_ratio=increase,crop={up_w}:{up_h},"
+            f"crop={zw}:{zh}:x='{x_expr}':y='(ih-oh)/2',"
+            f"fps={fps},setpts=PTS-STARTPTS"
+        )
+    else:
+        base = (
+            f"[{input_idx}:v]scale={zw}:{zh}:"
+            f"force_original_aspect_ratio=increase,crop={zw}:{zh},"
+            f"fps={fps},setpts=PTS-STARTPTS"
+        )
+
+    if is_zone:
+        return f"{base},pad={width}:{height}:0:0:black[{out_label}]"
+    return f"{base}[{out_label}]"
+
+
+def _encoder_args(
+    encoder: VideoEncoder, template: dict[str, object]
+) -> list[str]:
+    enc_cfg = template.get("encoding") if isinstance(template, dict) else {}
+    enc_map = enc_cfg if isinstance(enc_cfg, dict) else {}
+    target_br = str(enc_map.get("target_bitrate", "2500k"))
+    max_br = str(enc_map.get("max_bitrate", "4000k"))
+    if encoder == "h264_amf":
+        return [
+            "-c:v",
+            "h264_amf",
+            "-rc",
+            "vbr_peak",
+            "-b:v",
+            target_br,
+            "-maxrate",
+            max_br,
+        ]
+    if encoder == "h264_nvenc":
+        return ["-c:v", "h264_nvenc", "-b:v", target_br, "-maxrate", max_br]
+    if encoder == "h264_qsv":
+        return ["-c:v", "h264_qsv", "-b:v", target_br, "-maxrate", max_br]
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
+
+
+def _loop_image_args(path: Path, dur: float, fps: int) -> list[str]:
+    """Return ffmpeg input arguments for a looped still image or RGBA overlay."""
+    return ["-loop", "1", "-t", f"{dur:.4f}", "-framerate", str(fps), "-i", str(path)]
+
+
+def render_chapter_segment(
+    chapter_slots: list[BeatSlot],
+    chapter_idx: int,
+    *,
+    render_dir: Path,
+    script: EpisodeScript,
+    cfg: AppConfig,
+    theme: ResolvedTheme,
+    template: dict[str, object],
+    encoder: VideoEncoder,
+) -> Path:
+    """Render one chapter MP4 with Ken Burns, slide-in overlays, & xfade."""
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    vid_cfg = cfg.channel.video
+    fps = vid_cfg.fps
+    is_long = script.style_preset == "briefing_16x9"
+    width = vid_cfg.long_form_width if is_long else vid_cfg.width
+    height = vid_cfg.long_form_height if is_long else vid_cfg.height
+    photo_zone_h = height if is_long else vid_cfg.visual_zone_height
+
+    anim_cfg = template.get("animations") if isinstance(template, dict) else {}
+    anim_map = anim_cfg if isinstance(anim_cfg, dict) else {}
+    raw_xfade = float(anim_map.get("transition_sec", 0.30))
+    slide_sec = float(anim_map.get("lower_third_slide_sec", 0.30))
+    stat_ramp_sec = float(anim_map.get("stat_counter_ramp_sec", 0.60))
+
+    min_slot = min(s.slot_duration_sec for s in chapter_slots)
+    xfade_sec = (
+        min(raw_xfade, round(min_slot * 0.35, 3)) if len(chapter_slots) > 1 else 0.0
+    )
+
+    inputs: list[str] = []
+    filters: list[str] = []
+    clip_labels: list[str] = []
+    clip_durs: list[float] = []
+    next_in_idx = 0
+
+    for idx, slot in enumerate(chapter_slots):
+        is_last = idx == len(chapter_slots) - 1
+        dur = slot.slot_duration_sec + (xfade_sec if not is_last else 0.0)
+        clip_durs.append(dur)
+        beat = slot.beat
+        vis_path = Path(slot.timing.visual_asset.local_path)
+        if not vis_path.is_file():
+            raise FileNotFoundError(
+                f"Missing beat visual for {beat.beat_id}: {vis_path}"
+            )
+
+        is_zoompan = (
+            beat.visual_type == "stock_photo"
+            and slot.timing.visual_asset.provider != "local_card"
+            and beat.motion in {"zoom_in", "zoom_out"}
+        )
+        if is_zoompan:
+            inputs.extend(["-i", str(vis_path)])
+        else:
+            inputs.extend(_loop_image_args(vis_path, dur, fps))
+        base_idx = next_in_idx
+        next_in_idx += 1
+
+        is_stock_photo = (
+            beat.visual_type == "stock_photo"
+            and slot.timing.visual_asset.provider != "local_card"
+        )
+        zone_h = photo_zone_h if is_stock_photo else height
+        motion = beat.motion if is_stock_photo else "static"
+        base_lbl = f"b{idx}"
+        filters.append(
+            _build_motion_filter(
+                base_idx,
+                base_lbl,
+                motion,
+                dur,
+                fps,
+                width,
+                height,
+                zone_h,
+                vid_cfg.ken_burns_zoom,
+            )
+        )
+
+        if is_stock_photo:
+            ov_path = _render_lower_third_overlay(
+                beat,
+                script.style_preset,
+                width,
+                height,
+                theme,
+                render_dir / f"{beat.beat_id}_overlay.png",
+            )
+            inputs.extend(_loop_image_args(ov_path, dur, fps))
+            ov_idx = next_in_idx
+            next_in_idx += 1
+            out_lbl = f"v{idx}"
+            slide_y = (
+                f"if(lt(t,{slide_sec:.2f}),"
+                f"240-240*(t/{slide_sec:.2f}),0)"
+            )
+            filters.append(
+                f"[{base_lbl}]format=rgba[br{idx}];"
+                f"[{ov_idx}:v]format=rgba[ov{idx}];"
+                f"[br{idx}][ov{idx}]overlay=x=0:y='{slide_y}':shortest=1,"
+                f"format=yuv420p[{out_lbl}]"
+            )
+            clip_labels.append(out_lbl)
+        elif beat.visual_type == "stat_card":
+            bar_path = _render_stat_accent_bar(
+                theme, width, render_dir / f"{beat.beat_id}_bar.png"
+            )
+            inputs.extend(_loop_image_args(bar_path, dur, fps))
+            bar_idx = next_in_idx
+            next_in_idx += 1
+            bar_w = max(240, int(width * 0.56))
+            target_x = (width - bar_w) // 2
+            target_y = 1130 if script.style_preset == "mews_9x16" else 900
+            out_lbl = f"v{idx}"
+            x_expr = (
+                f"if(lt(t,{stat_ramp_sec:.2f}),"
+                f"-{bar_w}+({target_x + bar_w})*(t/{stat_ramp_sec:.2f}),{target_x})"
+            )
+            filters.append(
+                f"[{base_lbl}]format=rgba[br{idx}];"
+                f"[{bar_idx}:v]format=rgba[sb{idx}];"
+                f"[br{idx}][sb{idx}]overlay=x='{x_expr}':y={target_y}:shortest=1,"
+                f"format=yuv420p[{out_lbl}]"
+            )
+            clip_labels.append(out_lbl)
+        else:
+            out_lbl = f"v{idx}"
+            filters.append(f"[{base_lbl}]format=yuv420p[{out_lbl}]")
+            clip_labels.append(out_lbl)
+
+    if len(clip_labels) == 1:
+        filters.append(f"[{clip_labels[0]}]setpts=PTS-STARTPTS[vout]")
+    else:
+        prev_lbl = clip_labels[0]
+        cum_offset = chapter_slots[0].slot_duration_sec
+        for idx in range(1, len(clip_labels)):
+            next_lbl = clip_labels[idx]
+            out_lbl = "vout" if idx == len(clip_labels) - 1 else f"xf{idx}"
+            filters.append(
+                f"[{prev_lbl}][{next_lbl}]xfade=transition=fade:"
+                f"duration={xfade_sec:.4f}:offset={cum_offset:.4f}[{out_lbl}]"
+            )
+            prev_lbl = out_lbl
+            cum_offset += chapter_slots[idx].slot_duration_sec
+
+    filter_graph = ";".join(filters)
+    (render_dir / f"chapter_{chapter_idx:02d}_filter.txt").write_text(
+        filter_graph, encoding="utf-8"
+    )
+
+    out_mp4 = render_dir / f"chapter_{chapter_idx:02d}.mp4"
+    cmd = [
+        ffmpeg_exe,
+        "-y",
+        *inputs,
+        "-filter_complex",
+        filter_graph,
+        "-map",
+        "[vout]",
+        *_encoder_args(encoder, template),
+        "-pix_fmt",
+        "yuv420p",
+        "-r",
+        str(fps),
+        "-video_track_timescale",
+        "30000",
+        str(out_mp4),
+    ]
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"ffmpeg chapter {chapter_idx} render failed: {res.stderr[-500:]}"
+        )
+    return out_mp4
+
+
+def concat_chapters(chapter_mp4s: list[Path], output_video: Path) -> Path:
+    """Concatenate chapter MP4s via zero-reencode ``ffmpeg -c copy``."""
+    if not chapter_mp4s:
+        raise ValueError("No chapter MP4 segments provided for concat")
+    if len(chapter_mp4s) == 1:
+        output_video.parent.mkdir(parents=True, exist_ok=True)
+        output_video.write_bytes(chapter_mp4s[0].read_bytes())
+        return output_video
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    concat_list = output_video.parent / "chapters_concat.txt"
+    lines = [
+        f"file '{p.resolve().as_posix()}'" for p in chapter_mp4s
+    ]
+    concat_list.write_text("\n".join(lines), encoding="utf-8")
+
+    res = subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(concat_list),
+            "-c",
+            "copy",
+            str(output_video),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(f"ffmpeg chapter concat failed: {res.stderr[-400:]}")
+    return output_video
+
+
+def assemble_episode(
+    script_path: Path,
+    cfg: AppConfig,
+    *,
+    output_dir: Optional[Path] = None,
+    music_path: Optional[Path] = None,
+    preferred_encoder: VideoEncoder = "h264_amf",
+    allow_unapproved: bool = False,
+) -> tuple[EpisodeManifest, Path, Path]:
+    """Assemble per-chapter video, ducked/loudnorm audio, SRT, and ``final.mp4``."""
+    if allow_unapproved:
+        if not script_path.is_file():
+            raise FileNotFoundError(f"Script file not found: {script_path}")
+        script = EpisodeScript.model_validate_json(
+            script_path.read_text(encoding="utf-8")
+        )
+    else:
+        script = require_approved_script(script_path)
+
+    target_dir = output_dir or script_path.parent
+    manifest_path = target_dir / "manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Stage 3/4 manifest not found: {manifest_path}")
+    manifest = EpisodeManifest.model_validate_json(
+        manifest_path.read_text(encoding="utf-8")
+    )
+
+    audio_dir = target_dir / "audio"
+    timings_path = audio_dir / "timings.json"
+    timings_report = (
+        TtsTimingsReport.model_validate_json(timings_path.read_text(encoding="utf-8"))
+        if timings_path.is_file()
+        else None
+    )
+
+    slots = build_beat_slots(script, manifest, cfg)
+    if not slots:
+        raise ValueError("No aligned beats found between script.json and manifest.json")
+
+    narration_wav = audio_dir / "narration_full.wav"
+    if not narration_wav.is_file():
+        beat_wavs = [(s.beat, Path(s.timing.audio_path)) for s in slots]
+        concat_beat_wavs(
+            beat_wavs,
+            narration_wav,
+            gap_between_beats_sec=cfg.channel.audio.gap_between_beats_sec,
+            gap_between_stories_sec=cfg.channel.audio.gap_between_stories_sec,
+        )
+
+    srt_path = export_srt_captions(
+        slots, script, target_dir / "captions.srt", timings_report=timings_report
+    )
+
+    total_slot_dur = sum(s.slot_duration_sec for s in slots)
+    resolved_music = find_background_music(cfg.project_root, explicit_music=music_path)
+    mixed_wav = mix_episode_audio(
+        narration_wav,
+        audio_dir / "mixed_master.wav",
+        cfg,
+        music_path=resolved_music,
+        target_duration_sec=total_slot_dur,
+    )
+
+    render_dir = target_dir / "render"
+    render_dir.mkdir(parents=True, exist_ok=True)
+    theme = _resolve_active_theme(cfg)
+    template = load_template_spec(cfg.project_root, script.style_preset)
+    encoder = select_video_encoder(preferred_encoder)
+
+    chapters = group_slots_into_chapters(slots)
+    chapter_mp4s = [
+        render_chapter_segment(
+            chap,
+            idx,
+            render_dir=render_dir,
+            script=script,
+            cfg=cfg,
+            theme=theme,
+            template=template,
+            encoder=encoder,
+        )
+        for idx, chap in enumerate(chapters)
+    ]
+
+    video_only = concat_chapters(chapter_mp4s, render_dir / "video_only.mp4")
+    final_mp4 = target_dir / "final.mp4"
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    mux_res = subprocess.run(
+        [
+            ffmpeg_exe,
+            "-y",
+            "-i",
+            str(video_only),
+            "-i",
+            str(mixed_wav),
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            "-shortest",
+            str(final_mp4),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if mux_res.returncode != 0:
+        raise RuntimeError(f"ffmpeg final mux failed: {mux_res.stderr[-400:]}")
+
+    final_dur = probe_audio_duration(mixed_wav)
+    beat_sum = sum(b.duration_sec for b in manifest.beats)
+    updated_manifest = manifest.model_copy(
+        update={
+            "encoder": encoder,
+            "total_duration_sec": max(final_dur, beat_sum),
+            "output_video_path": str(final_mp4),
+            "captions_path": str(srt_path),
+        }
+    )
+    manifest_path.write_text(
+        updated_manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+    return updated_manifest, final_mp4, srt_path
+
+
+def main() -> None:
+    """CLI entrypoint for Stage 5 video assembly and audio mixing."""
+    parser = argparse.ArgumentParser(
+        description="TubeProject Stage 5: ffmpeg GPU assembler & audio mixer"
+    )
+    parser.add_argument(
+        "--date",
+        default=None,
+        help="Target episode date YYYY-MM-DD (defaults to channel timezone today)",
+    )
+    parser.add_argument(
+        "--music",
+        default=None,
+        help="Optional explicit background music bed file path",
+    )
+    parser.add_argument(
+        "--encoder",
+        choices=("h264_amf", "libx264", "h264_nvenc", "h264_qsv"),
+        default="h264_amf",
+        help="Preferred video encoder (falls back automatically to libx264)",
+    )
+    parser.add_argument(
+        "--allow-unapproved",
+        action="store_true",
+        help="Allow running on script.json before human approval (dev testing only)",
+    )
+    args = parser.parse_args()
+
+    cfg = load_config()
+    tz = resolve_timezone(cfg.channel.channel.timezone)
+    run_date = (
+        date.fromisoformat(args.date)
+        if args.date
+        else datetime.now(tz).date()
+    )
+    episode_dir = cfg.project_root / "output" / run_date.isoformat()
+    script_path = episode_dir / "script.json"
+    music = Path(args.music) if args.music else None
+
+    manifest, final_mp4, srt_path = assemble_episode(
+        script_path=script_path,
+        cfg=cfg,
+        output_dir=episode_dir,
+        music_path=music,
+        preferred_encoder=args.encoder,  # type: ignore[arg-type]
+        allow_unapproved=args.allow_unapproved,
+    )
+    print(
+        f"Assembled {final_mp4} ({manifest.total_duration_sec:.2f}s, "
+        f"encoder={manifest.encoder}) + {srt_path}"
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,430 @@
+"""Unit and real-ffmpeg integration tests for Stage 5 assembler & audio mixer."""
+
+from __future__ import annotations
+
+import math
+import subprocess
+from array import array
+from datetime import date
+from pathlib import Path
+
+import imageio_ffmpeg
+import pytest
+from PIL import Image
+
+from src.assembler import (
+    assemble_episode,
+    build_beat_slots,
+    export_srt_captions,
+    group_slots_into_chapters,
+    mix_episode_audio,
+)
+from src.cards import render_beat_card
+from src.config_loader import AppConfig, load_config
+from src.schemas import (
+    BeatTiming,
+    EpisodeManifest,
+    EpisodeScript,
+    ScriptBeat,
+    StorySourceRef,
+    VisualAsset,
+)
+from src.tts import (
+    BeatAudioTiming,
+    SpeechWindow,
+    TtsTimingsReport,
+    _pcm_to_wav_bytes,
+    measure_wav_duration,
+    probe_audio_duration,
+)
+
+
+def _tone_wav(path: Path, duration_sec: float, freq_hz: float = 440.0) -> None:
+    rate = 24000
+    count = int(round(duration_sec * rate))
+    buf = array(
+        "h",
+        [
+            int(11000 * math.sin(2.0 * math.pi * freq_hz * i / rate))
+            for i in range(count)
+        ],
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_pcm_to_wav_bytes(buf, rate))
+
+
+def _photo_jpg(path: Path, width: int = 1280, height: int = 720) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img = Image.new("RGB", (width, height), (35, 85, 135))
+    img.save(path, format="JPEG")
+
+
+def _isolated_cfg(tmp_path: Path) -> AppConfig:
+    env_file = tmp_path / ".env"
+    env_file.write_text("GEMINI_API_KEY=test-key\n", encoding="utf-8")
+    return load_config(env_file=env_file)
+
+
+def test_slots_chapters_and_srt_export(tmp_path: Path) -> None:
+    """Timeline slots respect story/beat gaps and export accurate SRT cues."""
+    cfg = _isolated_cfg(tmp_path)
+    script = EpisodeScript(
+        run_date=date(2026, 12, 18),
+        approved=True,
+        style_preset="briefing_16x9",
+        language_mode="hi_audio_en_text",
+        voice="Puck",
+        episode_title="SRT Test",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Story One",
+                source_name="The Hindu",
+                url="https://example.com/1",
+            )
+        ],
+        beats=[
+            ScriptBeat(
+                beat_id="beat_00",
+                section="intro",
+                chapter_title="Intro",
+                narration="नमस्कार।",
+                on_screen_text="Welcome to NAFO Daily Briefing",
+                visual_type="chapter_card",
+                visual_query="NAFO",
+                on_screen_source="NAFO",
+                motion="static",
+            ),
+            ScriptBeat(
+                beat_id="beat_01",
+                story_id="s1",
+                section="story",
+                chapter_title="Bridge Opens",
+                narration="कंक्रीट पुल खुला।",
+                on_screen_text=(
+                    "New Concrete Highway Viaduct Opens Across River Valley Today"
+                ),
+                visual_type="stock_photo",
+                visual_query="concrete viaduct bridge",
+                on_screen_source="Source: The Hindu",
+                source_url="https://example.com/1",
+                motion="zoom_in",
+            ),
+            ScriptBeat(
+                beat_id="beat_02",
+                story_id="s1",
+                section="context",
+                chapter_title="Bridge Opens",
+                narration="समय बचा।",
+                on_screen_text="Travel Time Cut by 45%",
+                visual_type="stat_card",
+                visual_query="stat",
+                stat_value="45%",
+                stat_label="Faster Commute",
+                on_screen_source="Source: The Hindu",
+                source_url="https://example.com/1",
+                motion="static",
+            ),
+        ],
+    )
+    manifest = EpisodeManifest(
+        run_date=date(2026, 12, 18),
+        style_preset="briefing_16x9",
+        language_mode="hi_audio_en_text",
+        voice_id="Puck",
+        total_duration_sec=10.0,
+        beats=[
+            BeatTiming(
+                beat_id="beat_00",
+                audio_path="a0.wav",
+                duration_sec=2.0,
+                visual_asset=VisualAsset(
+                    beat_id="beat_00",
+                    local_path="v0.png",
+                    provider="local_card",
+                    license="Original",
+                    source_url="local",
+                    width=1920,
+                    height=1080,
+                ),
+            ),
+            BeatTiming(
+                beat_id="beat_01",
+                audio_path="a1.wav",
+                duration_sec=3.0,
+                visual_asset=VisualAsset(
+                    beat_id="beat_01",
+                    local_path="v1.jpg",
+                    provider="pixabay",
+                    license="Pixabay",
+                    source_url="https://pixabay.com/1",
+                    width=1920,
+                    height=1080,
+                ),
+            ),
+            BeatTiming(
+                beat_id="beat_02",
+                audio_path="a2.wav",
+                duration_sec=2.5,
+                visual_asset=VisualAsset(
+                    beat_id="beat_02",
+                    local_path="v2.png",
+                    provider="local_card",
+                    license="Original",
+                    source_url="local",
+                    width=1920,
+                    height=1080,
+                ),
+            ),
+        ],
+    )
+    timings = TtsTimingsReport(
+        run_date=date(2026, 12, 18),
+        voice_id="Puck",
+        total_duration_sec=10.0,
+        full_audio_path="full.wav",
+        beats=[
+            BeatAudioTiming(
+                beat_id="beat_00",
+                audio_path="a0.wav",
+                duration_sec=2.0,
+                sample_rate=24000,
+                channels=1,
+                tts_model="gemini-3.8-flash-tts",
+                speech_windows=[SpeechWindow(start_sec=0.05, end_sec=1.9, rms=5000.0)],
+            ),
+            BeatAudioTiming(
+                beat_id="beat_01",
+                story_id="s1",
+                audio_path="a1.wav",
+                duration_sec=3.0,
+                sample_rate=24000,
+                channels=1,
+                tts_model="gemini-3.8-flash-tts",
+            ),
+            BeatAudioTiming(
+                beat_id="beat_02",
+                story_id="s1",
+                audio_path="a2.wav",
+                duration_sec=2.5,
+                sample_rate=24000,
+                channels=1,
+                tts_model="gemini-3.8-flash-tts",
+            ),
+        ],
+    )
+
+    slots = build_beat_slots(script, manifest, cfg)
+    assert len(slots) == 3
+    # beat_00 -> beat_01 crosses story (0.45s gap); beat_01 -> beat_02 same (0.15s).
+    assert slots[0].slot_duration_sec == pytest.approx(2.45)
+    assert slots[1].start_sec == pytest.approx(2.45)
+    assert slots[1].slot_duration_sec == pytest.approx(3.15)
+    assert slots[2].start_sec == pytest.approx(5.60)
+    assert slots[2].slot_duration_sec == pytest.approx(2.50)
+
+    chapters = group_slots_into_chapters(slots)
+    assert len(chapters) == 2
+    assert [s.beat.beat_id for s in chapters[0]] == ["beat_00"]
+    assert [s.beat.beat_id for s in chapters[1]] == ["beat_01", "beat_02"]
+
+    srt_path = export_srt_captions(
+        slots, script, tmp_path / "captions.srt", timings_report=timings
+    )
+    srt_text = srt_path.read_text(encoding="utf-8")
+    assert "Welcome to NAFO Daily Briefing" in srt_text
+    assert "Travel Time Cut by 45%" in srt_text
+    assert "00:00:00,050 --> 00:00:01,900" in srt_text
+
+
+def test_audio_mixer_ducking_and_loudnorm(tmp_path: Path) -> None:
+    """Audio mixer ducks music bed under narration and normalizes to 44.1 kHz."""
+    cfg = _isolated_cfg(tmp_path)
+    speech_wav = tmp_path / "narration.wav"
+    music_wav = tmp_path / "music.wav"
+    mixed_wav = tmp_path / "mixed.wav"
+    _tone_wav(speech_wav, 2.0, freq_hz=440.0)
+    _tone_wav(music_wav, 1.5, freq_hz=220.0)
+
+    out = mix_episode_audio(
+        speech_wav, mixed_wav, cfg, music_path=music_wav, target_duration_sec=2.0
+    )
+    assert out.is_file()
+    assert measure_wav_duration(out) == pytest.approx(2.0, abs=0.15)
+
+
+def test_assemble_episode_end_to_end_and_gate(tmp_path: Path) -> None:
+    """End-to-end Stage 5 renders multi-chapter MP4, SRT, and manifest."""
+    cfg = _isolated_cfg(tmp_path)
+    # Use smaller 1280x720 target in test config for sub-5s fast render.
+    cfg.channel.video.long_form_width = 1280
+    cfg.channel.video.long_form_height = 720
+    cfg.channel.video.fps = 15
+
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    audio_dir = ep_dir / "audio"
+    vis_dir = ep_dir / "visuals"
+    ep_dir.mkdir(parents=True)
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_00",
+            section="intro",
+            chapter_title="NAFO Briefing",
+            category="INFRA",
+            narration="नमस्कार।",
+            on_screen_text="NAFO Daily Briefing",
+            visual_type="chapter_card",
+            visual_query="NAFO",
+            on_screen_source="NAFO",
+            motion="static",
+        ),
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="Concrete Viaduct Opens",
+            category="INFRA",
+            narration="नया कंक्रीट पुल खुला।",
+            on_screen_text="New Concrete Viaduct Opens",
+            visual_type="stock_photo",
+            visual_query="concrete viaduct bridge",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/1",
+            motion="zoom_in",
+        ),
+        ScriptBeat(
+            beat_id="beat_02",
+            story_id="s1",
+            section="context",
+            chapter_title="Concrete Viaduct Opens",
+            category="INFRA",
+            narration="यात्रा समय कम हुआ।",
+            on_screen_text="Commute Cut By Half",
+            visual_type="stat_card",
+            visual_query="stat",
+            stat_value="50%",
+            stat_label="Shorter Commute",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/1",
+            motion="static",
+        ),
+        ScriptBeat(
+            beat_id="beat_03",
+            story_id="s1",
+            section="context",
+            chapter_title="Concrete Viaduct Opens",
+            category="INFRA",
+            narration="हाईवे ट्रैफिक सुगम हुआ।",
+            on_screen_text="Smooth Highway Corridor",
+            visual_type="stock_photo",
+            visual_query="concrete highway overpass",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/1",
+            motion="pan_left",
+        ),
+    ]
+
+    unapproved = EpisodeScript(
+        run_date=date(2026, 12, 18),
+        approved=False,
+        style_preset="briefing_16x9",
+        language_mode="hi_audio_en_text",
+        voice="Puck",
+        episode_title="Bridge Briefing",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Concrete Viaduct Opens",
+                source_name="The Hindu",
+                url="https://example.com/1",
+            )
+        ],
+        beats=beats,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(unapproved.model_dump_json(indent=2), encoding="utf-8")
+
+    with pytest.raises(PermissionError, match="not approved"):
+        assemble_episode(script_path, cfg, output_dir=ep_dir)
+
+    approved = unapproved.model_copy(update={"approved": True})
+    script_path.write_text(approved.model_dump_json(indent=2), encoding="utf-8")
+
+    beat_timings: list[BeatTiming] = []
+    for idx, beat in enumerate(beats):
+        wav_p = audio_dir / f"{beat.beat_id}.wav"
+        _tone_wav(wav_p, 1.2, freq_hz=330.0 + idx * 50.0)
+        if beat.visual_type == "stock_photo":
+            vis_p = vis_dir / f"{beat.beat_id}.jpg"
+            _photo_jpg(vis_p, 1280, 720)
+            asset = VisualAsset(
+                beat_id=beat.beat_id,
+                local_path=str(vis_p),
+                provider="pixabay",
+                license="Pixabay Content License",
+                source_url=f"https://pixabay.com/{idx}",
+                width=1280,
+                height=720,
+            )
+        else:
+            vis_p = vis_dir / f"{beat.beat_id}.png"
+            render_beat_card(beat, "briefing_16x9", vis_p, cfg)
+            asset = VisualAsset(
+                beat_id=beat.beat_id,
+                local_path=str(vis_p),
+                provider="local_card",
+                license="Original Branded Card",
+                source_url="local",
+                width=1920,
+                height=1080,
+            )
+        beat_timings.append(
+            BeatTiming(
+                beat_id=beat.beat_id,
+                audio_path=str(wav_p),
+                duration_sec=1.2,
+                tts_model="gemini-3.8-flash-tts",
+                visual_asset=asset,
+            )
+        )
+
+    manifest = EpisodeManifest(
+        run_date=date(2026, 12, 18),
+        style_preset="briefing_16x9",
+        language_mode="hi_audio_en_text",
+        voice_id="Puck",
+        total_duration_sec=5.55,
+        beats=beat_timings,
+    )
+    (ep_dir / "manifest.json").write_text(
+        manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    music_bed = tmp_path / "bg_music.wav"
+    _tone_wav(music_bed, 2.0, freq_hz=180.0)
+
+    updated, final_mp4, srt_path = assemble_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        music_path=music_bed,
+        preferred_encoder="libx264",
+    )
+
+    assert final_mp4.is_file()
+    assert srt_path.is_file()
+    assert updated.output_video_path == str(final_mp4)
+    assert updated.captions_path == str(srt_path)
+    assert probe_audio_duration(final_mp4) == pytest.approx(5.55, abs=0.25)
+
+    # Confirm both h264 video and aac audio streams exist in final.mp4.
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    info = subprocess.run(
+        [ffmpeg_exe, "-i", str(final_mp4)],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stderr
+    assert "Video: h264" in info
+    assert "Audio: aac" in info

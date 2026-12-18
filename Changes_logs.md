@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 20] - 2026-12-18 (High-Contrast 1280x720 Episode Thumbnail Generator — Task 5.3, Phase 5 Complete)
+- **Feature Added / Modified**:
+  - Implemented [`src/thumbnail.py`](src/thumbnail.py) (`generate_episode_thumbnail`, `render_collage_thumbnail`, `render_hero_thumbnail`, `select_thumbnail_visuals`, `build_thumbnail_kicker`, `build_hero_headline`, and `python -m src.thumbnail` CLI) generating `1280x720` RGB PNG thumbnails (`output/YYYY-MM-DD/thumbnail.png`) using only verified local episode visuals from `manifest.json` (or `visuals/` fallback) and the active NAFO theme.
+  - Added automatic layout selection (`auto`): renders a `2x2` 4-panel collage with `accent_primary` grid dividers, top-left `[NAFO]` badge, centered dark banner box, and bottom gradient accent for `briefing_16x9` episodes with `>= 4` distinct visuals; falls back to a darkened full-bleed single-hero layout with per-line white highlight-strip headline for `mews_9x16` or `< 4` visuals.
+  - Enforced `require_approved_script` gating (with explicit `--allow-unapproved` dev flag) and persisted `thumbnail_path` back into `output/YYYY-MM-DD/manifest.json`.
+  - Added 3 unit tests in [`tests/test_thumbnail.py`](tests/test_thumbnail.py) (51 total tests passing; `flake8` clean).
+  - Checked off **Task 5.3** (completing Phase 5) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 5]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/thumbnail.py`, `tests/test_thumbnail.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 5/6 writes `output/YYYY-MM-DD/thumbnail.png` and populates `EpisodeManifest.thumbnail_path` in `manifest.json`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 19] - 2026-12-18 (Stage 5 Per-Chapter GPU Assembler, Audio Mixing & SRT Export — Tasks 5.1 & 5.2)
 - **Feature Added / Modified**:
   - Implemented [`src/assembler.py`](src/assembler.py) (`assemble_episode`, `render_chapter_segment`, `concat_chapters`, `mix_episode_audio`, `export_srt_captions`, `build_beat_slots`, `group_slots_into_chapters`, `select_video_encoder`, `find_background_music`, and `python -m src.assembler` CLI).
@@ -180,19 +194,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `README.md`, `GUIDE.md`, `docs/architecture.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: Documented TTS `interactions.create` hang mitigation via `models.generate_content` with explicit `httpx` timeout and single-attempt retry options.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 5] - 2026-12-15 (Git Initialization, Tooling Config & Validated Config Loader — Task 0.2)
-- **Feature Added / Modified**:
-  - Initialized local Git repository (`master` branch) with baseline scaffolding commit and verified `.gitignore` excludes `.env`, `.venv/`, and `output/`.
-  - Implemented [`src/config_loader.py`](src/config_loader.py) and [`src/__init__.py`](src/__init__.py) with Pydantic v2 + `pydantic-settings` validation for `.env` (`EnvSettings`), `config/channel.yaml` (`ChannelConfig`), `config/sources.yaml` (`SourcesConfig`), and `config/pronunciation.json` (`PronunciationConfig`), enforcing copyright invariants (`allow_scraped_news_images: false`), 24h age/lookback bounds, HH:MM schedules, and masked `SecretStr` handling.
-  - Added unit tests in [`tests/test_config_loader.py`](tests/test_config_loader.py) (8 tests covering repo config loading, invariant rejections, range checks, placeholder secret handling, and malformed file errors).
-  - Added [`pyproject.toml`](pyproject.toml) and [`.flake8`](.flake8) to align `pytest`, `black`, and `flake8`, and checked off **Task 0.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md).
-- **Files Affected**: `src/__init__.py`, `src/config_loader.py`, `tests/test_config_loader.py`, `pyproject.toml`, `.flake8`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 
 ---

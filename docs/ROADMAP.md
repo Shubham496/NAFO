@@ -32,7 +32,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 ## Phase 5: `ffmpeg`-Native GPU Assembler, Animations & Audio Mix
 - [x] **Task 5.1**: Implement `src/assembler.py` with per-chapter `ffmpeg` segment rendering (C-level `zoompan`/`crop` Ken Burns, `xfade` transitions, slide-in overlays, animated stat counters, `h264_amf` GPU encoding) + fast `-c copy` concat for 10–15 min targets.
 - [x] **Task 5.2**: Add audio mixer (background music bed ducked `-22 dB` under speech + `-14 LUFS` `loudnorm`) and `.srt` export.
-- [ ] **Task 5.3**: Implement `src/thumbnail.py` generating `1280x720` high-contrast episode thumbnails.
+- [x] **Task 5.3**: Implement `src/thumbnail.py` generating `1280x720` high-contrast episode thumbnails.
 
 ## Phase 6: Orchestrator, QA Gate & Scheduled Upload
 - [ ] **Task 6.1**: Implement `src/pipeline.py` CLI supporting single-stage runs (`gather`, `script`, `tts`, `visuals`, `render`) and full daily runs (`--date YYYY-MM-DD`).

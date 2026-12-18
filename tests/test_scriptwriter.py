@@ -452,3 +452,45 @@ def test_scriptwriter_prompt_supports_production_and_test_duration_modes(
     test_prompt = build_scriptwriter_prompt(stories, cfg, mode="test")
     assert "2-4 beats per story" in test_prompt
     assert "1.2-1.5 min" in test_prompt
+
+
+def test_call_gemini_structured_falls_back_on_503_unavailable(
+    tmp_path: Path,
+) -> None:
+    """Transient 503 UNAVAILABLE errors fall back to secondary Gemini models."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    bundle = StoriesBundle(
+        run_date=date(2026, 12, 17),
+        cutoff_utc=datetime(2026, 12, 16, 6, 0, tzinfo=timezone.utc),
+        stories=[stories[0], stories[2]],
+    )
+    ep_dir = tmp_path / "out_fallback"
+    ep_dir.mkdir(parents=True)
+    stories_path = ep_dir / "stories.json"
+    stories_path.write_text(bundle.model_dump_json(indent=2), encoding="utf-8")
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    seen_models: list[str] = []
+
+    def _fake_generate_content(**kwargs: object) -> object:
+        model = str(kwargs["model"])
+        seen_models.append(model)
+        if len(seen_models) == 1:
+            raise RuntimeError("503 UNAVAILABLE: experiencing high demand")
+        return SimpleNamespace(text=draft.model_dump_json())
+
+    mock_client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=_fake_generate_content)
+    )
+    script, _, _, _ = generate_script_and_metadata(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=ep_dir,
+        story_count=2,
+        client=mock_client,  # type: ignore[arg-type]
+    )
+    assert len(seen_models) == 2
+    assert seen_models[0] == cfg.channel.scripting.model
+    assert seen_models[1] != seen_models[0]
+    assert len(script.stories_used) == 2

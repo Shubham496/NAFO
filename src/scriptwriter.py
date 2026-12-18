@@ -309,12 +309,33 @@ def build_scriptwriter_prompt(
     )
 
 
+_DEFAULT_SCRIPT_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash-lite",
+)
+
+
+def _is_transient_gemini_error(exc: Exception) -> bool:
+    """Identify transient 429/503/unavailable API errors eligible for fallback."""
+    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if status in {429, 500, 502, 503, 504}:
+        return True
+    msg = str(exc).upper()
+    return any(
+        tok in msg
+        for tok in ("429", "503", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "HIGH DEMAND")
+    )
+
+
 def _call_gemini_structured(
     prompt: str,
     cfg: AppConfig,
     client: Optional[genai.Client] = None,
 ) -> _LlmEpisodeDraft:
-    """Invoke Gemini structured output with explicit timeout & single retry."""
+    """Invoke Gemini structured output with timeout and transient model fallback."""
     active_client = client
     if active_client is None:
         api_key = cfg.env.require_gemini_key()
@@ -326,19 +347,33 @@ def _call_gemini_structured(
             ),
         )
 
-    response = active_client.models.generate_content(
-        model=cfg.channel.scripting.model,
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.2,
-            response_mime_type="application/json",
-            response_schema=_LlmEpisodeDraft,
-        ),
-    )
-    raw_text = (getattr(response, "text", None) or "").strip()
-    if not raw_text:
-        raise ValueError("Gemini scriptwriter returned an empty response")
-    return _LlmEpisodeDraft.model_validate_json(raw_text)
+    candidates = [cfg.channel.scripting.model, *_DEFAULT_SCRIPT_FALLBACK_MODELS]
+    model_chain = list(dict.fromkeys(m for m in candidates if m))
+    last_exc: Optional[Exception] = None
+
+    for idx, model_name in enumerate(model_chain):
+        try:
+            response = active_client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.2,
+                    response_mime_type="application/json",
+                    response_schema=_LlmEpisodeDraft,
+                ),
+            )
+            raw_text = (getattr(response, "text", None) or "").strip()
+            if not raw_text:
+                raise ValueError("Gemini scriptwriter returned an empty response")
+            return _LlmEpisodeDraft.model_validate_json(raw_text)
+        except Exception as exc:
+            last_exc = exc
+            if idx + 1 < len(model_chain) and _is_transient_gemini_error(exc):
+                continue
+            raise
+
+    assert last_exc is not None
+    raise last_exc
 
 
 def _sanitize_intro_welcome(raw_intro: str, cfg: AppConfig) -> str:

@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 29] - 2026-12-18 (Scriptwriter Transient 503/429 Model Fallback & `2026-12-18` Production Episode Render)
+- **Feature Added / Modified**:
+  - Added `_DEFAULT_SCRIPT_FALLBACK_MODELS` and `_is_transient_gemini_error` in [`src/scriptwriter.py`](src/scriptwriter.py) (`_call_gemini_structured`) so transient `429`/`503` high-demand errors automatically fall back across `("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")`.
+  - Added unit test `test_call_gemini_structured_falls_back_on_503_unavailable` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (66 total tests passing; `flake8` clean), and archived `[Entry 14]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+  - Produced the `2026-12-18` production episode under `output/2026-12-18/`: gathered `144` stories (`stories.json`), generated `35` beats across `10` stories (`script.json`, `hi_audio_en_text`, `Puck`, `0` grounding errors), rendered `final.mp4` (`236.60s`, `1920x1080`, `h264_amf`, `76.30 MB`), `captions.srt` (`36` cues), and `thumbnail.png` (`1280x720`), and passed automated pre-publish QA (`qa_report.json`: `-15.2 LUFS`, `-0.7 dBFS`, pending `approved=True` human sign-off).
+- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Prevented `gemini-3.5-flash-lite` `503 UNAVAILABLE` high-demand spikes from aborting Stage 2 script generation.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 28] - 2026-12-18 (8–10 Min Production vs 1.2–1.5 Min Test Profiles, Story Image Switching & Relevant Reuse)
 - **Feature Added / Modified**:
   - Updated [`config/channel.yaml`](config/channel.yaml) and [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig`, `ScriptingConfig`, `VisualsConfig`) with dedicated duration profiles: **production** default (`stories_per_episode: 10`, `4–6` beats/story, `target_duration_minutes: 9.0` for ~8–10 min runs) and **test** (`test_stories_per_episode: 4`, `2–4` beats/story, `test_target_duration_minutes: 1.35` for ~1.2–1.5 min test runs), plus `reuse_cooldown_days: 0` and `min_local_pool_size: 3` so relevant local photos can be reused across episodes.
@@ -194,19 +206,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: Downstream stages can call `require_approved_script(script_path)` to enforce `approved=True` before TTS/visuals/rendering.
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 14] - 2026-12-17 (Stage 2 Fact-Grounded Scriptwriter, Pronunciation & Metadata — Tasks 2.1 & 2.2)
-- **Feature Added / Modified**:
-  - Implemented [`src/scriptwriter.py`](src/scriptwriter.py) (`generate_script_and_metadata`, `select_stories_for_episode`, `build_scriptwriter_prompt`, `assemble_episode_script`, `normalize_pronunciation`, `build_episode_metadata`, `EpisodeMetadata`, and `python -m src.scriptwriter` CLI) using `google-genai` structured output (`gemini-3.5-flash-lite`, 30s timeout, single retry) to generate beat-by-beat scripts strictly bound to `stories.json` IDs and verified source URLs.
-  - Enforced mandatory `hi_audio_en_text` (`Puck`) Hindi narration + English card/headline output, boundary-aware [`config/pronunciation.json`](config/pronunciation.json) normalization into `tts_text`, `approved=False` gate default, and `metadata.json` generation with `NAFO - NewsAndFactsOnly` title, chapters, verified source credits, CTA, hashtags, and `privacy_status: "private"`.
-  - Added 4 unit tests in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (30 total tests passing) and verified live execution via `python -m src.scriptwriter --date 2026-12-17 --stories 4` (`11` beats across `4` stories -> `output/2026-12-17/script.json` + `metadata.json`).
-  - Checked off **Tasks 2.1 & 2.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and synced [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: Added `EpisodeMetadata` schema for `output/YYYY-MM-DD/metadata.json`.
-- **Bugs Fixed**: Removed `extra="forbid"` (`additionalProperties`) from the internal `_Llm*` structured-output Pydantic draft models so Gemini's `generation_config.response_schema` validator accepts the schema cleanly.
 - **Breaking Changes**: None.
 
 ---

@@ -498,3 +498,118 @@ def test_resolve_visuals_enforces_approval_gate(tmp_path: Path) -> None:
         story_context="Tribal Youth Arrested for Wildlife Hunting in Jharkhand",
     )
     assert bad_glass.eligible is False
+
+
+def test_longer_story_switches_images_while_allowing_cross_story_relevant_reuse(
+    tmp_path: Path,
+) -> None:
+    """Longer stories never repeat inside one story; other stories may reuse."""
+    cfg = _isolated_cfg(tmp_path)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    ep_dir.mkdir(parents=True)
+
+    # Seed 2 relevant concrete bridge assets (both already used previously).
+    with StockCatalog(stock_root) as cat:
+        for pid in ("701", "702"):
+            p = cat.target_path("infra", "concrete bridge", 1920, 1080, "pixabay", pid)
+            p.write_bytes(_jpeg_bytes(1920, 1080))
+            rec = cat.register_asset(
+                provider="pixabay",
+                provider_asset_id=pid,
+                category="infra",
+                rel_path=p.relative_to(stock_root).as_posix(),
+                width=1920,
+                height=1080,
+                tags="concrete viaduct highway bridge pillars",
+                query="concrete highway viaduct bridge",
+                license_name="Pixabay Content License",
+                source_url=f"https://pixabay.com/photos/{pid}/",
+            )
+            cat.mark_used(rec.id)
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="Concrete Viaduct Opens",
+            category="INFRA",
+            narration="कंक्रीट पुल खुला।",
+            on_screen_text="Viaduct Opens",
+            visual_type="stock_photo",
+            visual_query="concrete highway viaduct bridge",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/bridge",
+        ),
+        ScriptBeat(
+            beat_id="beat_02",
+            story_id="s1",
+            section="context",
+            chapter_title="Concrete Viaduct Opens",
+            category="INFRA",
+            narration="ट्रैफिक आधा होगा।",
+            on_screen_text="Traffic Cut in Half",
+            visual_type="stock_photo",
+            visual_query="concrete highway viaduct bridge",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/bridge",
+        ),
+        ScriptBeat(
+            beat_id="beat_03",
+            story_id="s2",
+            section="story",
+            chapter_title="Second Highway Viaduct",
+            category="INFRA",
+            narration="दूसरा हाइवे कॉरिडोर।",
+            on_screen_text="Second Corridor Approved",
+            visual_type="stock_photo",
+            visual_query="concrete highway viaduct bridge",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/corridor",
+        ),
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 18),
+        approved=True,
+        episode_title="Infra Update",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Bridge 1",
+                source_name="The Hindu",
+                url="https://example.com/bridge",
+            ),
+            StorySourceRef(
+                story_id="s2",
+                title="Bridge 2",
+                source_name="PIB",
+                url="https://example.com/corridor",
+            ),
+        ],
+        beats=beats,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    # Simulate remote API returning nothing so fallback must rely on local catalog.
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(200, json={"hits": [], "results": []})
+        )
+    )
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+    )
+
+    by_id = {a.beat_id: a for a in assets}
+    assert by_id["beat_01"].source_url != by_id["beat_02"].source_url
+    assert by_id["beat_01"].provider == "pixabay"
+    assert by_id["beat_02"].provider == "pixabay"
+    # Story s2 can reuse a relevant local photo rather than falling back to local_card.
+    assert by_id["beat_03"].provider == "pixabay"

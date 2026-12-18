@@ -15,7 +15,7 @@ import json
 import re
 from datetime import date, datetime
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Literal, Optional
 
 from google import genai
 from google.genai import types
@@ -105,8 +105,8 @@ class _LlmStoryScriptDraft(BaseModel):
     )
     beats: list[_LlmBeatDraft] = Field(
         min_length=2,
-        max_length=5,
-        description="2 to 5 concise 3-6 second beats for this story.",
+        max_length=8,
+        description="Ordered beats covering this story.",
     )
 
 
@@ -220,9 +220,29 @@ def select_stories_for_episode(
 def build_scriptwriter_prompt(
     stories: list[StoryItem],
     cfg: AppConfig,
+    *,
+    mode: Optional[Literal["production", "test"]] = None,
 ) -> str:
     """Build a strict fact-grounding prompt from selected ``stories.json`` items."""
     channel = cfg.channel.channel
+    scripting = cfg.channel.scripting
+    active_mode = mode or channel.default_run_mode
+    if active_mode == "test":
+        min_beats = scripting.test_min_beats_per_story
+        max_beats = scripting.test_max_beats_per_story
+        target_mins = scripting.test_target_duration_minutes
+        words_guide = "12-18 words (~4-6s spoken)"
+        dur_note = "short test run (~1.2-1.5 min total)"
+    else:
+        min_beats = scripting.min_beats_per_story
+        max_beats = scripting.max_beats_per_story
+        target_mins = scripting.target_duration_minutes
+        words_guide = "18-28 words (~7-10s spoken)"
+        dur_note = (
+            f"full production briefing (~{target_mins:.1f} min, "
+            "8-10 min target; slightly shorter or longer is fine)"
+        )
+
     language_mode = cfg.channel.audio.language_mode
     if language_mode == "hi_audio_en_text":
         narration_rule = (
@@ -259,18 +279,22 @@ def build_scriptwriter_prompt(
         "STRICT RULES:\n"
         "1. Fact-Grounding: Only state facts, numbers, dates, names, and quotes "
         "present in the JSON stories below. Never invent or extrapolate claims.\n"
-        "2. Cover EVERY provided `story_id` once in order, using 2-4 concise "
-        "beats per story (each beat ~3-6 seconds spoken, 12-22 words).\n"
-        "3. Structure each story clearly: What happened -> Key stat/context -> "
-        "Why it matters.\n"
-        "4. Visual Pacing: The FIRST beat of EVERY story (section='story') "
-        "MUST use `visual_type='stock_photo'` so each story opens immediately "
-        "on a real photo with its lower-third headline (NEVER open a story with "
-        "`headline_card` or `chapter_card`). Subsequent context beats may use "
-        "`stock_photo`, `stat_card`, or `quote_card`. `visual_query` must "
-        "describe concrete, story-authentic stock scenes with accurate "
-        "structure/type (e.g., 'concrete highway viaduct bridge' rather than "
-        "generic 'bridge', 'dense forest wildlife trees' rather than generic "
+        "2. Cover EVERY provided `story_id` once in order, using "
+        f"{min_beats}-{max_beats} beats per story (each beat {words_guide}; "
+        f"aiming for {dur_note}).\n"
+        "3. Structure each story clearly: What happened -> Key details/context -> "
+        "Stat/impact -> Why it matters.\n"
+        "4. Visual Pacing & Story Image Switching: The FIRST beat of EVERY story "
+        "(section='story') MUST use `visual_type='stock_photo'` so each story "
+        "opens immediately on a real photo with its lower-third headline (NEVER "
+        "open a story with `headline_card` or `chapter_card`). Subsequent context "
+        "beats may use `stock_photo`, `stat_card`, or `quote_card`. Whenever a "
+        "story has multiple `stock_photo` beats, EVERY beat MUST switch to a "
+        "different, distinct `visual_query` showing another relevant angle/scene "
+        "of that story (never repeat the same `visual_query` inside a story). "
+        "`visual_query` must describe concrete, story-authentic stock scenes with "
+        "accurate structure/type (e.g., 'concrete highway viaduct bridge' rather "
+        "than generic 'bridge', 'dense forest wildlife trees' rather than generic "
         "'office building' for wildlife/rural stories, 'indian courtroom gavel' "
         "for court bail, with no people names/celebrities, and never write "
         "meta-exclusion phrases like 'no celebrity news').\n"
@@ -297,7 +321,7 @@ def _call_gemini_structured(
         active_client = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(
-                timeout=30_000,
+                timeout=60_000,
                 retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )
@@ -541,6 +565,7 @@ def generate_script_and_metadata(
     cfg: AppConfig,
     output_dir: Optional[Path] = None,
     story_count: Optional[int] = None,
+    mode: Optional[Literal["production", "test"]] = None,
     client: Optional[genai.Client] = None,
     draft_generator: Optional[Callable[[str, AppConfig], _LlmEpisodeDraft]] = None,
 ) -> tuple[EpisodeScript, EpisodeMetadata, Path, Path]:
@@ -551,12 +576,18 @@ def generate_script_and_metadata(
     bundle = StoriesBundle.model_validate_json(
         stories_path.read_text(encoding="utf-8")
     )
-    target_count = story_count or cfg.channel.channel.stories_per_episode
+    active_mode = mode or cfg.channel.channel.default_run_mode
+    default_count = (
+        cfg.channel.channel.test_stories_per_episode
+        if active_mode == "test"
+        else cfg.channel.channel.stories_per_episode
+    )
+    target_count = story_count or default_count
     selected = select_stories_for_episode(bundle, target_count)
     if not selected:
         raise ValueError(f"No stories available in {stories_path}")
 
-    prompt = build_scriptwriter_prompt(selected, cfg)
+    prompt = build_scriptwriter_prompt(selected, cfg, mode=active_mode)
     if draft_generator is not None:
         draft = draft_generator(prompt, cfg)
     else:
@@ -798,6 +829,12 @@ def main() -> None:
         help="Override number of stories to include from stories.json",
     )
     parser.add_argument(
+        "--mode",
+        choices=("production", "test"),
+        default=None,
+        help="Duration mode: production (8-10 min) or test (1.2-1.5 min)",
+    )
+    parser.add_argument(
         "--review",
         action="store_true",
         help="Run the Task 2.3 human review gate on existing script.json",
@@ -847,6 +884,7 @@ def main() -> None:
         cfg=cfg,
         output_dir=episode_dir,
         story_count=args.stories,
+        mode=args.mode,
     )
     print(
         f"Generated script ({len(script.beats)} beats, "

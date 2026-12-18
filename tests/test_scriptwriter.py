@@ -435,3 +435,20 @@ def test_verify_script_grounding_flags_meta_exclusion_and_tampered_url(
     script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
     with pytest.raises(ValueError, match="fact-grounding check"):
         approve_script(script_path, approve=True, stories_path=stories_path)
+
+
+def test_scriptwriter_prompt_supports_production_and_test_duration_modes(
+    tmp_path: Path,
+) -> None:
+    """Production mode targets 8-10 min (4-6 beats); test mode targets 1.2-1.5 min."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+
+    prod_prompt = build_scriptwriter_prompt(stories, cfg, mode="production")
+    assert "4-6 beats per story" in prod_prompt
+    assert "8-10 min target" in prod_prompt
+    assert "switch to a different, distinct `visual_query`" in prod_prompt
+
+    test_prompt = build_scriptwriter_prompt(stories, cfg, mode="test")
+    assert "2-4 beats per story" in test_prompt
+    assert "1.2-1.5 min" in test_prompt

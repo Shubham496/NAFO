@@ -940,11 +940,13 @@ def resolve_stock_image_for_beat(
     enable_vision_qa: bool = True,
     vision_checker: Optional[VisionQaFn] = None,
     rate_limited_providers: Optional[set[str]] = None,
+    story_used_ids: Optional[set[int]] = None,
 ) -> VisualAsset:
-    """Resolve one ``stock_photo`` beat with pool-diversity, subtype & QA checks."""
+    """Resolve one ``stock_photo`` beat with story-switching, relevance & QA."""
     category = infer_stock_category(beat)
     vis_cfg = cfg.channel.visuals
     limited = rate_limited_providers if rate_limited_providers is not None else set()
+    story_seen = story_used_ids if story_used_ids is not None else set()
 
     # Step 1: Search local FTS5 pool respecting episode exclusion & cooldown.
     local_raw = catalog.search_local(
@@ -981,6 +983,7 @@ def resolve_stock_image_for_beat(
                 continue
             catalog.mark_used(chosen_rec.id)
             episode_used_ids.add(chosen_rec.id)
+            story_seen.add(chosen_rec.id)
             staged = _stage_episode_visual(
                 src_file, episode_visuals_dir, beat.beat_id
             )
@@ -1087,6 +1090,7 @@ def resolve_stock_image_for_beat(
                 continue
             catalog.mark_used(rec.id)
             episode_used_ids.add(rec.id)
+            story_seen.add(rec.id)
             staged = _stage_episode_visual(target, episode_visuals_dir, beat.beat_id)
             return VisualAsset(
                 beat_id=beat.beat_id,
@@ -1101,25 +1105,37 @@ def resolve_stock_image_for_beat(
         except (httpx.HTTPError, ValueError):
             continue
 
-    # Step 3: Graceful fallback to local pool (first cooldown-clean, then relaxed).
+    # Step 3: Graceful fallback to local pool (preferring unused in episode,
+    # then allowing cross-story reuse if relevant, never repeating within story).
     fallback_pool = local_pool
     if not fallback_pool:
-        for q_try in (beat.visual_query, _broaden_stock_query(beat.visual_query)):
-            relaxed_raw = catalog.search_local(
-                q_try,
-                aspect=aspect,
-                min_width=min_width,
-                min_height=min_height,
-                exclude_ids=episode_used_ids,
-                cooldown_days=None,
-                limit=25,
-            )
-            fallback_pool = _filter_local_records(
-                relaxed_raw,
-                beat.visual_query,
-                catalog.stock_root,
-                story_context=story_ctx,
-            )
+        fallback_queries = [
+            beat.visual_query,
+            _broaden_stock_query(beat.visual_query),
+        ]
+        if beat.chapter_title:
+            fallback_queries.append(_broaden_stock_query(beat.chapter_title))
+        for excl in (episode_used_ids, story_seen):
+            for q_try in fallback_queries:
+                if not q_try:
+                    continue
+                relaxed_raw = catalog.search_local(
+                    q_try,
+                    aspect=aspect,
+                    min_width=min_width,
+                    min_height=min_height,
+                    exclude_ids=excl,
+                    cooldown_days=None,
+                    limit=25,
+                )
+                fallback_pool = _filter_local_records(
+                    relaxed_raw,
+                    beat.visual_query,
+                    catalog.stock_root,
+                    story_context=story_ctx,
+                )
+                if fallback_pool:
+                    break
             if fallback_pool:
                 break
 
@@ -1139,6 +1155,7 @@ def resolve_stock_image_for_beat(
             continue
         catalog.mark_used(chosen_rec.id)
         episode_used_ids.add(chosen_rec.id)
+        story_seen.add(chosen_rec.id)
         staged = _stage_episode_visual(
             src_file, episode_visuals_dir, beat.beat_id
         )
@@ -1197,6 +1214,7 @@ def resolve_visuals_for_episode(
 
     resolved_stock_root = stock_root or (cfg.project_root / "assets" / "stock")
     episode_used_ids: set[int] = set()
+    story_used_by_id: dict[str, set[int]] = {}
     rate_limited_providers: set[str] = set()
     assets: list[VisualAsset] = []
 
@@ -1210,6 +1228,8 @@ def resolve_visuals_for_episode(
                     and beat.section in {"story", "context"}
                 )
                 if wants_photo:
+                    story_key = beat.story_id or beat.beat_id
+                    story_seen = story_used_by_id.setdefault(story_key, set())
                     asset = resolve_stock_image_for_beat(
                         beat,
                         catalog,
@@ -1224,6 +1244,7 @@ def resolve_visuals_for_episode(
                         enable_vision_qa=enable_vision_qa,
                         vision_checker=vision_checker,
                         rate_limited_providers=rate_limited_providers,
+                        story_used_ids=story_seen,
                     )
                     if asset.provider == "local_card":
                         cw, ch = render_beat_card(

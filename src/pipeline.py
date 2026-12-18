@@ -303,6 +303,7 @@ def run_pipeline(
     style_preset: Optional[StylePreset] = None,
     output_dir: Optional[Path] = None,
     story_count: Optional[int] = None,
+    mode: Optional[Literal["production", "test"]] = None,
     fetch_full_text: bool = False,
     review: bool = False,
     approve: bool = False,
@@ -321,9 +322,17 @@ def run_pipeline(
     active_runners = runners or PipelineStageRunners()
     active_cfg = cfg
     if style_preset is not None:
-        new_video = cfg.channel.video.model_copy(update={"style_preset": style_preset})
-        new_channel = cfg.channel.model_copy(update={"video": new_video})
-        active_cfg = cfg.model_copy(update={"channel": new_channel})
+        new_video = active_cfg.channel.video.model_copy(
+            update={"style_preset": style_preset}
+        )
+        new_channel = active_cfg.channel.model_copy(update={"video": new_video})
+        active_cfg = active_cfg.model_copy(update={"channel": new_channel})
+    if mode is not None:
+        new_meta = active_cfg.channel.channel.model_copy(
+            update={"default_run_mode": mode}
+        )
+        new_channel = active_cfg.channel.model_copy(update={"channel": new_meta})
+        active_cfg = active_cfg.model_copy(update={"channel": new_channel})
 
     resolved_date = run_date or resolve_run_date(None, active_cfg)
     base_dir = active_cfg.project_root / "output" / resolved_date.isoformat()
@@ -541,6 +550,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Dry-run upload stage without calling YouTube Data API",
     )
+    parser.add_argument(
+        "--mode",
+        choices=("production", "test"),
+        default=None,
+        help="Duration mode: production (8-10 min) or test (1.2-1.5 min)",
+    )
     return parser
 
 
@@ -557,6 +572,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     music = Path(args.music) if args.music else None
     out_dir = Path(args.output_dir) if args.output_dir else None
 
+    active_mode = args.mode or cfg.channel.channel.default_run_mode
+    use_full_text = bool(args.full_text or active_mode == "production")
+
     result = run_pipeline(
         cfg,
         target=target,
@@ -564,7 +582,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         style_preset=args.preset,  # type: ignore[arg-type]
         output_dir=out_dir,
         story_count=args.stories,
-        fetch_full_text=args.full_text,
+        mode=args.mode,
+        fetch_full_text=use_full_text,
         review=args.review,
         approve=args.approve,
         allow_unapproved=args.allow_unapproved,

@@ -156,7 +156,9 @@ class ChannelMetaConfig(BaseModel):
     gather_time: str
     publish_time: str
     lookback_hours: int = Field(gt=0, le=24)
-    stories_per_episode: int = Field(ge=1, le=20)
+    stories_per_episode: int = Field(default=10, ge=1, le=20)
+    test_stories_per_episode: int = Field(default=4, ge=1, le=20)
+    default_run_mode: Literal["production", "test"] = "production"
 
     @field_validator("timezone")
     @classmethod
@@ -176,6 +178,12 @@ class ScriptingConfig(BaseModel):
 
     model: str = Field(min_length=1)
     max_beats_per_short: int = Field(ge=1, le=20)
+    min_beats_per_story: int = Field(default=4, ge=1, le=10)
+    max_beats_per_story: int = Field(default=6, ge=2, le=12)
+    target_duration_minutes: float = Field(default=9.0, gt=0.5, le=30.0)
+    test_min_beats_per_story: int = Field(default=2, ge=1, le=10)
+    test_max_beats_per_story: int = Field(default=4, ge=2, le=10)
+    test_target_duration_minutes: float = Field(default=1.35, gt=0.5, le=10.0)
 
 
 class VideoConfig(BaseModel):
@@ -246,8 +254,8 @@ class VisualsConfig(BaseModel):
     allow_scraped_news_images: Literal[False] = False
     min_stock_width: int = Field(ge=320)
     min_stock_height: int = Field(ge=320)
-    min_local_pool_size: int = Field(default=5, ge=1, le=50)
-    reuse_cooldown_days: int = Field(default=7, ge=0, le=365)
+    min_local_pool_size: int = Field(default=3, ge=1, le=50)
+    reuse_cooldown_days: int = Field(default=0, ge=0, le=365)
     enable_public_domain_search: bool = True
 
 

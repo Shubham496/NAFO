@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 28] - 2026-12-18 (8–10 Min Production vs 1.2–1.5 Min Test Profiles, Story Image Switching & Relevant Reuse)
+- **Feature Added / Modified**:
+  - Updated [`config/channel.yaml`](config/channel.yaml) and [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig`, `ScriptingConfig`, `VisualsConfig`) with dedicated duration profiles: **production** default (`stories_per_episode: 10`, `4–6` beats/story, `target_duration_minutes: 9.0` for ~8–10 min runs) and **test** (`test_stories_per_episode: 4`, `2–4` beats/story, `test_target_duration_minutes: 1.35` for ~1.2–1.5 min test runs), plus `reuse_cooldown_days: 0` and `min_local_pool_size: 3` so relevant local photos can be reused across episodes.
+  - Updated [`src/scriptwriter.py`](src/scriptwriter.py) (`build_scriptwriter_prompt`, `generate_script_and_metadata`, `_call_gemini_structured` 60s timeout, and `--mode production|test` CLI) and [`src/pipeline.py`](src/pipeline.py) (`--mode production|test`, defaulting CLI `gather` to `--full-text` in production) to enforce distinct per-beat `visual_query` angles inside longer stories.
+  - Updated [`src/visuals.py`](src/visuals.py) (`resolve_stock_image_for_beat`, `resolve_visuals_for_episode`) with per-story `story_used_ids` tracking so longer stories always switch to a different photo across beats while allowing relevant local stock reuse across different stories/episodes when remote or episode-unique pools run dry.
+  - Added regression tests in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py), [`tests/test_visuals.py`](tests/test_visuals.py), and [`tests/test_pipeline.py`](tests/test_pipeline.py) (65 total tests passing; `flake8` clean), and archived `[Entry 13]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/scriptwriter.py`, `src/visuals.py`, `src/pipeline.py`, `tests/test_scriptwriter.py`, `tests/test_visuals.py`, `tests/test_pipeline.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Default episode sizing is now `production` (`8–10 min`, 10 stories × 4–6 beats); pass `--mode test` for `1.2–1.5 min` test episodes.
+- **Bugs Fixed**: Prevented intra-story image repeats on longer stories and removed 7-day cooldown blocks on relevant local stock reuse.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 27] - 2026-12-18 (Stage 6 YouTube Data API v3 Private/Scheduled Uploader — Task 6.3, Phase 6 Complete)
 - **Feature Added / Modified**:
   - Added `google-api-python-client>=2.140.0` and `google-auth-oauthlib>=1.2.0` to [`requirements.txt`](requirements.txt) and installed them in `.venv/`.
@@ -194,18 +207,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: Added `EpisodeMetadata` schema for `output/YYYY-MM-DD/metadata.json`.
 - **Bugs Fixed**: Removed `extra="forbid"` (`additionalProperties`) from the internal `_Llm*` structured-output Pydantic draft models so Gemini's `generation_config.response_schema` validator accepts the schema cleanly.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 13] - 2026-12-17 (Default Channel Theme Switched to `nafo_crimson_wire`)
-- **Feature Added / Modified**:
-  - Switched the active channel theme across [`config/theme.yaml`](config/theme.yaml) (`active_theme: "nafo_crimson_wire"`), [`config/channel.yaml`](config/channel.yaml), [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml), and [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig.theme` default).
-  - Regenerated active brand overlays & previews ([`assets/brand/logo_badge.png`](assets/brand/logo_badge.png), [`assets/brand/frames/frame_news_16x9.png`](assets/brand/frames/frame_news_16x9.png), [`assets/brand/frames/frame_news_9x16.png`](assets/brand/frames/frame_news_9x16.png), [`assets/brand/theme_preview.png`](assets/brand/theme_preview.png)) and comparison samples in `output/samples/themes/`.
-  - Updated [`tests/test_theme.py`](tests/test_theme.py) assertions for `nafo_crimson_wire` (26 total tests passing).
-- **Files Affected**: `config/theme.yaml`, `config/channel.yaml`, `assets/templates/briefing_16x9.yaml`, `src/config_loader.py`, `tests/test_theme.py`, `assets/brand/logo_badge.png`, `assets/brand/frames/frame_news_16x9.png`, `assets/brand/frames/frame_news_9x16.png`, `assets/brand/theme_preview.png`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: Default active theme changed from `nafo_midnight_gold` to `nafo_crimson_wire`.
-- **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 
 ---

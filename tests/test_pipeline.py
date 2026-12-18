@@ -354,3 +354,21 @@ def test_pipeline_dispatches_upload_stage(tmp_path: Path) -> None:
     assert res_up.executed_stages == ["upload"]
     assert "upload_result" in res_up.artifacts
     assert calls[-1] == "upload:2026-12-18:True:True"
+
+
+def test_pipeline_cli_mode_production_vs_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CLI --mode test uses short test profile; production defaults to full text."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+
+    monkeypatch.setattr("src.pipeline.load_config", lambda: cfg)
+    monkeypatch.setattr("src.pipeline.PipelineStageRunners", lambda: runners)
+
+    assert main(["gather", "--date", "2026-12-18", "--mode", "test"]) == 0
+    assert calls[-1] == "gather:2026-12-18:False"
+
+    assert main(["gather", "--date", "2026-12-18", "--mode", "production"]) == 0
+    assert calls[-1] == "gather:2026-12-18:True"

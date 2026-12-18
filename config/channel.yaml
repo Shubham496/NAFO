@@ -8,11 +8,19 @@ channel:
   gather_time: "18:00"
   publish_time: "19:00"
   lookback_hours: 24
-  stories_per_episode: 4
+  stories_per_episode: 10
+  test_stories_per_episode: 4
+  default_run_mode: "production"
 
 scripting:
   model: "gemini-3.5-flash-lite" # Verified fast structured JSON script generation
   max_beats_per_short: 4
+  min_beats_per_story: 4
+  max_beats_per_story: 6
+  target_duration_minutes: 9.0 # Production target: ~8-10 min (slightly shorter/longer OK)
+  test_min_beats_per_story: 2
+  test_max_beats_per_story: 4
+  test_target_duration_minutes: 1.35 # Testing target: ~1.2-1.5 min
 
 video:
   # Supported presets: "briefing_16x9" (YouTube Primary) or "mews_9x16" (Instagram/Shorts)
@@ -50,6 +58,6 @@ visuals:
   allow_scraped_news_images: false # MUST stay false (copyright invariant)
   min_stock_width: 1080
   min_stock_height: 1080
-  min_local_pool_size: 5 # Fetch fresh stock if < 5 distinct eligible local matches exist
-  reuse_cooldown_days: 7 # Avoid re-using the same local stock photo within N days
+  min_local_pool_size: 3 # Fetch fresh stock if < 3 distinct eligible local matches exist
+  reuse_cooldown_days: 0 # Relevant local photos may be reused across episodes
   enable_public_domain_search: true # Allow verified Wikimedia Commons PD/CC-BY lookups

@@ -467,3 +467,27 @@ def test_resolve_visuals_enforces_approval_gate(tmp_path: Path) -> None:
         resolve_visuals_for_episode(
             script_path, cfg, output_dir=ep_dir, stock_root=tmp_path / "stock"
         )
+
+    # Reject matrix/green code screens and allow OGL/GODL government licenses.
+    from src.visuals import _is_safe_commons_license, should_try_public_domain
+
+    bad_matrix = evaluate_candidate_relevance(
+        "cyber security office", "glowing green matrix code binary"
+    )
+    assert bad_matrix.eligible is False
+    assert _is_safe_commons_license("OGL 3.0") is True
+    assert _is_safe_commons_license("GODL-India") is True
+    named_beat = ScriptBeat(
+        beat_id="beat_named",
+        story_id="s1",
+        section="story",
+        chapter_title="Japan Defense Update",
+        narration="जापान अपडेट।",
+        on_screen_text="Japan Ministry Sets Defense Target",
+        visual_type="stock_photo",
+        visual_query="modern parliament building",
+        on_screen_source="Source: The Hindu",
+        source_url="https://example.com/jp",
+    )
+    pd_q = should_try_public_domain(named_beat)
+    assert pd_q is not None and "japan" in pd_q.lower()

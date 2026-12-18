@@ -428,3 +428,5 @@ def test_assemble_episode_end_to_end_and_gate(tmp_path: Path) -> None:
     ).stderr
     assert "Video: h264" in info
     assert "Audio: aac" in info
+    # Verify 16:9 story beats rendered the 50/50 left-half text overlay.
+    assert (ep_dir / "render" / "beat_01_left.png").is_file()

@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 9] - 2026-12-17 (Core Typed Pipeline Schemas & Low-Resource `sample14` Verification — Task 0.3)
+- **Feature Added / Modified**:
+  - Implemented [`src/schemas.py`](src/schemas.py) with Pydantic v2 stage contracts: `StoryItem`, `StoriesBundle`, `StorySourceRef`, `ScriptBeat`, `EpisodeScript`, `VisualAsset`, `BeatTiming`, and `EpisodeManifest`—enforcing timezone-aware timestamps, strict fact-grounding (`story`/`context` beats require valid `story_id` and `source_url`), copyright-safe visual provider enums, unapproved script gate defaults, mandatory `hi_audio_en_text` (`Puck`) defaults, `single_batch` TTS / `h264_amf` metadata fields, and timeline consistency validation.
+  - Added 5 unit tests in [`tests/test_config_and_schemas.py`](tests/test_config_and_schemas.py) covering schema contracts, invariant rejections, JSON round-tripping, and repo config alignment (13 total tests passing).
+  - Verified the low-resource production strategy in `output/samples/sample14_low_resource_hindi_16x9.mp4` (`88.16s`, `1920x1080`, `30 fps`, `h264_amf` + `AAC 44.1kHz`) using 1 single Gemini `Puck` Hindi TTS call (`<short pause> <short pause>` + DP silence splitting across 6 segments) and `ffmpeg`-native `zoompan`/`crop`/`subtitles` assembly (`27.29s` render).
+  - Checked off **Task 0.3** (completing Phase 0) in [`docs/ROADMAP.md`](docs/ROADMAP.md) and synced [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), and [`agent.md`](agent.md).
+- **Files Affected**: `src/schemas.py`, `tests/test_config_and_schemas.py`, `docs/ROADMAP.md`, `GUIDE.md`, `README.md`, `agent.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: Established typed Pydantic contracts for `stories.json`, `script.json`, and `manifest.json`, including `chapter_card` / `stat_card` beat fields and `tts_strategy` / `encoder` manifest metadata.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 8] - 2026-12-16 (Mandatory Hindi Audio Rule & `@PowerTrain`-Style `briefing_16x9` Docs Sync)
 - **Feature Added / Modified**:
   - Enforced **Mandatory Hindi Narration (`hi_audio_en_text`, `Puck`)** as a hardline rule across [`AGENTS.md`](AGENTS.md), [`agent.md`](agent.md), [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), [`docs/architecture.md`](docs/architecture.md), [`config/channel.yaml`](config/channel.yaml), [`.agents/skills/tts-and-audio-mixing/SKILL.md`](.agents/skills/tts-and-audio-mixing/SKILL.md), and [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md)—prohibiting defaulting or falling back to English audio unless explicitly requested by the owner.

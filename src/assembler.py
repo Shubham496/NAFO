@@ -22,7 +22,13 @@ import imageio_ffmpeg
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.cards import _resolve_active_theme, _wrap_text, load_template_spec
+from src.cards import (
+    _draw_brand_badge,
+    _draw_highlight_strips,
+    _resolve_active_theme,
+    _wrap_text,
+    load_template_spec,
+)
 from src.config_loader import AppConfig, load_config
 from src.gather import resolve_timezone
 from src.schemas import (
@@ -439,6 +445,144 @@ def _render_lower_third_overlay(
     return output_path
 
 
+def _render_split_left_overlay(
+    beat: ScriptBeat,
+    width: int,
+    height: int,
+    theme: ResolvedTheme,
+    output_path: Path,
+) -> Path:
+    """Render 16:9 50/50 split RGBA overlay: text on left half, transparent right."""
+    sx = width / 1920.0
+    sy = height / 1080.0
+    half_w = width // 2
+    bar_h = max(8, int(round(12 * sy)))
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+
+    is_stat = beat.visual_type == "stat_card" or bool(beat.stat_value)
+    bg_token = "bg_stat" if is_stat else "bg_dark"
+    draw.rectangle(
+        [(0, 0), (half_w, height - bar_h)], fill=theme.rgba(bg_token, 255)
+    )
+    div_w = max(2, int(round(4 * sx)))
+    draw.rectangle(
+        [(half_w - div_w, 0), (half_w, height - bar_h)],
+        fill=theme.rgba("accent_primary", 255),
+    )
+
+    pad = max(32, int(round(64 * sx)))
+    max_text_w = half_w - pad * 2 - 12
+    _draw_brand_badge(
+        draw,
+        theme,
+        pad,
+        max(28, int(round(58 * sy))),
+        beat.category or "VERIFIED BRIEF",
+        badge_h=max(32, int(round(48 * sy))),
+    )
+
+    chapter = (beat.chapter_title or "").strip()
+    y_cursor = int(round(152 * sy))
+    if chapter:
+        ch_font = theme.font("mono", max(16, int(round(24 * sy))))
+        for line in _wrap_text(draw, chapter.upper(), ch_font, max_text_w, max_lines=2):
+            draw.text(
+                (pad, y_cursor),
+                line,
+                font=ch_font,
+                fill=theme.rgba("accent_primary", 255),
+            )
+            y_cursor += max(22, int(round(34 * sy)))
+        y_cursor += max(10, int(round(18 * sy)))
+
+    if is_stat and beat.stat_value:
+        val_font = theme.font("display", max(64, int(round(124 * sy))))
+        draw.text(
+            (pad, y_cursor + int(round(10 * sy))),
+            beat.stat_value.strip(),
+            font=val_font,
+            fill=theme.rgba("accent_primary", 255),
+        )
+        y_cursor += int(round(150 * sy))
+        if beat.stat_label:
+            lbl_font = theme.font("headline", max(26, int(round(44 * sy))))
+            for line in _wrap_text(
+                draw, beat.stat_label.strip(), lbl_font, max_text_w, max_lines=3
+            ):
+                draw.text(
+                    (pad, y_cursor),
+                    line,
+                    font=lbl_font,
+                    fill=theme.rgba("text_primary", 255),
+                )
+                y_cursor += max(34, int(round(56 * sy)))
+        if beat.stat_note:
+            y_cursor += int(round(16 * sy))
+            note_font = theme.font("emphasis_italic", max(20, int(round(32 * sy))))
+            for line in _wrap_text(
+                draw, beat.stat_note.strip(), note_font, max_text_w, max_lines=3
+            ):
+                draw.text(
+                    (pad, y_cursor),
+                    line,
+                    font=note_font,
+                    fill=theme.rgba("text_muted", 255),
+                )
+                y_cursor += max(28, int(round(44 * sy)))
+    else:
+        hl_text = (beat.on_screen_text or beat.chapter_title or "").strip().upper()
+        hl_font = theme.font("headline", max(28, int(round(48 * sy))))
+        hl_lines = _wrap_text(draw, hl_text, hl_font, max_text_w - 24, max_lines=4)
+        bar_rgb = theme.rgb("highlight_bar")
+        fg_rgb = hex_to_rgb(
+            best_contrast_text(
+                theme.palette.highlight_bar,
+                theme.palette.text_primary,
+                theme.palette.text_on_light,
+            )
+        )
+        y_cursor = _draw_highlight_strips(
+            draw,
+            hl_lines,
+            pad,
+            max(y_cursor + int(round(24 * sy)), int(round(260 * sy))),
+            hl_font,
+            bar_rgb,
+            fg_rgb,
+            pad_x=max(10, int(round(18 * sx))),
+            pad_y=max(6, int(round(10 * sy))),
+            gap=max(8, int(round(14 * sy))),
+        )
+        if chapter and chapter.lower() not in hl_text.lower():
+            sub_font = theme.font("body", max(20, int(round(32 * sy))))
+            for line in _wrap_text(draw, chapter, sub_font, max_text_w, max_lines=2):
+                draw.text(
+                    (pad, y_cursor + int(round(20 * sy))),
+                    line,
+                    font=sub_font,
+                    fill=theme.rgba("text_muted", 255),
+                )
+                y_cursor += max(28, int(round(44 * sy)))
+
+    draw.text(
+        (pad, height - max(40, int(round(68 * sy)))),
+        beat.on_screen_source.upper(),
+        font=theme.font("mono", max(14, int(round(22 * sy)))),
+        fill=theme.rgba("text_muted", 255),
+    )
+    _draw_horizontal_gradient(
+        img,
+        (0, height - bar_h, width, height),
+        theme.rgb("gradient_start"),
+        theme.rgb("gradient_mid"),
+        theme.rgb("gradient_end"),
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(output_path, format="PNG")
+    return output_path
+
+
 def _render_stat_accent_bar(
     theme: ResolvedTheme, width: int, output_path: Path
 ) -> Path:
@@ -483,11 +627,15 @@ def _build_motion_filter(
     height: int,
     zone_h: int,
     zoom_max: float,
+    *,
+    zone_w: Optional[int] = None,
+    pad_x: int = 0,
 ) -> str:
     """Build C-level ``ffmpeg`` Ken Burns / crop / static video filter for one beat."""
     frames = max(2, int(round(dur * fps)))
-    is_zone = zone_h < height
-    zw, zh = width, zone_h
+    zw = zone_w if zone_w is not None else width
+    zh = zone_h
+    is_zone = zw < width or zh < height
     up_w, up_h = int(zw * 1.12), int(zh * 1.12)
     z_step = max(0.02, zoom_max - 1.0)
 
@@ -527,7 +675,7 @@ def _build_motion_filter(
         )
 
     if is_zone:
-        return f"{base},pad={width}:{height}:0:0:black[{out_label}]"
+        return f"{base},pad={width}:{height}:{pad_x}:0:black[{out_label}]"
     return f"{base}[{out_label}]"
 
 
@@ -609,11 +757,24 @@ def render_chapter_segment(
                 f"Missing beat visual for {beat.beat_id}: {vis_path}"
             )
 
-        is_zoompan = (
-            beat.visual_type == "stock_photo"
-            and slot.timing.visual_asset.provider != "local_card"
-            and beat.motion in {"zoom_in", "zoom_out"}
+        has_photo = slot.timing.visual_asset.provider != "local_card"
+        is_split_16x9 = (
+            is_long and has_photo and beat.section in {"story", "context"}
         )
+        is_stock_photo = beat.visual_type == "stock_photo" and has_photo
+        if is_split_16x9:
+            motion = (
+                beat.motion
+                if beat.motion != "static"
+                else ("zoom_in" if idx % 2 == 0 else "zoom_out")
+            )
+        else:
+            motion = beat.motion if is_stock_photo else "static"
+
+        is_zoompan = (is_split_16x9 or is_stock_photo) and motion in {
+            "zoom_in",
+            "zoom_out",
+        }
         if is_zoompan:
             inputs.extend(["-i", str(vis_path)])
         else:
@@ -621,12 +782,20 @@ def render_chapter_segment(
         base_idx = next_in_idx
         next_in_idx += 1
 
-        is_stock_photo = (
-            beat.visual_type == "stock_photo"
-            and slot.timing.visual_asset.provider != "local_card"
-        )
-        zone_h = photo_zone_h if is_stock_photo else height
-        motion = beat.motion if is_stock_photo else "static"
+        if is_split_16x9:
+            half_w = width // 2
+            zone_w = width - half_w
+            zone_h = height - max(8, int(round(12 * height / 1080)))
+            pad_x = half_w
+        elif is_stock_photo:
+            zone_w = width
+            zone_h = photo_zone_h
+            pad_x = 0
+        else:
+            zone_w = width
+            zone_h = height
+            pad_x = 0
+
         base_lbl = f"b{idx}"
         filters.append(
             _build_motion_filter(
@@ -639,10 +808,31 @@ def render_chapter_segment(
                 height,
                 zone_h,
                 vid_cfg.ken_burns_zoom,
+                zone_w=zone_w,
+                pad_x=pad_x,
             )
         )
 
-        if is_stock_photo:
+        if is_split_16x9:
+            ov_path = _render_split_left_overlay(
+                beat,
+                width,
+                height,
+                theme,
+                render_dir / f"{beat.beat_id}_left.png",
+            )
+            inputs.extend(_loop_image_args(ov_path, dur, fps))
+            ov_idx = next_in_idx
+            next_in_idx += 1
+            out_lbl = f"v{idx}"
+            filters.append(
+                f"[{base_lbl}]format=rgba[br{idx}];"
+                f"[{ov_idx}:v]format=rgba[ov{idx}];"
+                f"[br{idx}][ov{idx}]overlay=x=0:y=0:shortest=1,"
+                f"format=yuv420p[{out_lbl}]"
+            )
+            clip_labels.append(out_lbl)
+        elif is_stock_photo:
             ov_path = _render_lower_third_overlay(
                 beat,
                 script.style_preset,

@@ -62,6 +62,14 @@ _DISALLOWED_VISUAL_TERMS: tuple[str, ...] = (
     "anime",
     "3d render",
     "template",
+    "matrix",
+    "green code",
+    "green computer code",
+    "computer code on screen",
+    "code on screen",
+    "binary code",
+    "glowing green",
+    "falling code",
     "watermark",
     "shutterstock",
     "getty",
@@ -190,20 +198,19 @@ _QUALIFIER_TOKENS: frozenset[str] = frozenset(
 
 _SAFE_COMMONS_PREFIXES: tuple[str, ...] = (
     "public domain",
+    "pd-",
     "cc0",
-    "cc-by-",
-    "cc by ",
-    "cc-by-sa-",
-    "cc by-sa ",
+    "cc-by",
+    "cc by",
+    "ogl",
+    "open government licence",
+    "godl",
 )
-_UNSAFE_LICENSE_MARKERS: tuple[str, ...] = (
-    "nc",
-    "nd",
-    "fair use",
-    "copyrighted",
-    "all rights reserved",
-    "non-commercial",
-    "no-derivatives",
+_UNSAFE_LICENSE_RE = re.compile(
+    r"(?:^|[^a-z0-9])(?:nc|nd|fair\s+use|copyrighted|"
+    r"all\s+rights\s+reserved|non[- ]commercial|no[- ]derivatives)"
+    r"(?:$|[^a-z0-9])",
+    re.IGNORECASE,
 )
 _NAMED_INFRA_HINTS: frozenset[str] = frozenset(
     {
@@ -392,8 +399,28 @@ def _matches_orientation_and_size(
     return True
 
 
+_ENTITY_TERMS: frozenset[str] = frozenset(
+    {
+        "india",
+        "japan",
+        "jharkhand",
+        "kolkata",
+        "delhi",
+        "mumbai",
+        "bengaluru",
+        "brussels",
+        "quad",
+        "parliament",
+        "ministry",
+        "government",
+        "commissioner",
+        "court",
+    }
+)
+
+
 def should_try_public_domain(beat: ScriptBeat) -> Optional[str]:
-    """Return a clean Wikimedia Commons search query when a named subject appears."""
+    """Return a clean Wikimedia Commons search query for named/official subjects."""
     fields = (beat.chapter_title or "", beat.on_screen_text or "", beat.visual_query)
     combined = " ".join(p for p in fields if p)
     proper = _PROPER_NOUN_RE.findall(combined)
@@ -402,6 +429,15 @@ def should_try_public_domain(beat: ScriptBeat) -> Optional[str]:
         return f"{proper[0]} {next(iter(tokens & _NAMED_INFRA_HINTS))}"
     if proper:
         return proper[0]
+    matched_entities = [
+        w for w in _TOKEN_RE.findall(combined.lower()) if w in _ENTITY_TERMS
+    ]
+    if matched_entities:
+        q_words = [w for w in beat.visual_query.split() if len(w) > 2]
+        hint = next(iter(tokens & _NAMED_INFRA_HINTS), q_words[-1] if q_words else "")
+        if hint and hint.lower() != matched_entities[0]:
+            return f"{matched_entities[0]} {hint}".strip()
+        return matched_entities[0]
     return None
 
 
@@ -410,7 +446,7 @@ def _is_safe_commons_license(license_short: str) -> bool:
     norm = " ".join(license_short.lower().split())
     if not norm:
         return False
-    if any(bad in norm for bad in _UNSAFE_LICENSE_MARKERS):
+    if _UNSAFE_LICENSE_RE.search(norm):
         return False
     return any(norm.startswith(prefix) for prefix in _SAFE_COMMONS_PREFIXES)
 
@@ -459,9 +495,9 @@ def _search_wikimedia_commons(
         width = int(info.get("thumbwidth") or info.get("width") or 0)
         height = int(info.get("thumbheight") or info.get("height") or 0)
         img_url = str(info.get("thumburl") or info.get("url") or "").strip()
-        if not img_url or not _matches_orientation_and_size(
-            width, height, aspect, min_width, min_height
-        ):
+        min_pd_w = min(min_width, 800) if aspect == "16x9" else min_width
+        min_pd_h = min(min_height, 600) if aspect == "16x9" else min_height
+        if not img_url or width < min_pd_w or height < min_pd_h:
             continue
 
         raw_title = str(page.get("title") or "").removeprefix("File:")
@@ -736,6 +772,17 @@ def fetch_remote_candidates(
                     min_height=min_height,
                     http_client=http_client,
                 )
+            if not found and len(beat.visual_query.split()) > 3:
+                tail_query = " ".join(beat.visual_query.split()[-2:])
+                if tail_query not in {beat.visual_query, broad_query}:
+                    found = searchers[provider](
+                        tail_query,
+                        api_key,
+                        aspect=aspect,
+                        min_width=min_width,
+                        min_height=min_height,
+                        http_client=http_client,
+                    )
             all_candidates.extend(found)
         except httpx.HTTPError:
             continue
@@ -937,8 +984,8 @@ def resolve_stock_image_for_beat(
         if existing is not None and not existing.visual_ok:
             continue
         is_fresh = existing is None
-        # Prefer verified original public-domain or brand-new fresh stock.
-        pd_bonus = 2.5 if cand.provider == "public_domain" else 0.0
+        # Prefer verified original public-domain / official govt / CC photos.
+        pd_bonus = 4.0 if cand.provider == "public_domain" else 0.0
         scored_remote.append((cand, rel.score + pd_bonus, is_fresh))
 
     scored_remote.sort(key=lambda item: (0 if item[2] else 1, -item[1]))
@@ -961,12 +1008,16 @@ def resolve_stock_image_for_beat(
                 cand.provider_asset_id,
                 ext="jpg",
             )
+            is_pd = cand.provider == "public_domain"
+            pd_aspect: AspectLabel = (
+                "any" if is_pd else aspect  # type: ignore[assignment]
+            )
             real_w, real_h = _verify_and_save_image(
                 dl.content,
                 target,
-                aspect=aspect,
-                min_width=min_width,
-                min_height=min_height,
+                aspect=pd_aspect,
+                min_width=min(min_width, 800) if is_pd else min_width,
+                min_height=min(min_height, 600) if is_pd else min_height,
             )
             if target.suffix.lower() != ".jpg" and not target.exists():
                 target = target.with_suffix(".png")
@@ -1112,7 +1163,11 @@ def resolve_visuals_for_episode(
     try:
         with StockCatalog(resolved_stock_root) as catalog:
             for beat in script.beats:
-                if beat.visual_type == "stock_photo":
+                wants_photo = beat.visual_type == "stock_photo" or (
+                    script.style_preset == "briefing_16x9"
+                    and beat.section in {"story", "context"}
+                )
+                if wants_photo:
                     asset = resolve_stock_image_for_beat(
                         beat,
                         catalog,

@@ -30,9 +30,20 @@ from src.visuals import (
 def _jpeg_bytes(
     width: int, height: int, color: tuple[int, int, int] = (40, 80, 120)
 ) -> bytes:
-    """Create a valid JPEG byte payload of the requested pixel dimensions."""
+    """Create a textured photographic JPEG byte payload for QA-passing tests."""
+    small = Image.new("RGB", (64, 64))
+    px = []
+    br, bg, bb = color
+    for y in range(64):
+        for x in range(64):
+            r = max(0, min(255, br + (x * 2) - (y % 5) * 6))
+            g = max(0, min(255, bg + y + (x % 7) * 5))
+            b = max(0, min(255, bb + ((x + y) // 2) + ((x * y) % 9) * 4))
+            px.append((r, g, b))
+    small.putdata(px)
+    img = small.resize((width, height), Image.Resampling.BILINEAR)
     buf = io.BytesIO()
-    Image.new("RGB", (width, height), color).save(buf, format="JPEG")
+    img.save(buf, format="JPEG")
     return buf.getvalue()
 
 
@@ -195,6 +206,7 @@ def test_pool_diversity_fetches_fresh_when_local_pool_too_small(tmp_path: Path) 
         output_dir=ep_dir,
         stock_root=stock_root,
         http_client=client,
+        enable_vision_qa=False,
     )
 
     assert any("pixabay.com/api" in u for u in api_calls)
@@ -322,6 +334,7 @@ def test_local_pool_used_without_api_when_diverse_and_preserves_audio(
         output_dir=ep_dir,
         stock_root=stock_root,
         http_client=client,
+        enable_vision_qa=False,
     )
 
     assert remote_called is False
@@ -430,6 +443,7 @@ def test_public_domain_commons_named_bridge_and_license_filter(
         output_dir=ep_dir,
         stock_root=stock_root,
         http_client=client,
+        enable_vision_qa=False,
     )
 
     assert len(assets) == 1

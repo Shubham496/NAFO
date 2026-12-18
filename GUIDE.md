@@ -8,7 +8,7 @@
 > For **how AI agents work** (Golden Rules, git boundaries, copyright/fact-grounding rules), see [`AGENTS.md`](AGENTS.md).
 > For recent implementation history, see [`Changes_logs.md`](Changes_logs.md).
 >
-> *Status*: Phase 4 in progress (`Task 4.1` complete: `src/visuals.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 4.2) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
+> *Status*: Phase 4 Complete (`src/visuals.py` + `src/cards.py` + `src/visual_qa.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 5.1) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
 
 ---
 
@@ -93,7 +93,9 @@ TubeProject/
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
 │   ├── scriptwriter.py              # Stage 2: Fact-grounded beat script & metadata generation
 │   ├── tts.py                       # Stage 3: Pronunciation pass + Gemini TTS + ffprobe durations
-│   ├── visuals.py                   # Stage 4: Pexels/Pixabay fetch + Pillow branded card rendering
+│   ├── visuals.py                   # Stage 4: Local-first diversity stock resolver & PD/CC lookup
+│   ├── cards.py                     # Stage 4: Pillow branded chapter, maroon stat, quote & split cards
+│   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
 │   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, ducked audio, captions & final.mp4
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   └── pipeline.py                  # CLI orchestrator & stage runner
@@ -119,7 +121,8 @@ TubeProject/
     ├── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
     ├── test_theme.py                # Unit tests for NAFO themes, fonts, contrast & brand assets
     ├── test_tts.py                  # Unit tests for Gemini TTS fallback, DP silence split & timings
-    └── test_visuals.py              # Unit tests for stock pool diversity, subtype matching & PD/CC visuals
+    ├── test_visuals.py              # Unit tests for stock pool diversity, subtype matching & PD/CC visuals
+    └── test_cards_and_qa.py         # Unit tests for Pillow branded cards & automated visual QA filter
 ```
 
 ---

@@ -29,6 +29,7 @@ import httpx
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict
 
+from src.cards import render_beat_card
 from src.config_loader import AppConfig, load_config
 from src.gather import resolve_timezone
 from src.schemas import (
@@ -45,6 +46,7 @@ from src.stock_catalog import (
     StockCatalog,
     StockRecord,
 )
+from src.visual_qa import VisionQaFn, run_visual_qa
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _PROPER_NOUN_RE = re.compile(r"\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})+\b")
@@ -784,6 +786,36 @@ def _filter_local_records(
     return scored
 
 
+def _passes_visual_qa(
+    image_path: Path,
+    beat: ScriptBeat,
+    catalog: StockCatalog,
+    record_id: int,
+    cfg: AppConfig,
+    episode_used_ids: set[int],
+    *,
+    enable_qa: bool,
+    enable_vision_qa: bool,
+    vision_checker: Optional[VisionQaFn],
+) -> bool:
+    """Run Task 4.3 QA on a candidate image and mark failures rejected."""
+    if not enable_qa:
+        return True
+    verdict = run_visual_qa(
+        image_path,
+        query=beat.visual_query,
+        on_screen_text=beat.on_screen_text or "",
+        cfg=cfg,
+        enable_vision=enable_vision_qa,
+        vision_checker=vision_checker,
+    )
+    if verdict.approved:
+        return True
+    catalog.mark_rejected(record_id, verdict.reason)
+    episode_used_ids.add(record_id)
+    return False
+
+
 def resolve_stock_image_for_beat(
     beat: ScriptBeat,
     catalog: StockCatalog,
@@ -795,8 +827,11 @@ def resolve_stock_image_for_beat(
     min_height: int,
     episode_used_ids: set[int],
     http_client: httpx.Client,
+    enable_qa: bool = True,
+    enable_vision_qa: bool = True,
+    vision_checker: Optional[VisionQaFn] = None,
 ) -> VisualAsset:
-    """Resolve one ``stock_photo`` beat with pool-diversity & subtype safety."""
+    """Resolve one ``stock_photo`` beat with pool-diversity, subtype & QA checks."""
     category = infer_stock_category(beat)
     vis_cfg = cfg.channel.visuals
 
@@ -816,24 +851,35 @@ def resolve_stock_image_for_beat(
     # or if the distinct eligible local pool meets min_local_pool_size.
     has_unused_local = any(rec.use_count == 0 for rec, _ in local_pool)
     if has_unused_local or len(local_pool) >= vis_cfg.min_local_pool_size:
-        chosen_rec, _ = local_pool[0]
-        catalog.mark_used(chosen_rec.id)
-        episode_used_ids.add(chosen_rec.id)
-        staged = _stage_episode_visual(
-            catalog.stock_root / chosen_rec.rel_path,
-            episode_visuals_dir,
-            beat.beat_id,
-        )
-        return VisualAsset(
-            beat_id=beat.beat_id,
-            local_path=str(staged),
-            provider=chosen_rec.provider,  # type: ignore[arg-type]
-            license=chosen_rec.license,
-            source_url=chosen_rec.source_url,
-            width=chosen_rec.width,
-            height=chosen_rec.height,
-            story_source_url=beat.source_url,
-        )
+        for chosen_rec, _ in local_pool:
+            src_file = catalog.stock_root / chosen_rec.rel_path
+            if not _passes_visual_qa(
+                src_file,
+                beat,
+                catalog,
+                chosen_rec.id,
+                cfg,
+                episode_used_ids,
+                enable_qa=enable_qa,
+                enable_vision_qa=enable_vision_qa,
+                vision_checker=vision_checker,
+            ):
+                continue
+            catalog.mark_used(chosen_rec.id)
+            episode_used_ids.add(chosen_rec.id)
+            staged = _stage_episode_visual(
+                src_file, episode_visuals_dir, beat.beat_id
+            )
+            return VisualAsset(
+                beat_id=beat.beat_id,
+                local_path=str(staged),
+                provider=chosen_rec.provider,  # type: ignore[arg-type]
+                license=chosen_rec.license,
+                source_url=chosen_rec.source_url,
+                width=chosen_rec.width,
+                height=chosen_rec.height,
+                story_source_url=beat.source_url,
+            )
 
     # Step 2: Local pool is below diversity threshold -> fetch fresh remote stock.
     remote_raw = fetch_remote_candidates(
@@ -900,6 +946,18 @@ def resolve_stock_image_for_beat(
                 license_name=cand.license_name,
                 source_url=cand.source_url,
             )
+            if not _passes_visual_qa(
+                target,
+                beat,
+                catalog,
+                rec.id,
+                cfg,
+                episode_used_ids,
+                enable_qa=enable_qa,
+                enable_vision_qa=enable_vision_qa,
+                vision_checker=vision_checker,
+            ):
+                continue
             catalog.mark_used(rec.id)
             episode_used_ids.add(rec.id)
             staged = _stage_episode_visual(target, episode_visuals_dir, beat.beat_id)
@@ -932,14 +990,24 @@ def resolve_stock_image_for_beat(
             relaxed_raw, beat.visual_query, catalog.stock_root
         )
 
-    if fallback_pool:
-        chosen_rec, _ = fallback_pool[0]
+    for chosen_rec, _ in fallback_pool:
+        src_file = catalog.stock_root / chosen_rec.rel_path
+        if not _passes_visual_qa(
+            src_file,
+            beat,
+            catalog,
+            chosen_rec.id,
+            cfg,
+            episode_used_ids,
+            enable_qa=enable_qa,
+            enable_vision_qa=enable_vision_qa,
+            vision_checker=vision_checker,
+        ):
+            continue
         catalog.mark_used(chosen_rec.id)
         episode_used_ids.add(chosen_rec.id)
         staged = _stage_episode_visual(
-            catalog.stock_root / chosen_rec.rel_path,
-            episode_visuals_dir,
-            beat.beat_id,
+            src_file, episode_visuals_dir, beat.beat_id
         )
         return VisualAsset(
             beat_id=beat.beat_id,
@@ -975,8 +1043,11 @@ def resolve_visuals_for_episode(
     stock_root: Optional[Path] = None,
     allow_unapproved: bool = False,
     http_client: Optional[httpx.Client] = None,
+    enable_qa: bool = True,
+    enable_vision_qa: bool = True,
+    vision_checker: Optional[VisionQaFn] = None,
 ) -> tuple[list[VisualAsset], EpisodeManifest, Path]:
-    """Resolve visual assets for all beats and update ``manifest.json``."""
+    """Resolve stock assets, render branded cards, and update ``manifest.json``."""
     if allow_unapproved:
         if not script_path.is_file():
             raise FileNotFoundError(f"Script file not found: {script_path}")
@@ -990,16 +1061,6 @@ def resolve_visuals_for_episode(
     visuals_dir = target_dir / "visuals"
     visuals_dir.mkdir(parents=True, exist_ok=True)
     aspect, min_w, min_h = target_visual_specs(script, cfg)
-    card_w = (
-        cfg.channel.video.long_form_width
-        if script.style_preset == "briefing_16x9"
-        else cfg.channel.video.width
-    )
-    card_h = (
-        cfg.channel.video.long_form_height
-        if script.style_preset == "briefing_16x9"
-        else cfg.channel.video.height
-    )
 
     resolved_stock_root = stock_root or (cfg.project_root / "assets" / "stock")
     episode_used_ids: set[int] = set()
@@ -1021,11 +1082,26 @@ def resolve_visuals_for_episode(
                         min_height=min_h,
                         episode_used_ids=episode_used_ids,
                         http_client=client,
+                        enable_qa=enable_qa,
+                        enable_vision_qa=enable_vision_qa,
+                        vision_checker=vision_checker,
                     )
+                    if asset.provider == "local_card":
+                        cw, ch = render_beat_card(
+                            beat,
+                            script.style_preset,
+                            Path(asset.local_path),
+                            cfg,
+                        )
+                        asset = asset.model_copy(update={"width": cw, "height": ch})
                 else:
+                    card_path = visuals_dir / f"{beat.beat_id}.png"
+                    card_w, card_h = render_beat_card(
+                        beat, script.style_preset, card_path, cfg
+                    )
                     asset = VisualAsset(
                         beat_id=beat.beat_id,
-                        local_path=str(visuals_dir / f"{beat.beat_id}.png"),
+                        local_path=str(card_path),
                         provider="local_card",
                         license="Original Branded Card",
                         source_url="local",

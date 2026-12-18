@@ -5,6 +5,24 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 3] - 2026-12-15 (Indian News Prototypes, Bilingual Mode, Live RSS Sources & Complete 16:9 Long-Form Briefing)
+- **Feature Added / Modified**:
+  - Updated `README.md`, `GUIDE.md`, `config/channel.yaml`, `config/sources.yaml`, `docs/architecture.md`, `docs/ROADMAP.md`, and `.agents/skills/tts-and-audio-mixing/SKILL.md`:
+    - Enabled 5 real curated RSS feeds in `config/sources.yaml` (`The Hindu - National`, `Indian Express - India`, `Economic Times - Tech`, `Livemint - News`, `BBC News - Technology`).
+    - Codified approved voice modes in `config/channel.yaml` and `README.md`: `en_audio_en_text` (`Kore`, primary approved English presenter) and `hi_audio_en_text` (`Puck` Hindi audio + English on-screen text).
+    - Documented both `mews_9x16` Shorts/Reels and `briefing_16x9` Long-Form Evening Briefing presets, headless Edge HTML-to-PNG rendering for Devanagari shaping, and automatic `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` `429` fallback (`10 RPD` Free Tier cap observed).
+  - Generated and verified 4 Indian news video prototypes in `output/samples/`:
+    - `sample7_india_english_9x16.mp4` (`22.60s`, `Kore` English, live The Hindu Bengaluru story).
+    - `sample8_india_hindi_9x16.mp4` (`21.33s`, `Puck` Hindi + Edge-shaped Devanagari overlays).
+    - `sample9_hindi_audio_english_text_9x16.mp4` (`21.33s`, `Puck` Hindi audio + English headlines/cards/captions).
+    - `sample10_full_briefing_16x9.mp4` (`82.18s` / `1m22s`, `1920x1080`, `11.6 MB`, 4 real stories from ET Tech, Indian Express & Livemint + `sample10_thumbnail.png`, `sample10_captions.srt`, and `sample10_metadata.json`).
+- **Files Affected**: `README.md`, `GUIDE.md`, `config/channel.yaml`, `config/sources.yaml`, `docs/architecture.md`, `docs/ROADMAP.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: Added `briefing_16x9` preset, `language_mode` config keys, and per-story TTS batching + `429` model fallback.
+- **Bugs Fixed**: Resolved Windows Pillow missing `raqm` Devanagari shaping via headless Edge sprite sheets; resolved TTS `429` daily quota block via automatic `gemini-3.8-flash-lite-tts` fallback.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 2] - 2026-12-15 (Architecture Alignment, Environment Verification & `@mewsinsta`-Style Sample Prototypes)
 - **Feature Added / Modified**: Completed Phase 0 Task 0.1 environment setup (`.venv`, `google-genai`, `imageio-ffmpeg` bundling `ffmpeg 9.0.2`), verified live APIs (`BBC Technology RSS`, `Pixabay`, `Unsplash`, `gemini-3.5-flash-lite`, `gemini-3.8-flash-tts`), generated 6 playable sample videos in `output/samples/` (including `sample6_mews_style_9x16.mp4` modeled on `@mewsinsta`), and updated project documentation & starter config templates for editing before coding:
   - Added `imageio-ffmpeg>=0.6.0` to `requirements.txt`.

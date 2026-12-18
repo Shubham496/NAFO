@@ -26,8 +26,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 ## Phase 4: Copyright-Safe Visuals, Stock Catalog & Branded Templates
 - [x] **Task 4.0**: Implement `src/stock_catalog.py` (SQLite + FTS5 searchable library `assets/stock/catalog.db`, category folders, `<category>__<slug>__<aspect>__<provider>_<id>.ext` nomenclature, LRU reuse) + `assets/templates/briefing_16x9.yaml` + unit tests in `tests/test_stock_catalog.py`.
 - [x] **Task 4.1**: Implement `src/visuals.py` local-first stock image resolver (query `StockCatalog` FTS5 first, then Pixabay / Unsplash / Pexels) enforcing orientation (`9:16` or `16:9`), minimum resolution, caching, and license logging.
-- [ ] **Task 4.2**: Add Pillow-based branded card & reusable template renderer (`assets/brand/frames/`, `assets/templates/`, `mews_9x16` + `briefing_16x9` chapter cards, maroon stat cards, timeline/split cards).
-- [ ] **Task 4.3**: Add automated visual QA filter (rejecting green-screen mockups, watermarks, cartoons, or off-topic stock photos via heuristics / `gemini-3.5-flash-lite` and marking rejected items in `catalog.db`).
+- [x] **Task 4.2**: Add Pillow-based branded card & reusable template renderer (`assets/brand/frames/`, `assets/templates/`, `mews_9x16` + `briefing_16x9` chapter cards, maroon stat cards, timeline/split cards).
+- [x] **Task 4.3**: Add automated visual QA filter (rejecting green-screen mockups, watermarks, cartoons, or off-topic stock photos via heuristics / `gemini-3.5-flash-lite` and marking rejected items in `catalog.db`).
 
 ## Phase 5: `ffmpeg`-Native GPU Assembler, Animations & Audio Mix
 - [ ] **Task 5.1**: Implement `src/assembler.py` with per-chapter `ffmpeg` segment rendering (C-level `zoompan`/`crop` Ken Burns, `xfade` transitions, slide-in overlays, animated stat counters, `h264_amf` GPU encoding) + fast `-c copy` concat for 10–15 min targets.

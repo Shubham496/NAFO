@@ -105,12 +105,6 @@ class _LlmEpisodeDraft(BaseModel):
     episode_title: str = Field(
         description="Engaging factual English YouTube title (<= 90 chars).",
     )
-    intro_narration: str = Field(
-        description="Spoken intro greeting in the configured narration language.",
-    )
-    intro_on_screen: str = Field(
-        description="Short English intro headline card text.",
-    )
     stories: list[_LlmStoryScriptDraft] = Field(min_length=1)
     outro_narration: str = Field(
         description="Brief closing narration and channel CTA.",
@@ -208,10 +202,10 @@ def build_scriptwriter_prompt(
     language_mode = cfg.channel.audio.language_mode
     if language_mode == "hi_audio_en_text":
         narration_rule = (
-            "MANDATORY LANGUAGE MODE (hi_audio_en_text): Write `intro_narration`, "
-            "every beat's `narration`, and `outro_narration` in clear, natural "
-            "Hindi (Devanagari script, conversational broadcast tone suitable "
-            "for Gemini TTS voice Puck). Keep `on_screen_text`, `chapter_title`, "
+            "MANDATORY LANGUAGE MODE (hi_audio_en_text): Write every beat's "
+            "`narration` and `outro_narration` in clear, natural Hindi "
+            "(Devanagari script, conversational broadcast tone suitable for "
+            "Gemini TTS voice Puck). Keep `on_screen_text`, `chapter_title`, "
             "`category`, `stat_value`, `stat_label`, `visual_query`, "
             "`episode_title`, `youtube_description`, and `tags` in crisp English."
         )
@@ -252,7 +246,10 @@ def build_scriptwriter_prompt(
         "'electric metro train' rather than 'train', with no people "
         "names/celebrities, and never write meta-exclusion phrases like "
         "'no celebrity news').\n"
-        "5. On `stat_card` beats, provide both `stat_value` and `stat_label`.\n\n"
+        "5. On `stat_card` beats, provide both `stat_value` and `stat_label`.\n"
+        "6. Direct Start (No Overview Intro): Do NOT open with a greeting or "
+        "summary/preview listing what today's news will cover. Jump straight "
+        "into the first story's first beat immediately.\n\n"
         f"VERIFIED STORIES INPUT:\n{serialized}"
     )
 
@@ -306,22 +303,6 @@ def assemble_episode_script(
 
     def _next_beat_id() -> str:
         return f"beat_{len(beats):02d}"
-
-    beats.append(
-        ScriptBeat(
-            beat_id=_next_beat_id(),
-            section="intro",
-            chapter_title=f"{channel.brand_badge} Daily Briefing",
-            category=channel.niche.upper(),
-            narration=draft.intro_narration.strip(),
-            tts_text=normalize_pronunciation(draft.intro_narration, pron),
-            on_screen_text=draft.intro_on_screen.strip(),
-            visual_type="chapter_card",
-            visual_query=f"{channel.brand_badge} News And Facts Only",
-            on_screen_source=f"{channel.name} | Verified Sources",
-            motion="static",
-        )
-    )
 
     for story_draft in draft.stories:
         story = story_by_id.get(story_draft.story_id)
@@ -431,9 +412,9 @@ def build_episode_metadata(
         f"{channel.publish_time} IST."
     )
 
-    chapters: list[dict[str, str]] = [{"time": "00:00:00", "title": "Intro"}]
+    chapters: list[dict[str, str]] = []
     seen_chapters: set[str] = set()
-    est_sec = 6
+    est_sec = 0
     for beat in script.beats:
         if beat.section in {"story", "context"} and beat.chapter_title:
             if beat.chapter_title not in seen_chapters:

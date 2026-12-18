@@ -1,0 +1,425 @@
+"""Stage 6 (Task 6.1): Daily pipeline CLI orchestrator and stage runner.
+
+Coordinates the decoupled stages under ``output/YYYY-MM-DD/``:
+  - ``gather``  -> Stage 1: ``stories.json``
+  - ``script``  -> Stage 2: ``script.json`` + ``metadata.json`` (+ review gate)
+  - ``tts``     -> Stage 3: ``audio/*.wav``, ``audio/timings.json``, ``manifest.json``
+  - ``visuals`` -> Stage 4: ``visuals/*``, ``manifest.json``
+  - ``render``  -> Stage 5: ``final.mp4``, ``captions.srt``, ``thumbnail.png``
+  - ``all``     -> Full daily pipeline honoring the Stage 2 human approval gate
+
+Supports both ``python -m src.pipeline --stage <stage> --date YYYY-MM-DD`` and
+``python -m src.pipeline <stage> --date YYYY-MM-DD`` (defaulting to ``all``).
+"""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Callable, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.assembler import assemble_episode
+from src.config_loader import AppConfig, load_config
+from src.gather import gather_news, resolve_timezone
+from src.schemas import EpisodeScript, VideoEncoder
+from src.scriptwriter import approve_script, generate_script_and_metadata
+from src.thumbnail import ThumbnailLayout, generate_episode_thumbnail
+from src.tts import generate_tts_for_episode
+from src.visuals import resolve_visuals_for_episode
+
+StageName = Literal["gather", "script", "tts", "visuals", "render"]
+PipelineTarget = Literal["gather", "script", "tts", "visuals", "render", "all"]
+VALID_TARGETS: tuple[str, ...] = (
+    "gather",
+    "script",
+    "tts",
+    "visuals",
+    "render",
+    "all",
+    "run",
+)
+
+
+class PipelineRunResult(BaseModel):
+    """Structured summary of executed pipeline stages and produced artifacts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_date: date
+    target: PipelineTarget
+    episode_dir: str
+    executed_stages: list[StageName] = Field(default_factory=list)
+    halted_for_approval: bool = False
+    artifacts: dict[str, str] = Field(default_factory=dict)
+
+
+@dataclass
+class PipelineStageRunners:
+    """Injectable stage callables for deterministic unit testing."""
+
+    gather_fn: Callable[..., Any] = gather_news
+    script_fn: Callable[..., Any] = generate_script_and_metadata
+    approve_fn: Callable[..., Any] = approve_script
+    tts_fn: Callable[..., Any] = generate_tts_for_episode
+    visuals_fn: Callable[..., Any] = resolve_visuals_for_episode
+    assemble_fn: Callable[..., Any] = assemble_episode
+    thumbnail_fn: Callable[..., Any] = generate_episode_thumbnail
+
+
+def resolve_run_date(raw_date: Optional[str], cfg: AppConfig) -> date:
+    """Parse ``YYYY-MM-DD`` or return today's date in the configured timezone."""
+    if raw_date:
+        return date.fromisoformat(raw_date)
+    tz = resolve_timezone(cfg.channel.channel.timezone)
+    return datetime.now(tz).date()
+
+
+def _normalize_target(
+    positional: Optional[str], flag_stage: Optional[str]
+) -> PipelineTarget:
+    """Resolve mutually consistent positional or ``--stage`` target."""
+    if positional and flag_stage and positional != flag_stage:
+        raise ValueError(
+            f"Conflicting stages: positional {positional!r} vs "
+            f"--stage {flag_stage!r}"
+        )
+    chosen = flag_stage or positional or "all"
+    if chosen == "run":
+        return "all"
+    if chosen not in {"gather", "script", "tts", "visuals", "render", "all"}:
+        raise ValueError(f"Unsupported pipeline stage: {chosen!r}")
+    return chosen  # type: ignore[return-value]
+
+
+def _run_gather(
+    cfg: AppConfig,
+    run_date: date,
+    episode_dir: Path,
+    *,
+    fetch_full_text: bool,
+    runners: PipelineStageRunners,
+) -> dict[str, str]:
+    bundle, stories_path = runners.gather_fn(
+        cfg, run_date=run_date, fetch_full_text=fetch_full_text
+    )
+    print(f"[gather] {len(bundle.stories)} stories -> {stories_path}")
+    return {"stories": str(stories_path)}
+
+
+def _run_script(
+    cfg: AppConfig,
+    episode_dir: Path,
+    *,
+    story_count: Optional[int],
+    review: bool,
+    approve: bool,
+    runners: PipelineStageRunners,
+) -> tuple[EpisodeScript, dict[str, str]]:
+    stories_path = episode_dir / "stories.json"
+    script, metadata, script_path, meta_path = runners.script_fn(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=episode_dir,
+        story_count=story_count,
+    )
+    print(
+        f"[script] {len(script.beats)} beats across "
+        f"{len(script.stories_used)} stories -> {script_path} "
+        f"(title={metadata.title!r}, approved={script.approved})"
+    )
+    if approve or review:
+        script = runners.approve_fn(
+            script_path,
+            approve=True if approve else None,
+            stories_path=stories_path if stories_path.is_file() else None,
+            pronunciation=cfg.pronunciation,
+        )
+        print(f"[script] review complete (approved={script.approved})")
+    return script, {"script": str(script_path), "metadata": str(meta_path)}
+
+
+def _run_tts(
+    cfg: AppConfig,
+    episode_dir: Path,
+    *,
+    allow_unapproved: bool,
+    allow_english: bool,
+    runners: PipelineStageRunners,
+) -> dict[str, str]:
+    script_path = episode_dir / "script.json"
+    report, _, timings_path, manifest_path = runners.tts_fn(
+        script_path=script_path,
+        cfg=cfg,
+        output_dir=episode_dir,
+        allow_unapproved=allow_unapproved,
+        allow_english=allow_english,
+    )
+    print(
+        f"[tts] {len(report.beats)} beats ({report.total_duration_sec:.2f}s, "
+        f"voice={report.voice_id}) -> {timings_path}"
+    )
+    return {"timings": str(timings_path), "manifest": str(manifest_path)}
+
+
+def _run_visuals(
+    cfg: AppConfig,
+    episode_dir: Path,
+    *,
+    allow_unapproved: bool,
+    runners: PipelineStageRunners,
+) -> dict[str, str]:
+    script_path = episode_dir / "script.json"
+    assets, _, manifest_path = runners.visuals_fn(
+        script_path=script_path,
+        cfg=cfg,
+        output_dir=episode_dir,
+        allow_unapproved=allow_unapproved,
+    )
+    print(f"[visuals] resolved {len(assets)} assets -> {manifest_path}")
+    return {"manifest": str(manifest_path)}
+
+
+def _run_render(
+    cfg: AppConfig,
+    episode_dir: Path,
+    *,
+    music_path: Optional[Path],
+    preferred_encoder: VideoEncoder,
+    thumbnail_layout: ThumbnailLayout,
+    allow_unapproved: bool,
+    runners: PipelineStageRunners,
+) -> dict[str, str]:
+    script_path = episode_dir / "script.json"
+    manifest, final_mp4, srt_path = runners.assemble_fn(
+        script_path=script_path,
+        cfg=cfg,
+        output_dir=episode_dir,
+        music_path=music_path,
+        preferred_encoder=preferred_encoder,
+        allow_unapproved=allow_unapproved,
+    )
+    thumb_path, _ = runners.thumbnail_fn(
+        script_path=script_path,
+        cfg=cfg,
+        output_dir=episode_dir,
+        layout=thumbnail_layout,
+        allow_unapproved=allow_unapproved,
+    )
+    print(
+        f"[render] {final_mp4} ({manifest.total_duration_sec:.2f}s, "
+        f"encoder={manifest.encoder}), {srt_path}, {thumb_path}"
+    )
+    return {
+        "video": str(final_mp4),
+        "captions": str(srt_path),
+        "thumbnail": str(thumb_path),
+    }
+
+
+def run_pipeline(
+    cfg: AppConfig,
+    *,
+    target: PipelineTarget = "all",
+    run_date: Optional[date] = None,
+    story_count: Optional[int] = None,
+    fetch_full_text: bool = False,
+    review: bool = False,
+    approve: bool = False,
+    allow_unapproved: bool = False,
+    allow_english: bool = False,
+    music_path: Optional[Path] = None,
+    preferred_encoder: VideoEncoder = "h264_amf",
+    thumbnail_layout: ThumbnailLayout = "auto",
+    runners: Optional[PipelineStageRunners] = None,
+) -> PipelineRunResult:
+    """Execute one pipeline stage or a full daily episode run."""
+    active_runners = runners or PipelineStageRunners()
+    resolved_date = run_date or resolve_run_date(None, cfg)
+    episode_dir = cfg.project_root / "output" / resolved_date.isoformat()
+    episode_dir.mkdir(parents=True, exist_ok=True)
+
+    result = PipelineRunResult(
+        run_date=resolved_date,
+        target=target,
+        episode_dir=str(episode_dir),
+    )
+
+    stages_to_run: list[StageName] = (
+        ["gather", "script", "tts", "visuals", "render"]
+        if target == "all"
+        else [target]
+    )
+
+    for stage in stages_to_run:
+        if stage == "gather":
+            arts = _run_gather(
+                cfg,
+                resolved_date,
+                episode_dir,
+                fetch_full_text=fetch_full_text,
+                runners=active_runners,
+            )
+        elif stage == "script":
+            script, arts = _run_script(
+                cfg,
+                episode_dir,
+                story_count=story_count,
+                review=review,
+                approve=approve,
+                runners=active_runners,
+            )
+            result.executed_stages.append(stage)
+            result.artifacts.update(arts)
+            if target == "all" and not script.approved and not allow_unapproved:
+                result.halted_for_approval = True
+                print(
+                    "[pipeline] Halted at Stage 2 human review gate "
+                    "(approved=False). Review with:\n"
+                    f"  python -m src.scriptwriter --review "
+                    f"--date {resolved_date.isoformat()}"
+                )
+                return result
+            continue
+        elif stage == "tts":
+            arts = _run_tts(
+                cfg,
+                episode_dir,
+                allow_unapproved=allow_unapproved,
+                allow_english=allow_english,
+                runners=active_runners,
+            )
+        elif stage == "visuals":
+            arts = _run_visuals(
+                cfg,
+                episode_dir,
+                allow_unapproved=allow_unapproved,
+                runners=active_runners,
+            )
+        elif stage == "render":
+            arts = _run_render(
+                cfg,
+                episode_dir,
+                music_path=music_path,
+                preferred_encoder=preferred_encoder,
+                thumbnail_layout=thumbnail_layout,
+                allow_unapproved=allow_unapproved,
+                runners=active_runners,
+            )
+        else:  # pragma: no cover - guarded by Literal
+            raise ValueError(f"Unknown stage: {stage!r}")
+
+        result.executed_stages.append(stage)
+        result.artifacts.update(arts)
+
+    return result
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    """Construct CLI parser supporting single-stage and full daily runs."""
+    parser = argparse.ArgumentParser(
+        description="TubeProject Stage 6: Daily news video pipeline CLI"
+    )
+    parser.add_argument(
+        "stage_pos",
+        nargs="?",
+        choices=VALID_TARGETS,
+        help="Optional stage or 'all'/'run' (defaults to full daily run)",
+    )
+    parser.add_argument(
+        "--stage",
+        dest="stage_flag",
+        choices=VALID_TARGETS,
+        default=None,
+        help="Single stage to run (gather, script, tts, visuals, render) or all",
+    )
+    parser.add_argument(
+        "--date",
+        default=None,
+        help="Target episode date YYYY-MM-DD (defaults to channel timezone today)",
+    )
+    parser.add_argument(
+        "--stories",
+        type=int,
+        default=None,
+        help="Override story count during Stage 2 script generation",
+    )
+    parser.add_argument(
+        "--full-text",
+        action="store_true",
+        help="Fetch plain article paragraphs in Stage 1 when RSS summary is short",
+    )
+    parser.add_argument(
+        "--review",
+        action="store_true",
+        help="Run interactive Stage 2 human script review after script generation",
+    )
+    parser.add_argument(
+        "--approve",
+        action="store_true",
+        help="Mark generated script approved=True after grounding verification",
+    )
+    parser.add_argument(
+        "--allow-unapproved",
+        action="store_true",
+        help="Allow downstream stages on unapproved script.json (dev testing only)",
+    )
+    parser.add_argument(
+        "--allow-english",
+        action="store_true",
+        help="Explicitly allow non-Hindi audio if configured (owner override)",
+    )
+    parser.add_argument(
+        "--encoder",
+        choices=("h264_amf", "libx264", "h264_nvenc", "h264_qsv"),
+        default="h264_amf",
+        help="Preferred video encoder for Stage 5 render",
+    )
+    parser.add_argument(
+        "--music",
+        default=None,
+        help="Optional explicit background music track path for Stage 5 render",
+    )
+    parser.add_argument(
+        "--thumbnail-layout",
+        choices=("auto", "collage", "hero"),
+        default="auto",
+        help="Thumbnail layout for Stage 5/6 render",
+    )
+    return parser
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """CLI entrypoint for single-stage and daily TubeProject runs."""
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+    if args.review and args.approve:
+        parser.error("Cannot specify both --review and --approve")
+
+    target = _normalize_target(args.stage_pos, args.stage_flag)
+    cfg = load_config()
+    run_date = resolve_run_date(args.date, cfg)
+    music = Path(args.music) if args.music else None
+
+    result = run_pipeline(
+        cfg,
+        target=target,
+        run_date=run_date,
+        story_count=args.stories,
+        fetch_full_text=args.full_text,
+        review=args.review,
+        approve=args.approve,
+        allow_unapproved=args.allow_unapproved,
+        allow_english=args.allow_english,
+        music_path=music,
+        preferred_encoder=args.encoder,  # type: ignore[arg-type]
+        thumbnail_layout=args.thumbnail_layout,  # type: ignore[arg-type]
+    )
+    return 2 if result.halted_for_approval else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

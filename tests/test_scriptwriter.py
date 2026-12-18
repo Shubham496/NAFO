@@ -118,8 +118,6 @@ def _sample_stories() -> list[StoryItem]:
 def _sample_llm_draft(story_ids: list[str]) -> _LlmEpisodeDraft:
     return _LlmEpisodeDraft(
         episode_title="India-EU Trade Deal & AI Safety Briefing",
-        intro_narration="नमस्कार, NAFO में आपका स्वागत है। पेश हैं आज की मुख्य खबरें।",
-        intro_on_screen="NAFO Daily Verified Briefing",
         stories=[
             _LlmStoryScriptDraft(
                 story_id=story_ids[0],
@@ -220,6 +218,7 @@ def test_select_stories_balances_categories_and_prompt_enforces_hindi(
     prompt = build_scriptwriter_prompt(chosen, cfg)
     assert "NAFO - NewsAndFactsOnly" in prompt
     assert "hi_audio_en_text" in prompt
+    assert "No Overview Intro" in prompt
     assert "st_india_01" in prompt
     assert "st_tech_01" in prompt
 
@@ -269,15 +268,17 @@ def test_generate_script_and_metadata_with_mock_client(tmp_path: Path) -> None:
     assert loaded_script.language_mode == "hi_audio_en_text"
     assert loaded_script.voice == "Puck"
     assert len(loaded_script.stories_used) == 2
-    assert len(loaded_script.beats) == 6
-    assert loaded_script.beats[2].tts_text == (
+    assert len(loaded_script.beats) == 5
+    assert all(b.section != "intro" for b in loaded_script.beats)
+    assert loaded_script.beats[0].section == "story"
+    assert loaded_script.beats[1].tts_text == (
         "यह समझौता दुनिया की 25% G D P को कवर करता है।"
     )
-    assert loaded_script.beats[3].tts_text == (
+    assert loaded_script.beats[2].tts_text == (
         "अमेरिकी राज्यों ने A I सुरक्षा को लेकर मुकदमा दायर किया।"
     )
-    assert str(loaded_script.beats[1].source_url) == "https://example.com/india-eu-fta"
-    assert str(loaded_script.beats[3].source_url) == "https://example.com/ai-lawsuit"
+    assert str(loaded_script.beats[0].source_url) == "https://example.com/india-eu-fta"
+    assert str(loaded_script.beats[2].source_url) == "https://example.com/ai-lawsuit"
 
     assert loaded_meta.privacy_status == "private"
     assert loaded_meta.language_mode == "hi_audio_en_text"
@@ -285,7 +286,11 @@ def test_generate_script_and_metadata_with_mock_client(tmp_path: Path) -> None:
     assert "https://example.com/india-eu-fta" in loaded_meta.description
     assert "https://example.com/ai-lawsuit" in loaded_meta.description
     assert "#NAFO" in loaded_meta.hashtags
-    assert len(loaded_meta.chapters) == 4
+    assert len(loaded_meta.chapters) == 3
+    assert loaded_meta.chapters[0] == {
+        "time": "00:00:00",
+        "title": "India-EU FTA Signed",
+    }
 
 
 def test_assemble_rejects_unknown_story_id_and_missing_file(tmp_path: Path) -> None:

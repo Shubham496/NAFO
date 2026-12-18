@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 21] - 2026-12-18 (Pipeline CLI Orchestrator & Direct Story-1 Start Without Opening Topic Preview — Task 6.1)
+- **Feature Added / Modified**:
+  - Implemented [`src/pipeline.py`](src/pipeline.py) (`run_pipeline`, `PipelineRunResult`, `PipelineStageRunners`, `resolve_run_date`, and `python -m src.pipeline` CLI) supporting both single-stage runs (`gather`, `script`, `tts`, `visuals`, `render`) and full daily runs (`--date YYYY-MM-DD`, halting cleanly at Stage 2 human review with exit code `2` unless approved via `--review`/`--approve` or `--allow-unapproved`).
+  - Removed the opening `intro` overview beat from [`src/scriptwriter.py`](src/scriptwriter.py) (`_LlmEpisodeDraft`, `build_scriptwriter_prompt`, `assemble_episode_script`, and `build_episode_metadata`) so episodes jump directly into Story 1 (at `00:00:00`) without speaking or previewing what today's news will cover.
+  - Added 3 unit tests in [`tests/test_pipeline.py`](tests/test_pipeline.py) and updated [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (54 total tests passing; `flake8` clean).
+  - Checked off **Task 6.1** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 6]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/pipeline.py`, `src/scriptwriter.py`, `tests/test_pipeline.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 2 `script.json` now starts directly with Story 1 (`beat_00` in section `story`) rather than a spoken `intro` preview beat, and `metadata.json` chapters start at `00:00:00` with Story 1's chapter title.
+- **Bugs Fixed**: Removed unwanted opening narration previewing what today's news covers.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 20] - 2026-12-18 (High-Contrast 1280x720 Episode Thumbnail Generator — Task 5.3, Phase 5 Complete)
 - **Feature Added / Modified**:
   - Implemented [`src/thumbnail.py`](src/thumbnail.py) (`generate_episode_thumbnail`, `render_collage_thumbnail`, `render_hero_thumbnail`, `select_thumbnail_visuals`, `build_thumbnail_kicker`, `build_hero_headline`, and `python -m src.thumbnail` CLI) generating `1280x720` RGB PNG thumbnails (`output/YYYY-MM-DD/thumbnail.png`) using only verified local episode visuals from `manifest.json` (or `visuals/` fallback) and the active NAFO theme.
@@ -183,17 +196,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `agent.md`, `GUIDE.md`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 6] - 2026-12-15 (Live Indian News Briefing Render `2026-12-15` & Documentation Sync)
-- **Feature Added / Modified**:
-  - Generated and verified the `2026-12-15` `briefing_16x9` Indian evening news briefing (`output/2026-12-15/final.mp4`, `63.69s` / `1911` frames, `1920x1080`, `30 fps`, `H.264` + `AAC`, `-14 LUFS`) in `hi_audio_en_text` mode (`Puck` Hindi voiceover + English lower-thirds, maroon stat cards, karaoke captions, `thumbnail.png`, `captions.srt`, `metadata.json`, `manifest.json`, `stories.json`, `script.json`) covering 4 live Indian stories (India–US Trade Deal at G20, CJI at 21st Ramnath Goenka Awards, UP CM Kamal Yojana, Bengaluru 2025 Road Safety Report).
-  - Updated [`README.md`](README.md), [`GUIDE.md`](GUIDE.md), [`docs/architecture.md`](docs/architecture.md), and [`.agents/skills/tts-and-audio-mixing/SKILL.md`](.agents/skills/tts-and-audio-mixing/SKILL.md) to reflect Task 0.2 completion, 11 prototype samples, test/lint commands, and the verified `models.generate_content` + `httpx.Client(timeout=30.0)` + `HttpRetryOptions(attempts=1)` 3-tier TTS fallback (`gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview`) that avoids `interactions.create` hangs on `429` quota exhaustion.
-- **Files Affected**: `README.md`, `GUIDE.md`, `docs/architecture.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: Documented TTS `interactions.create` hang mitigation via `models.generate_content` with explicit `httpx` timeout and single-attempt retry options.
 - **Breaking Changes**: None.
 
 ---

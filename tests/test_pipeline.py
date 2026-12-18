@@ -1,0 +1,268 @@
+"""Unit tests for Stage 6 Task 6.1 pipeline CLI orchestrator."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from src.config_loader import AppConfig, load_config
+from src.pipeline import (
+    PipelineStageRunners,
+    main,
+    run_pipeline,
+)
+from src.schemas import (
+    BeatTiming,
+    EpisodeManifest,
+    EpisodeScript,
+    ScriptBeat,
+    StoriesBundle,
+    StoryItem,
+    StorySourceRef,
+    VisualAsset,
+)
+
+
+def _isolated_cfg(tmp_path: Path) -> AppConfig:
+    env_file = tmp_path / ".env"
+    env_file.write_text("GEMINI_API_KEY=test-key\n", encoding="utf-8")
+    cfg = load_config(env_file=env_file)
+    return cfg.model_copy(update={"project_root": tmp_path})
+
+
+def _make_fake_runners(
+    calls: list[str], *, approved_on_generate: bool = False
+) -> PipelineStageRunners:
+    run_dt = date(2026, 12, 18)
+
+    def _gather(cfg: AppConfig, *, run_date: date, fetch_full_text: bool):
+        calls.append(f"gather:{run_date.isoformat()}:{fetch_full_text}")
+        ep_dir = cfg.project_root / "output" / run_date.isoformat()
+        ep_dir.mkdir(parents=True, exist_ok=True)
+        path = ep_dir / "stories.json"
+        bundle = StoriesBundle(
+            run_date=run_date,
+            cutoff_utc=datetime(2026, 12, 17, 6, 0, tzinfo=timezone.utc),
+            stories=[
+                StoryItem(
+                    id="s1_story",
+                    title="Headline",
+                    source_name="The Hindu",
+                    url="https://example.com/1",
+                    published_at=datetime(2026, 12, 18, 5, 0, tzinfo=timezone.utc),
+                )
+            ],
+        )
+        path.write_text(bundle.model_dump_json(), encoding="utf-8")
+        return bundle, path
+
+    def _script(*, stories_path: Path, cfg: AppConfig, output_dir: Path, story_count):
+        calls.append(f"script:{story_count}")
+        script = EpisodeScript(
+            run_date=run_dt,
+            approved=approved_on_generate,
+            episode_title="Test Episode",
+            stories_used=[
+                StorySourceRef(
+                    story_id="s1_story",
+                    title="Headline",
+                    source_name="The Hindu",
+                    url="https://example.com/1",
+                )
+            ],
+            beats=[
+                ScriptBeat(
+                    beat_id="beat_00",
+                    story_id="s1_story",
+                    section="story",
+                    chapter_title="Story 1",
+                    narration="मुख्य खबर अपडेट।",
+                    on_screen_text="Headline Update",
+                    visual_type="stock_photo",
+                    visual_query="cargo port",
+                    on_screen_source="Source: The Hindu",
+                    source_url="https://example.com/1",
+                )
+            ],
+        )
+        sp = output_dir / "script.json"
+        mp = output_dir / "metadata.json"
+        sp.write_text(script.model_dump_json(), encoding="utf-8")
+        mp.write_text("{}", encoding="utf-8")
+        return script, SimpleNamespace(title="NAFO: Test Episode"), sp, mp
+
+    def _approve(script_path: Path, *, approve=None, **_kwargs):
+        calls.append(f"approve:{approve}")
+        script = EpisodeScript.model_validate_json(
+            script_path.read_text(encoding="utf-8")
+        )
+        script.approved = True if approve is True else script.approved
+        script_path.write_text(script.model_dump_json(), encoding="utf-8")
+        return script
+
+    def _tts(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        calls.append(
+            f"tts:{kwargs.get('allow_unapproved')}:{kwargs.get('allow_english')}"
+        )
+        timings_path = output_dir / "audio" / "timings.json"
+        manifest_path = output_dir / "manifest.json"
+        report = SimpleNamespace(
+            beats=[SimpleNamespace(beat_id="beat_00")],
+            total_duration_sec=4.2,
+            voice_id="Puck",
+        )
+        return report, None, timings_path, manifest_path
+
+    def _visuals(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        calls.append(f"visuals:{kwargs.get('allow_unapproved')}")
+        return [SimpleNamespace(beat_id="beat_00")], None, output_dir / "manifest.json"
+
+    def _assemble(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        calls.append(f"assemble:{kwargs.get('preferred_encoder')}")
+        manifest = EpisodeManifest(
+            run_date=run_dt,
+            encoder=kwargs.get("preferred_encoder", "h264_amf"),
+            total_duration_sec=4.2,
+            beats=[
+                BeatTiming(
+                    beat_id="beat_00",
+                    audio_path=str(output_dir / "audio" / "beat_00.wav"),
+                    duration_sec=4.2,
+                    visual_asset=VisualAsset(
+                        beat_id="beat_00",
+                        local_path=str(output_dir / "visuals" / "beat_00.png"),
+                        provider="local_card",
+                        license="Original Branded Card",
+                        source_url="local",
+                        width=1920,
+                        height=1080,
+                    ),
+                )
+            ],
+        )
+        return manifest, output_dir / "final.mp4", output_dir / "captions.srt"
+
+    def _thumbnail(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        calls.append(f"thumbnail:{kwargs.get('layout')}")
+        return output_dir / "thumbnail.png", None
+
+    return PipelineStageRunners(
+        gather_fn=_gather,
+        script_fn=_script,
+        approve_fn=_approve,
+        tts_fn=_tts,
+        visuals_fn=_visuals,
+        assemble_fn=_assemble,
+        thumbnail_fn=_thumbnail,
+    )
+
+
+def test_single_stage_runs_dispatch_cleanly(tmp_path: Path) -> None:
+    """Single-stage runs execute only the requested stage with right args."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+    target_date = date(2026, 12, 18)
+
+    res_gather = run_pipeline(
+        cfg,
+        target="gather",
+        run_date=target_date,
+        fetch_full_text=True,
+        runners=runners,
+    )
+    assert res_gather.executed_stages == ["gather"]
+    assert "stories" in res_gather.artifacts
+
+    res_render = run_pipeline(
+        cfg,
+        target="render",
+        run_date=target_date,
+        preferred_encoder="libx264",
+        thumbnail_layout="hero",
+        allow_unapproved=True,
+        runners=runners,
+    )
+    assert res_render.executed_stages == ["render"]
+    assert {"video", "captions", "thumbnail"} <= set(res_render.artifacts)
+    assert calls == [
+        "gather:2026-12-18:True",
+        "assemble:libx264",
+        "thumbnail:hero",
+    ]
+
+
+def test_full_daily_run_respects_human_gate_and_completes_when_approved(
+    tmp_path: Path,
+) -> None:
+    """Daily run halts when script is unapproved, and completes with approve=True."""
+    cfg = _isolated_cfg(tmp_path)
+    target_date = date(2026, 12, 18)
+
+    halted_calls: list[str] = []
+    halted_res = run_pipeline(
+        cfg,
+        target="all",
+        run_date=target_date,
+        approve=False,
+        runners=_make_fake_runners(halted_calls),
+    )
+    assert halted_res.halted_for_approval is True
+    assert halted_res.executed_stages == ["gather", "script"]
+    assert halted_calls == ["gather:2026-12-18:False", "script:None"]
+
+    full_calls: list[str] = []
+    full_res = run_pipeline(
+        cfg,
+        target="all",
+        run_date=target_date,
+        story_count=4,
+        approve=True,
+        runners=_make_fake_runners(full_calls),
+    )
+    assert full_res.halted_for_approval is False
+    assert full_res.executed_stages == [
+        "gather",
+        "script",
+        "tts",
+        "visuals",
+        "render",
+    ]
+    assert full_calls == [
+        "gather:2026-12-18:False",
+        "script:4",
+        "approve:True",
+        "tts:False:False",
+        "visuals:False",
+        "assemble:h264_amf",
+        "thumbnail:auto",
+    ]
+
+
+def test_pipeline_cli_parses_positional_flag_and_exit_codes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CLI supports positional stage, --stage flag, --date, and gate exit code 2."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+
+    monkeypatch.setattr("src.pipeline.load_config", lambda: cfg)
+    monkeypatch.setattr("src.pipeline.PipelineStageRunners", lambda: runners)
+
+    rc_gather = main(["gather", "--date", "2026-12-18"])
+    assert rc_gather == 0
+
+    rc_halt = main(["run", "--date", "2026-12-18"])
+    assert rc_halt == 2
+
+    rc_stage = main(
+        ["--stage", "visuals", "--date", "2026-12-18", "--allow-unapproved"]
+    )
+    assert rc_stage == 0
+
+    with pytest.raises(ValueError, match="Conflicting stages"):
+        main(["gather", "--stage", "render", "--date", "2026-12-18"])

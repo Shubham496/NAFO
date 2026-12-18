@@ -334,3 +334,16 @@ def test_visual_qa_rejects_bad_remote_in_catalog_and_picks_next(
         # Standalone audit passes on the remaining usable asset.
         audit = audit_stock_catalog(stock_root, cfg, enable_vision=False)
         assert audit == {"checked": 1, "rejected": 0, "passed": 1}
+
+    from src.cards import format_stat_value_with_context
+
+    assert (
+        format_stat_value_with_context(
+            "17", "Years of selling from a metal suitcase"
+        )
+        == "17 YEARS"
+    )
+    assert (
+        format_stat_value_with_context("23", "Age of the accused") == "AGE 23"
+    )
+    assert format_stat_value_with_context("25% GDP", "Global share") == "25% GDP"

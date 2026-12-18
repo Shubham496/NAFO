@@ -27,6 +27,7 @@ from src.cards import (
     _draw_highlight_strips,
     _resolve_active_theme,
     _wrap_text,
+    format_stat_value_with_context,
     load_template_spec,
 )
 from src.config_loader import AppConfig, load_config
@@ -497,14 +498,24 @@ def _render_split_left_overlay(
         y_cursor += max(10, int(round(18 * sy)))
 
     if is_stat and beat.stat_value:
-        val_font = theme.font("display", max(64, int(round(124 * sy))))
+        display_stat = format_stat_value_with_context(
+            beat.stat_value, beat.stat_label
+        ).upper()
+        val_size = max(64, int(round(116 * sy)))
+        val_font = theme.font("display", val_size)
+        while (
+            val_size > 48
+            and draw.textlength(display_stat, font=val_font) > max_text_w
+        ):
+            val_size -= 6
+            val_font = theme.font("display", val_size)
         draw.text(
             (pad, y_cursor + int(round(10 * sy))),
-            beat.stat_value.strip(),
+            display_stat,
             font=val_font,
             fill=theme.rgba("accent_primary", 255),
         )
-        y_cursor += int(round(150 * sy))
+        y_cursor += int(round((val_size + 34) * 1.05))
         if beat.stat_label:
             lbl_font = theme.font("headline", max(26, int(round(44 * sy))))
             for line in _wrap_text(

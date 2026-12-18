@@ -491,3 +491,10 @@ def test_resolve_visuals_enforces_approval_gate(tmp_path: Path) -> None:
     )
     pd_q = should_try_public_domain(named_beat)
     assert pd_q is not None and "japan" in pd_q.lower()
+
+    bad_glass = evaluate_candidate_relevance(
+        "office building",
+        "clear glass building interior modern skyscraper",
+        story_context="Tribal Youth Arrested for Wildlife Hunting in Jharkhand",
+    )
+    assert bad_glass.eligible is False

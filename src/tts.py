@@ -584,6 +584,39 @@ def split_pcm_by_dp_silences(
     return _slice_pcm_at_indices(samples, sample_cuts)
 
 
+def trim_pcm_silence(
+    samples: array,
+    sample_rate: int,
+    *,
+    lead_sec: float = 0.06,
+    tail_sec: float = 0.10,
+    hop_ms: int = 10,
+) -> array:
+    """Trim excess leading/trailing silence while preserving a crisp natural breath."""
+    if not samples or sample_rate <= 0:
+        return samples
+    envelope, hop_len = _frame_rms_envelope(
+        samples, sample_rate, frame_ms=20, hop_ms=hop_ms
+    )
+    if not envelope:
+        return samples
+    peak_rms = max(envelope)
+    if peak_rms <= 0.0:
+        return samples
+    threshold = max(120.0, peak_rms * 0.08)
+    active = [idx for idx, val in enumerate(envelope) if val >= threshold]
+    if not active:
+        return samples
+
+    lead_samples = int(round(max(0.0, lead_sec) * sample_rate))
+    tail_samples = int(round(max(0.0, tail_sec) * sample_rate))
+    start_sample = max(0, active[0] * hop_len - lead_samples)
+    end_sample = min(len(samples), (active[-1] + 1) * hop_len + tail_samples)
+    if end_sample <= start_sample + int(0.05 * sample_rate):
+        return samples
+    return samples[start_sample:end_sample]
+
+
 def _slice_pcm_at_indices(samples: array, cut_indices: list[int]) -> list[array]:
     """Slice a PCM array at sorted sample indices."""
     segments: list[array] = []
@@ -805,8 +838,9 @@ def generate_tts_for_episode(
             segments = split_pcm_by_dp_silences(samples, sample_rate, texts)
 
         for beat, seg_samples in zip(batch, segments):
+            trimmed_samples = trim_pcm_silence(seg_samples, sample_rate)
             beat_wav = audio_dir / f"{beat.beat_id}.wav"
-            write_wav_pcm(beat_wav, seg_samples, sample_rate)
+            write_wav_pcm(beat_wav, trimmed_samples, sample_rate)
             duration_sec = measure_wav_duration(beat_wav)
             windows = detect_speech_windows(beat_wav)
             beat_wav_paths.append((beat, beat_wav))

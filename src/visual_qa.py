@@ -184,6 +184,9 @@ def check_visual_with_gemini(
         "3. Off-topic or wrong structural subtype (for example, a suspension "
         "bridge when a concrete/viaduct/arch bridge was requested, or a steam "
         "train for a modern metro).\n"
+        "4. Mismatched generic glass corporate skyscraper or modern glass "
+        "office tower when the story headline is about wildlife, forests, "
+        "rural areas, courts, or street vendors.\n"
         "Otherwise set approved=true."
     )
 

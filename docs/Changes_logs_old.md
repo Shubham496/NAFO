@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 10] - 2026-12-17 (SQLite FTS5 Stock Catalog, Nomenclature & Reusable Templates — Task 4.0)
+- **Feature Added / Modified**:
+  - Implemented [`src/stock_catalog.py`](src/stock_catalog.py) (`StockCatalog`, `StockRecord`, `build_stock_filename`, `infer_aspect`, `slugify_keywords`) backed by Python's built-in `sqlite3` + `FTS5` full-text index (`assets/stock/catalog.db` in WAL mode), organizing downloaded photos across 6 category folders (`infra`, `tech_ai`, `economy_finance`, `mobility_ev`, `cyber_policy`, `environment_agri`) using `<category>__<slug>__<aspect>__<provider>_<id>.<ext>` nomenclature, `(provider, provider_asset_id)` deduplication, QA rejection tracking (`visual_ok`), and least-recently-used (`use_count`, `last_used_at`) ordering.
+  - Added 3 unit tests in [`tests/test_stock_catalog.py`](tests/test_stock_catalog.py) (16 total tests passing) and verified sub-millisecond (`0.10–0.29 ms`) live FTS5 lookups by seeding `assets/stock/catalog.db` with 8 verified `sample13` photos.
+  - Scaffolded reusable template & brand folders ([`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml), `assets/brand/frames/.gitkeep`, `assets/stock/*/.gitkeep`), updated [`.gitignore`](.gitignore) to exclude `assets/stock/*.db*` and downloaded image files, and updated [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 4.0 checked off; Phase 3–5 updated for `10–15 min` per-chapter `h264_amf` assembly) and [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/stock_catalog.py`, `tests/test_stock_catalog.py`, `assets/templates/briefing_16x9.yaml`, `assets/brand/frames/.gitkeep`, `assets/stock/*/.gitkeep`, `.gitignore`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: Added reusable `assets/stock/catalog.db` SQLite + FTS5 schema and `assets/templates/briefing_16x9.yaml` declarative layout/animation spec.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 9] - 2026-12-17 (Core Typed Pipeline Schemas & Low-Resource `sample14` Verification — Task 0.3)
 - **Feature Added / Modified**:
   - Implemented [`src/schemas.py`](src/schemas.py) with Pydantic v2 stage contracts: `StoryItem`, `StoriesBundle`, `StorySourceRef`, `ScriptBeat`, `EpisodeScript`, `VisualAsset`, `BeatTiming`, and `EpisodeManifest`—enforcing timezone-aware timestamps, strict fact-grounding (`story`/`context` beats require valid `story_id` and `source_url`), copyright-safe visual provider enums, unapproved script gate defaults, mandatory `hi_audio_en_text` (`Puck`) defaults, `single_batch` TTS / `h264_amf` metadata fields, and timeline consistency validation.

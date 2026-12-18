@@ -355,3 +355,15 @@ def test_generate_tts_for_episode_gate_and_manifest_preservation(
     assert beat_01.visual_asset.source_url == "https://pixabay.com/photos/test-123/"
     # Total duration includes inter-beat / inter-story silence gaps.
     assert manifest.total_duration_sec > sum(b.duration_sec for b in manifest.beats)
+
+    # Verify trim_pcm_silence strips >2s trailing silence down to ~0.16s padding.
+    from src.tts import trim_pcm_silence
+
+    sr = 24000
+    padded = array("h")
+    padded.extend(_silence_samples(1.5, rate=sr))
+    padded.extend(_tone_samples(0.6, rate=sr, freq_hz=440.0))
+    padded.extend(_silence_samples(2.5, rate=sr))
+    trimmed = trim_pcm_silence(padded, sr, lead_sec=0.06, tail_sec=0.10)
+    trimmed_sec = len(trimmed) / float(sr)
+    assert 0.70 <= trimmed_sec <= 0.85

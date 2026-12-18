@@ -164,6 +164,33 @@ _SUBTYPE_CONFLICT_RULES: tuple[
         frozenset({"cruise", "yacht", "sailboat", "fishing boat"}),
         "naval vessel conflicts with civilian leisure vessel",
     ),
+    (
+        frozenset(
+            {
+                "wildlife",
+                "forest",
+                "hunting",
+                "jungle",
+                "tribal",
+                "rural",
+                "village",
+                "farmer",
+                "agriculture",
+            }
+        ),
+        frozenset(),
+        frozenset(
+            {
+                "glass building",
+                "clear glass",
+                "skyscraper",
+                "glass facade",
+                "office tower",
+                "corporate office",
+            }
+        ),
+        "wildlife/forest/rural topic conflicts with modern glass skyscraper",
+    ),
 )
 
 _QUALIFIER_TOKENS: frozenset[str] = frozenset(
@@ -295,6 +322,7 @@ def evaluate_candidate_relevance(
     *,
     title: str = "",
     query_history: str = "",
+    story_context: str = "",
 ) -> RelevanceResult:
     """Score candidate relevance while rejecting mockups and subtype conflicts."""
     candidate_text = " ".join(
@@ -311,7 +339,7 @@ def evaluate_candidate_relevance(
                 reason=f"disallowed visual term: {bad}",
             )
 
-    q_lower = query.lower()
+    q_lower = f"{query} {story_context}".strip().lower()
     q_tokens = _tokenize(q_lower)
     c_tokens = _tokenize(candidate_text)
 
@@ -836,6 +864,8 @@ def _filter_local_records(
     records: Iterable[StockRecord],
     query: str,
     stock_root: Path,
+    *,
+    story_context: str = "",
 ) -> list[tuple[StockRecord, float]]:
     """Keep existing, subtype-compatible local records ordered by score & LRU."""
     scored: list[tuple[StockRecord, float]] = []
@@ -847,6 +877,7 @@ def _filter_local_records(
             rec.tags,
             title=rec.filename,
             query_history=rec.query_history,
+            story_context=story_context,
         )
         if rel.eligible:
             scored.append((rec, rel.score))
@@ -880,7 +911,9 @@ def _passes_visual_qa(
     verdict = run_visual_qa(
         image_path,
         query=beat.visual_query,
-        on_screen_text=beat.on_screen_text or "",
+        on_screen_text=(
+            f"{beat.chapter_title or ''} — {beat.on_screen_text or ''}".strip(" —")
+        ),
         cfg=cfg,
         enable_vision=enable_vision_qa,
         vision_checker=vision_checker,
@@ -923,7 +956,10 @@ def resolve_stock_image_for_beat(
         cooldown_days=vis_cfg.reuse_cooldown_days,
         limit=25,
     )
-    local_pool = _filter_local_records(local_raw, beat.visual_query, catalog.stock_root)
+    story_ctx = f"{beat.chapter_title or ''} {beat.on_screen_text or ''}".strip()
+    local_pool = _filter_local_records(
+        local_raw, beat.visual_query, catalog.stock_root, story_context=story_ctx
+    )
 
     # Reuse locally immediately if we have a brand-new unused asset (use_count=0)
     # or if the distinct eligible local pool meets min_local_pool_size.
@@ -972,7 +1008,10 @@ def resolve_stock_image_for_beat(
     scored_remote: list[tuple[StockCandidate, float, bool]] = []
     for cand in remote_raw:
         rel = evaluate_candidate_relevance(
-            beat.visual_query, cand.tags, title=cand.title
+            beat.visual_query,
+            cand.tags,
+            title=cand.title,
+            story_context=story_ctx,
         )
         if not rel.eligible:
             continue
@@ -1076,7 +1115,10 @@ def resolve_stock_image_for_beat(
                 limit=25,
             )
             fallback_pool = _filter_local_records(
-                relaxed_raw, beat.visual_query, catalog.stock_root
+                relaxed_raw,
+                beat.visual_query,
+                catalog.stock_root,
+                story_context=story_ctx,
             )
             if fallback_pool:
                 break

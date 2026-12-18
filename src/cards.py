@@ -30,6 +30,26 @@ from src.theme import (
 )
 
 _TIMELINE_SPLIT_RE = re.compile(r"\s*(?:->|→|\bvs\.?\b|\|)\s*", re.IGNORECASE)
+_BARE_NUMBER_RE = re.compile(r"^[\d,]+(?:\.\d+)?$")
+
+
+def format_stat_value_with_context(
+    stat_value: str, stat_label: Optional[str] = None
+) -> str:
+    """Attach unit context to bare numeric stat values (e.g. ``17`` -> ``17 YEARS``)."""
+    val = stat_value.strip()
+    if not val or not _BARE_NUMBER_RE.match(val) or not stat_label:
+        return val
+    words = [w.strip(".,:;!?()[]{}") for w in stat_label.strip().split()]
+    words = [w for w in words if w]
+    if not words:
+        return val
+    first = words[0].lower()
+    if first == "age":
+        return f"AGE {val}"
+    if first not in {"total", "number", "count", "share", "value", "figure"}:
+        return f"{val} {words[0].upper()}"
+    return val
 
 
 def load_template_spec(
@@ -538,7 +558,12 @@ def _render_maroon_stat_card(
         draw, theme, pad + 36, 100, beat.category or "KEY FACT & STATISTIC"
     )
 
-    stat_val = (beat.stat_value or beat.on_screen_text or "KEY FACT").strip()
+    raw_stat = (beat.stat_value or beat.on_screen_text or "KEY FACT").strip()
+    stat_val = (
+        format_stat_value_with_context(raw_stat, beat.stat_label)
+        if beat.stat_value
+        else raw_stat
+    )
     val_font = theme.font("display", scale.stat_value)
     val_lines = _wrap_text(
         draw, stat_val, val_font, (width - pad * 2) - 80, max_lines=2

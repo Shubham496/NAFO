@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 25] - 2026-12-18 (Wildlife Visual QA Guard, TTS Boundary Silence Trim & Stat Unit Context)
+- **Feature Added / Modified**:
+  - Added `trim_pcm_silence` in [`src/tts.py`](src/tts.py) (trimming excess multi-second boundary silence after `split_pcm_by_dp_silences` down to `60ms` lead / `100ms` tail) so beats within a story flow seamlessly without dead-air gaps (`2026-12-18` `beat_05` trimmed `9.94s -> 7.49s`, `beat_06` `7.86s -> 7.19s`, total `79.36s -> 68.21s`).
+  - Added `format_stat_value_with_context` in [`src/cards.py`](src/cards.py) and wired it into [`src/cards.py`](src/cards.py) and [`src/assembler.py`](src/assembler.py) (with auto-fit font sizing) so bare numeric `stat_value` values always show context (`"17"` -> `"17 YEARS"`, `"23"` -> `"AGE 23"`), paired with stricter prompt guidance in [`src/scriptwriter.py`](src/scriptwriter.py).
+  - Hardened wildlife/rural/forest visual matching across [`src/scriptwriter.py`](src/scriptwriter.py), [`src/visuals.py`](src/visuals.py) (`_SUBTYPE_CONFLICT_RULES` + `story_context` forwarding in `_filter_local_records` & `evaluate_candidate_relevance`), and [`src/visual_qa.py`](src/visual_qa.py) to reject generic glass skyscrapers (`aKij95Mmus8` rejected in `catalog.db`) when stories cover wildlife, forests, rural courts, or street vendors.
+  - Regenerated & verified `output/2026-12-18/final.mp4` (`21.67 MB`, `68.21s`, `1920x1080`, `h264_amf`) + `thumbnail.png`.
+  - Added regression assertions in [`tests/test_tts.py`](tests/test_tts.py), [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py), and [`tests/test_visuals.py`](tests/test_visuals.py) (54 total tests passing; `flake8` clean), and archived `[Entry 10]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/tts.py`, `src/cards.py`, `src/assembler.py`, `src/scriptwriter.py`, `src/visuals.py`, `src/visual_qa.py`, `tests/test_tts.py`, `tests/test_cards_and_qa.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Prevented modern glass office towers on wildlife/rural stories, eliminated 3.1s dead-air gap inside the Kolkata vendor story, and eliminated bare context-free yellow stat numbers (`"17"` -> `"17 YEARS"`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 24] - 2026-12-18 (50/50 Split-Frame 16:9 Layout, Green-Code Rejection & Official PD/CC Govt Visual Sourcing)
 - **Feature Added / Modified**:
   - Integrated the approved **50/50 split-frame YouTube (`briefing_16x9`) layout** into [`src/assembler.py`](src/assembler.py) (`_render_split_left_overlay`, generalized `_build_motion_filter` `zone_w`/`pad_x`, and `render_chapter_segment`): `intro` (`00:00:00` logo welcome) and `outro` remain full-frame while all `story`/`context` beats with visual photos display the dark/maroon text panel on the left half (`0..half_w`) and Ken Burns animated photo on the right half (`half_w..width`), separated by a gold vertical divider and bottom gradient bar.
@@ -191,18 +205,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `assets/brand/frames/frame_news_16x9.png`, `docs/ROADMAP.md`, `GUIDE.md`, `README.md`, `agent.md`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: Added built-in `Asia/Kolkata` (`+05:30`) / `UTC` timezone fallback in `resolve_timezone` so `ZoneInfo` works on minimal Windows Python environments without `tzdata`.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 10] - 2026-12-17 (SQLite FTS5 Stock Catalog, Nomenclature & Reusable Templates — Task 4.0)
-- **Feature Added / Modified**:
-  - Implemented [`src/stock_catalog.py`](src/stock_catalog.py) (`StockCatalog`, `StockRecord`, `build_stock_filename`, `infer_aspect`, `slugify_keywords`) backed by Python's built-in `sqlite3` + `FTS5` full-text index (`assets/stock/catalog.db` in WAL mode), organizing downloaded photos across 6 category folders (`infra`, `tech_ai`, `economy_finance`, `mobility_ev`, `cyber_policy`, `environment_agri`) using `<category>__<slug>__<aspect>__<provider>_<id>.<ext>` nomenclature, `(provider, provider_asset_id)` deduplication, QA rejection tracking (`visual_ok`), and least-recently-used (`use_count`, `last_used_at`) ordering.
-  - Added 3 unit tests in [`tests/test_stock_catalog.py`](tests/test_stock_catalog.py) (16 total tests passing) and verified sub-millisecond (`0.10–0.29 ms`) live FTS5 lookups by seeding `assets/stock/catalog.db` with 8 verified `sample13` photos.
-  - Scaffolded reusable template & brand folders ([`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml), `assets/brand/frames/.gitkeep`, `assets/stock/*/.gitkeep`), updated [`.gitignore`](.gitignore) to exclude `assets/stock/*.db*` and downloaded image files, and updated [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 4.0 checked off; Phase 3–5 updated for `10–15 min` per-chapter `h264_amf` assembly) and [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/stock_catalog.py`, `tests/test_stock_catalog.py`, `assets/templates/briefing_16x9.yaml`, `assets/brand/frames/.gitkeep`, `assets/stock/*/.gitkeep`, `.gitignore`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: Added reusable `assets/stock/catalog.db` SQLite + FTS5 schema and `assets/templates/briefing_16x9.yaml` declarative layout/animation spec.
-- **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 
 ---

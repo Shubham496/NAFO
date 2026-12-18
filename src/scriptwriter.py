@@ -74,7 +74,11 @@ class _LlmBeatDraft(BaseModel):
     )
     stat_value: Optional[str] = Field(
         default=None,
-        description="Short metric value if visual_type is stat_card (e.g. '25%').",
+        description=(
+            "Metric with unit/context if visual_type is stat_card "
+            "(e.g. '25% GDP', '17 Years', 'Age 23', '3,270 Reports'). "
+            "Never a bare number alone."
+        ),
     )
     stat_label: Optional[str] = Field(
         default=None,
@@ -264,12 +268,15 @@ def build_scriptwriter_prompt(
         "on a real photo with its lower-third headline (NEVER open a story with "
         "`headline_card` or `chapter_card`). Subsequent context beats may use "
         "`stock_photo`, `stat_card`, or `quote_card`. `visual_query` must "
-        "describe specific, copyright-safe stock scenes with accurate "
+        "describe concrete, story-authentic stock scenes with accurate "
         "structure/type (e.g., 'concrete highway viaduct bridge' rather than "
-        "generic 'bridge', or 'electric metro train' rather than 'train', with "
-        "no people names/celebrities, and never write meta-exclusion phrases "
-        "like 'no celebrity news').\n"
-        "5. On `stat_card` beats, provide both `stat_value` and `stat_label`.\n"
+        "generic 'bridge', 'dense forest wildlife trees' rather than generic "
+        "'office building' for wildlife/rural stories, 'indian courtroom gavel' "
+        "for court bail, with no people names/celebrities, and never write "
+        "meta-exclusion phrases like 'no celebrity news').\n"
+        "5. On `stat_card` beats, provide both `stat_value` and `stat_label`, "
+        "and `stat_value` MUST include its unit or context (e.g., '17 Years', "
+        "'Age 23', '3,270 Reports', '2% GDP')—never a bare number alone.\n"
         "6. Welcome-Only Intro (No Topic Preview): Keep `intro_narration` to "
         "a brief 1-sentence channel welcome greeting ONLY (e.g., 'नमस्कार, "
         "NAFO में आपका स्वागत है।'). Do NOT list, summarize, or preview what "

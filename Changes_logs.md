@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 27] - 2026-12-18 (Stage 6 YouTube Data API v3 Private/Scheduled Uploader — Task 6.3, Phase 6 Complete)
+- **Feature Added / Modified**:
+  - Added `google-api-python-client>=2.140.0` and `google-auth-oauthlib>=1.2.0` to [`requirements.txt`](requirements.txt) and installed them in `.venv/`.
+  - Implemented [`src/uploader.py`](src/uploader.py) (`upload_episode_to_youtube`, `load_youtube_credentials`, `build_youtube_service`, `resolve_publish_at`, `build_video_insert_body`, `UploadResult`, and `python -m src.uploader` CLI) supporting OAuth 2.0 Desktop flow (`YOUTUBE_CLIENT_SECRETS_PATH=client_secrets.json`, caching tokens to `token_youtube.json`), resumable MP4 upload (`videos.insert`), thumbnail upload (`thumbnails.set`), strict `privacyStatus: "private"` enforcement, optional `publishAt` (`19:00` IST from [`config/channel.yaml`](config/channel.yaml)), `require_approved_script` + `run_prepublish_qa` pre-upload gates, `--auth-only`, and `--dry-run` (writing `output/YYYY-MM-DD/upload_result.json`).
+  - Wired `"upload"` stage (`--schedule-upload`, `--publish-at`, `--dry-run`) into [`src/pipeline.py`](src/pipeline.py) (`_run_upload`, `PipelineStageRunners.upload_fn`).
+  - Added 4 unit tests across [`tests/test_uploader.py`](tests/test_uploader.py) and [`tests/test_pipeline.py`](tests/test_pipeline.py) (62 total tests passing; `flake8` clean), and verified live dry-run via `python -m src.uploader --date 2026-12-18 --dry-run --allow-unapproved`.
+  - Checked off **Task 6.3** (completing Phase 6) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 12]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `requirements.txt`, `src/uploader.py`, `src/pipeline.py`, `tests/test_uploader.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 6 adds `upload` stage writing `output/YYYY-MM-DD/upload_result.json` (`UploadResult`).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 26] - 2026-12-18 (Stage 6 Automated Pre-Publish QA Checks — Task 6.2)
 - **Feature Added / Modified**:
   - Implemented [`src/qa.py`](src/qa.py) (`run_prepublish_qa`, `check_stream_integrity`, `check_loudness_range`, `check_duration_sanity`, `check_source_citations`, `probe_video_streams`, `measure_audio_loudness`, `PrePublishQaReport`, and `python -m src.qa` CLI) verifying MP4 video/audio streams & null-mux decode integrity, `ffmpeg` `ebur128` integrated LUFS / LRA / true-peak bounds, `1280x720` `thumbnail.png`, `captions.srt` cues, `metadata.json` `privacy_status: "private"`, manifest-vs-stream duration parity, mandatory `hi_audio_en_text` Hindi audio, `script.approved` gating, per-beat citations, and YouTube description source URLs, writing `output/YYYY-MM-DD/qa_report.json`.
@@ -191,19 +205,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - Updated [`tests/test_theme.py`](tests/test_theme.py) assertions for `nafo_crimson_wire` (26 total tests passing).
 - **Files Affected**: `config/theme.yaml`, `config/channel.yaml`, `assets/templates/briefing_16x9.yaml`, `src/config_loader.py`, `tests/test_theme.py`, `assets/brand/logo_badge.png`, `assets/brand/frames/frame_news_16x9.png`, `assets/brand/frames/frame_news_9x16.png`, `assets/brand/theme_preview.png`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: Default active theme changed from `nafo_midnight_gold` to `nafo_crimson_wire`.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 12] - 2026-12-17 (NAFO - NewsAndFactsOnly Theme, Fonts, Color Palettes & Brand Assets)
-- **Feature Added / Modified**:
-  - Updated [`config/channel.yaml`](config/channel.yaml) (`name: "NAFO - NewsAndFactsOnly"`, `brand_badge: "NAFO"`, `theme: "nafo_midnight_gold"`) and synced [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml).
-  - Created [`config/theme.yaml`](config/theme.yaml) defining channel branding tokens, 6 semantic font roles (`display`, `headline`, `body`, `emphasis_italic`, `mono`, `devanagari` checking `assets/fonts/` before system fonts), `16:9` / `9:16` typography scales, and 5 WCAG-checked color & font presets (`nafo_midnight_gold`, `nafo_crimson_wire`, `nafo_civic_indigo`, `nafo_emerald_ledger`, `nafo_obsidian_mono`).
-  - Implemented [`src/theme.py`](src/theme.py) with Pydantic v2 validation (`ThemeConfig`, `ColorPalette`, `ThemePreset.font_overrides`, `FontStackConfig`, `TypographyConfig`), WCAG 2.1 contrast calculation (`wcag_contrast_ratio`, `best_contrast_text`), cached Pillow font loading (`ResolvedTheme`), brand asset rendering (`logo_badge.png`, `frame_news_16x9.png`, `frame_news_9x16.png`, `theme_preview.png`), and multi-theme comparison gallery generation (`--samples` -> `output/samples/themes/`).
-  - Integrated optional `theme` loading into [`src/config_loader.py`](src/config_loader.py) (`AppConfig.theme`) and added 5 unit tests in [`tests/test_theme.py`](tests/test_theme.py) (26 total tests passing).
-- **Files Affected**: `config/channel.yaml`, `config/theme.yaml`, `assets/templates/briefing_16x9.yaml`, `src/theme.py`, `src/config_loader.py`, `tests/test_theme.py`, `assets/brand/logo_badge.png`, `assets/brand/frames/frame_news_16x9.png`, `assets/brand/frames/frame_news_9x16.png`, `assets/brand/theme_preview.png`, `GUIDE.md`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: Added `config/theme.yaml` (`ThemeConfig`) and optional `channel.theme` / `AppConfig.theme` fields.
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 

@@ -318,3 +318,39 @@ def test_pipeline_dispatches_qa_stage_and_flag(tmp_path: Path) -> None:
     )
     assert res_render_qa.executed_stages == ["render", "qa"]
     assert calls[-1] == "qa:2026-12-18:True"
+
+
+def test_pipeline_dispatches_upload_stage(tmp_path: Path) -> None:
+    """Pipeline dispatches 'upload' stage with schedule/dry_run arguments."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+
+    def _upload(episode_dir: Path, _cfg: AppConfig, **kwargs):
+        calls.append(
+            f"upload:{episode_dir.name}:{kwargs.get('schedule')}:"
+            f"{kwargs.get('dry_run')}"
+        )
+        receipt = episode_dir / "upload_result.json"
+        return (
+            SimpleNamespace(
+                video_id="DRY_RUN",
+                privacy_status="private",
+                publish_at="2026-12-18T19:00:00+05:30",
+            ),
+            receipt,
+        )
+
+    runners.upload_fn = _upload
+    res_up = run_pipeline(
+        cfg,
+        target="upload",
+        run_date=date(2026, 12, 18),
+        schedule_upload=True,
+        dry_run=True,
+        allow_unapproved=True,
+        runners=runners,
+    )
+    assert res_up.executed_stages == ["upload"]
+    assert "upload_result" in res_up.artifacts
+    assert calls[-1] == "upload:2026-12-18:True:True"

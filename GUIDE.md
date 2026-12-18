@@ -8,7 +8,7 @@
 > For **how AI agents work** (Golden Rules, git boundaries, copyright/fact-grounding rules), see [`AGENTS.md`](AGENTS.md).
 > For recent implementation history, see [`Changes_logs.md`](Changes_logs.md).
 >
-> *Status*: Phase 6 in progress (`Task 6.2` complete: `src/qa.py` + `src/pipeline.py` + `src/thumbnail.py` + `src/assembler.py` + `src/visuals.py` + `src/cards.py` + `src/visual_qa.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 6.3) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
+> *Status*: Phase 6 complete (`Task 6.3` complete: `src/uploader.py` + `src/qa.py` + `src/pipeline.py` + `src/thumbnail.py` + `src/assembler.py` + `src/visuals.py` + `src/cards.py` + `src/visual_qa.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
 
 ---
 
@@ -99,6 +99,7 @@ TubeProject/
 │   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, ducked audio, captions & final.mp4
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
+│   ├── uploader.py                  # Stage 6: YouTube Data API v3 private/scheduled uploader
 │   └── pipeline.py                  # CLI orchestrator & stage runner
 │
 ├── output/                          # Daily generated episode folders [GIT-IGNORED]
@@ -125,6 +126,7 @@ TubeProject/
     ├── test_theme.py                # Unit tests for NAFO themes, fonts, contrast & brand assets
     ├── test_thumbnail.py            # Unit tests for 1280x720 collage/hero thumbnails & gating
     ├── test_tts.py                  # Unit tests for Gemini TTS fallback, DP silence split & timings
+    ├── test_uploader.py             # Unit tests for YouTube OAuth, QA gates & scheduled upload
     ├── test_visuals.py              # Unit tests for stock pool diversity, subtype matching & PD/CC visuals
     ├── test_cards_and_qa.py         # Unit tests for Pillow branded cards & automated visual QA filter
     └── test_assembler.py            # Unit & ffmpeg integration tests for Stage 5 assembly, ducking & SRT

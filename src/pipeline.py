@@ -30,11 +30,14 @@ from src.schemas import EpisodeScript, StylePreset, VideoEncoder
 from src.scriptwriter import approve_script, generate_script_and_metadata
 from src.thumbnail import ThumbnailLayout, generate_episode_thumbnail
 from src.tts import generate_tts_for_episode
+from src.uploader import upload_episode_to_youtube
 from src.visuals import resolve_visuals_for_episode
 
-StageName = Literal["gather", "script", "tts", "visuals", "render", "qa"]
+StageName = Literal[
+    "gather", "script", "tts", "visuals", "render", "qa", "upload"
+]
 PipelineTarget = Literal[
-    "gather", "script", "tts", "visuals", "render", "qa", "all"
+    "gather", "script", "tts", "visuals", "render", "qa", "upload", "all"
 ]
 VALID_TARGETS: tuple[str, ...] = (
     "gather",
@@ -43,6 +46,7 @@ VALID_TARGETS: tuple[str, ...] = (
     "visuals",
     "render",
     "qa",
+    "upload",
     "all",
     "run",
 )
@@ -73,6 +77,7 @@ class PipelineStageRunners:
     assemble_fn: Callable[..., Any] = assemble_episode
     thumbnail_fn: Callable[..., Any] = generate_episode_thumbnail
     qa_fn: Callable[..., Any] = run_prepublish_qa
+    upload_fn: Callable[..., Any] = upload_episode_to_youtube
 
 
 def resolve_run_date(raw_date: Optional[str], cfg: AppConfig) -> date:
@@ -102,6 +107,7 @@ def _normalize_target(
         "visuals",
         "render",
         "qa",
+        "upload",
         "all",
     }:
         raise ValueError(f"Unsupported pipeline stage: {chosen!r}")
@@ -262,6 +268,33 @@ def _run_qa(
     return {"qa_report": str(report_path)}
 
 
+def _run_upload(
+    cfg: AppConfig,
+    episode_dir: Path,
+    *,
+    schedule_upload: bool,
+    publish_at_override: Optional[str],
+    dry_run: bool,
+    allow_unapproved: bool,
+    allow_english: bool,
+    runners: PipelineStageRunners,
+) -> dict[str, str]:
+    result, receipt_path = runners.upload_fn(
+        episode_dir,
+        cfg,
+        schedule=bool(schedule_upload or publish_at_override),
+        publish_at_override=publish_at_override,
+        allow_unapproved=allow_unapproved,
+        allow_english=allow_english,
+        dry_run=dry_run,
+    )
+    print(
+        f"[upload] video_id={result.video_id} status={result.privacy_status} "
+        f"publish_at={result.publish_at} -> {receipt_path}"
+    )
+    return {"upload_result": str(receipt_path)}
+
+
 def run_pipeline(
     cfg: AppConfig,
     *,
@@ -279,6 +312,9 @@ def run_pipeline(
     preferred_encoder: VideoEncoder = "h264_amf",
     thumbnail_layout: ThumbnailLayout = "auto",
     run_qa: bool = False,
+    schedule_upload: bool = False,
+    publish_at: Optional[str] = None,
+    dry_run: bool = False,
     runners: Optional[PipelineStageRunners] = None,
 ) -> PipelineRunResult:
     """Execute one pipeline stage or a full daily episode run."""
@@ -380,6 +416,17 @@ def run_pipeline(
                 allow_english=allow_english,
                 runners=active_runners,
             )
+        elif stage == "upload":
+            arts = _run_upload(
+                active_cfg,
+                episode_dir,
+                schedule_upload=schedule_upload,
+                publish_at_override=publish_at,
+                dry_run=dry_run,
+                allow_unapproved=allow_unapproved,
+                allow_english=allow_english,
+                runners=active_runners,
+            )
         else:  # pragma: no cover - guarded by Literal
             raise ValueError(f"Unknown stage: {stage!r}")
 
@@ -405,7 +452,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         dest="stage_flag",
         choices=VALID_TARGETS,
         default=None,
-        help="Single stage to run (gather, script, tts, visuals, render, qa) or all",
+        help=(
+            "Single stage to run (gather, script, tts, visuals, render, qa, "
+            "upload) or all"
+        ),
     )
     parser.add_argument(
         "--date",
@@ -476,6 +526,21 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run pre-publish QA checks after render/all completes",
     )
+    parser.add_argument(
+        "--schedule-upload",
+        action="store_true",
+        help="Schedule private YouTube upload for channel publish_time (19:00)",
+    )
+    parser.add_argument(
+        "--publish-at",
+        default=None,
+        help="Explicit ISO-8601 timezone-aware publishAt timestamp for upload",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Dry-run upload stage without calling YouTube Data API",
+    )
     return parser
 
 
@@ -508,6 +573,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         thumbnail_layout=args.thumbnail_layout,  # type: ignore[arg-type]
         run_qa=args.qa,
+        schedule_upload=args.schedule_upload,
+        publish_at=args.publish_at,
+        dry_run=args.dry_run,
     )
     return 2 if result.halted_for_approval else 0
 

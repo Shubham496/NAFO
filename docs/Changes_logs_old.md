@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 11] - 2026-12-17 (Stage 1 RSS News Gatherer, Clustering & Ranking — Tasks 1.1 & 1.2)
+- **Feature Added / Modified**:
+  - Implemented [`src/gather.py`](src/gather.py) (`gather_news`, `cluster_and_rank_stories`, `parse_entry_timestamp`, `strip_html_text`, `extract_article_plain_text`, `resolve_timezone`, and `python -m src.gather` CLI) fetching enabled feeds from [`config/sources.yaml`](config/sources.yaml), enforcing strict timezone-aware last-24h timestamp cutoffs, stripping HTML/images, silently dropping `blocked_keywords` (celebrity/gossip/sponsored/horoscope), deduplicating overlapping headlines into `cluster_sources`, ranking by trust tier + corroboration + recency, and writing `output/YYYY-MM-DD/stories.json` (`StoriesBundle`).
+  - Added 5 unit tests in [`tests/test_gather.py`](tests/test_gather.py) using `httpx.MockTransport` covering timestamp normalization, HTML/image stripping, clustering/ranking, blocked keyword filtering, timezone-aware `run_date`, and `stories.json` output (21 total tests passing).
+  - Verified live execution via `python -m src.gather` (gathered `131` deduplicated stories into `output/2026-12-17/stories.json`) and verified the reusable `sample15` 8-chapter (`8m 44s`, `157.94 MB`, `4` TTS calls, `h264_amf`) stress test.
+  - Checked off **Tasks 1.1 & 1.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and synced [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), and [`agent.md`](agent.md).
+- **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `assets/brand/frames/frame_news_16x9.png`, `docs/ROADMAP.md`, `GUIDE.md`, `README.md`, `agent.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Added built-in `Asia/Kolkata` (`+05:30`) / `UTC` timezone fallback in `resolve_timezone` so `ZoneInfo` works on minimal Windows Python environments without `tzdata`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 10] - 2026-12-17 (SQLite FTS5 Stock Catalog, Nomenclature & Reusable Templates — Task 4.0)
 - **Feature Added / Modified**:
   - Implemented [`src/stock_catalog.py`](src/stock_catalog.py) (`StockCatalog`, `StockRecord`, `build_stock_filename`, `infer_aspect`, `slugify_keywords`) backed by Python's built-in `sqlite3` + `FTS5` full-text index (`assets/stock/catalog.db` in WAL mode), organizing downloaded photos across 6 category folders (`infra`, `tech_ai`, `economy_finance`, `mobility_ev`, `cyber_policy`, `environment_agri`) using `<category>__<slug>__<aspect>__<provider>_<id>.<ext>` nomenclature, `(provider, provider_asset_id)` deduplication, QA rejection tracking (`visual_ok`), and least-recently-used (`use_count`, `last_used_at`) ordering.

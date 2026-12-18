@@ -25,20 +25,24 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.assembler import assemble_episode
 from src.config_loader import AppConfig, load_config
 from src.gather import gather_news, resolve_timezone
+from src.qa import format_qa_report, run_prepublish_qa
 from src.schemas import EpisodeScript, StylePreset, VideoEncoder
 from src.scriptwriter import approve_script, generate_script_and_metadata
 from src.thumbnail import ThumbnailLayout, generate_episode_thumbnail
 from src.tts import generate_tts_for_episode
 from src.visuals import resolve_visuals_for_episode
 
-StageName = Literal["gather", "script", "tts", "visuals", "render"]
-PipelineTarget = Literal["gather", "script", "tts", "visuals", "render", "all"]
+StageName = Literal["gather", "script", "tts", "visuals", "render", "qa"]
+PipelineTarget = Literal[
+    "gather", "script", "tts", "visuals", "render", "qa", "all"
+]
 VALID_TARGETS: tuple[str, ...] = (
     "gather",
     "script",
     "tts",
     "visuals",
     "render",
+    "qa",
     "all",
     "run",
 )
@@ -68,6 +72,7 @@ class PipelineStageRunners:
     visuals_fn: Callable[..., Any] = resolve_visuals_for_episode
     assemble_fn: Callable[..., Any] = assemble_episode
     thumbnail_fn: Callable[..., Any] = generate_episode_thumbnail
+    qa_fn: Callable[..., Any] = run_prepublish_qa
 
 
 def resolve_run_date(raw_date: Optional[str], cfg: AppConfig) -> date:
@@ -90,7 +95,15 @@ def _normalize_target(
     chosen = flag_stage or positional or "all"
     if chosen == "run":
         return "all"
-    if chosen not in {"gather", "script", "tts", "visuals", "render", "all"}:
+    if chosen not in {
+        "gather",
+        "script",
+        "tts",
+        "visuals",
+        "render",
+        "qa",
+        "all",
+    }:
         raise ValueError(f"Unsupported pipeline stage: {chosen!r}")
     return chosen  # type: ignore[return-value]
 
@@ -225,6 +238,30 @@ def _run_render(
     }
 
 
+def _run_qa(
+    cfg: AppConfig,
+    episode_dir: Path,
+    *,
+    allow_unapproved: bool,
+    allow_english: bool,
+    runners: PipelineStageRunners,
+) -> dict[str, str]:
+    report, report_path = runners.qa_fn(
+        episode_dir,
+        cfg,
+        allow_unapproved=allow_unapproved,
+        allow_english=allow_english,
+    )
+    print(format_qa_report(report))
+    print(f"[qa] report -> {report_path}")
+    if not report.passed:
+        raise RuntimeError(
+            f"Pre-publish QA failed ({len(report.errors)} errors); "
+            f"see {report_path}"
+        )
+    return {"qa_report": str(report_path)}
+
+
 def run_pipeline(
     cfg: AppConfig,
     *,
@@ -241,6 +278,7 @@ def run_pipeline(
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     thumbnail_layout: ThumbnailLayout = "auto",
+    run_qa: bool = False,
     runners: Optional[PipelineStageRunners] = None,
 ) -> PipelineRunResult:
     """Execute one pipeline stage or a full daily episode run."""
@@ -275,6 +313,8 @@ def run_pipeline(
         if target == "all"
         else [target]
     )
+    if run_qa and "qa" not in stages_to_run:
+        stages_to_run.append("qa")
 
     for stage in stages_to_run:
         if stage == "gather":
@@ -332,6 +372,14 @@ def run_pipeline(
                 allow_unapproved=allow_unapproved,
                 runners=active_runners,
             )
+        elif stage == "qa":
+            arts = _run_qa(
+                active_cfg,
+                episode_dir,
+                allow_unapproved=allow_unapproved,
+                allow_english=allow_english,
+                runners=active_runners,
+            )
         else:  # pragma: no cover - guarded by Literal
             raise ValueError(f"Unknown stage: {stage!r}")
 
@@ -357,7 +405,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         dest="stage_flag",
         choices=VALID_TARGETS,
         default=None,
-        help="Single stage to run (gather, script, tts, visuals, render) or all",
+        help="Single stage to run (gather, script, tts, visuals, render, qa) or all",
     )
     parser.add_argument(
         "--date",
@@ -423,6 +471,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional explicit episode output directory",
     )
+    parser.add_argument(
+        "--qa",
+        action="store_true",
+        help="Run pre-publish QA checks after render/all completes",
+    )
     return parser
 
 
@@ -454,6 +507,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         music_path=music,
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         thumbnail_layout=args.thumbnail_layout,  # type: ignore[arg-type]
+        run_qa=args.qa,
     )
     return 2 if result.halted_for_approval else 0
 

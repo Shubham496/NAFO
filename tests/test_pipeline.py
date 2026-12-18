@@ -276,3 +276,45 @@ def test_pipeline_cli_parses_positional_flag_and_exit_codes(
         runners=runners,
     )
     assert Path(ig_res.episode_dir).name == "instagram"
+
+
+def test_pipeline_dispatches_qa_stage_and_flag(tmp_path: Path) -> None:
+    """Pipeline runs standalone 'qa' stage and post-render --qa hook."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+
+    def _qa(episode_dir: Path, _cfg: AppConfig, **kwargs):
+        calls.append(f"qa:{episode_dir.name}:{kwargs.get('allow_unapproved')}")
+        report_path = episode_dir / "qa_report.json"
+        return (
+            SimpleNamespace(
+                episode_dir=str(episode_dir),
+                passed=True,
+                errors=[],
+                checks=[],
+            ),
+            report_path,
+        )
+
+    runners.qa_fn = _qa
+    res_qa = run_pipeline(
+        cfg,
+        target="qa",
+        run_date=date(2026, 12, 18),
+        allow_unapproved=True,
+        runners=runners,
+    )
+    assert res_qa.executed_stages == ["qa"]
+    assert "qa_report" in res_qa.artifacts
+
+    res_render_qa = run_pipeline(
+        cfg,
+        target="render",
+        run_date=date(2026, 12, 18),
+        allow_unapproved=True,
+        run_qa=True,
+        runners=runners,
+    )
+    assert res_render_qa.executed_stages == ["render", "qa"]
+    assert calls[-1] == "qa:2026-12-18:True"

@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 26] - 2026-12-18 (Stage 6 Automated Pre-Publish QA Checks — Task 6.2)
+- **Feature Added / Modified**:
+  - Implemented [`src/qa.py`](src/qa.py) (`run_prepublish_qa`, `check_stream_integrity`, `check_loudness_range`, `check_duration_sanity`, `check_source_citations`, `probe_video_streams`, `measure_audio_loudness`, `PrePublishQaReport`, and `python -m src.qa` CLI) verifying MP4 video/audio streams & null-mux decode integrity, `ffmpeg` `ebur128` integrated LUFS / LRA / true-peak bounds, `1280x720` `thumbnail.png`, `captions.srt` cues, `metadata.json` `privacy_status: "private"`, manifest-vs-stream duration parity, mandatory `hi_audio_en_text` Hindi audio, `script.approved` gating, per-beat citations, and YouTube description source URLs, writing `output/YYYY-MM-DD/qa_report.json`.
+  - Wired `"qa"` stage and `--qa` post-render hook into [`src/pipeline.py`](src/pipeline.py) (`_run_qa`, `PipelineStageRunners.qa_fn`).
+  - Added 4 unit and real-`ffmpeg` integration tests across [`tests/test_qa.py`](tests/test_qa.py) and [`tests/test_pipeline.py`](tests/test_pipeline.py) (58 total tests passing; `flake8` clean), and verified live execution on `output/2026-12-18` (`--allow-unapproved` passes with `approved=False` warning; strict mode exits `1`).
+  - Checked off **Task 6.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 11]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/qa.py`, `src/pipeline.py`, `tests/test_qa.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 6 QA writes `output/YYYY-MM-DD/qa_report.json` (`PrePublishQaReport`) and supports `python -m src.pipeline qa` or `--qa`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 25] - 2026-12-18 (Wildlife Visual QA Guard, TTS Boundary Silence Trim & Stat Unit Context)
 - **Feature Added / Modified**:
   - Added `trim_pcm_silence` in [`src/tts.py`](src/tts.py) (trimming excess multi-second boundary silence after `split_pcm_by_dp_silences` down to `60ms` lead / `100ms` tail) so beats within a story flow seamlessly without dead-air gaps (`2026-12-18` `beat_05` trimmed `9.94s -> 7.49s`, `beat_06` `7.86s -> 7.19s`, total `79.36s -> 68.21s`).
@@ -192,19 +205,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `config/channel.yaml`, `config/theme.yaml`, `assets/templates/briefing_16x9.yaml`, `src/theme.py`, `src/config_loader.py`, `tests/test_theme.py`, `assets/brand/logo_badge.png`, `assets/brand/frames/frame_news_16x9.png`, `assets/brand/frames/frame_news_9x16.png`, `assets/brand/theme_preview.png`, `GUIDE.md`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: Added `config/theme.yaml` (`ThemeConfig`) and optional `channel.theme` / `AppConfig.theme` fields.
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 11] - 2026-12-17 (Stage 1 RSS News Gatherer, Clustering & Ranking — Tasks 1.1 & 1.2)
-- **Feature Added / Modified**:
-  - Implemented [`src/gather.py`](src/gather.py) (`gather_news`, `cluster_and_rank_stories`, `parse_entry_timestamp`, `strip_html_text`, `extract_article_plain_text`, `resolve_timezone`, and `python -m src.gather` CLI) fetching enabled feeds from [`config/sources.yaml`](config/sources.yaml), enforcing strict timezone-aware last-24h timestamp cutoffs, stripping HTML/images, silently dropping `blocked_keywords` (celebrity/gossip/sponsored/horoscope), deduplicating overlapping headlines into `cluster_sources`, ranking by trust tier + corroboration + recency, and writing `output/YYYY-MM-DD/stories.json` (`StoriesBundle`).
-  - Added 5 unit tests in [`tests/test_gather.py`](tests/test_gather.py) using `httpx.MockTransport` covering timestamp normalization, HTML/image stripping, clustering/ranking, blocked keyword filtering, timezone-aware `run_date`, and `stories.json` output (21 total tests passing).
-  - Verified live execution via `python -m src.gather` (gathered `131` deduplicated stories into `output/2026-12-17/stories.json`) and verified the reusable `sample15` 8-chapter (`8m 44s`, `157.94 MB`, `4` TTS calls, `h264_amf`) stress test.
-  - Checked off **Tasks 1.1 & 1.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and synced [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), and [`agent.md`](agent.md).
-- **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `assets/brand/frames/frame_news_16x9.png`, `docs/ROADMAP.md`, `GUIDE.md`, `README.md`, `agent.md`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: Added built-in `Asia/Kolkata` (`+05:30`) / `UTC` timezone fallback in `resolve_timezone` so `ZoneInfo` works on minimal Windows Python environments without `tzdata`.
 - **Breaking Changes**: None.
 
 ---

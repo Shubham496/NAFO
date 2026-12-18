@@ -1,0 +1,306 @@
+"""Unit and ffmpeg tests for Stage 6 Task 6.2 automated pre-publish QA."""
+
+from __future__ import annotations
+
+import subprocess
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import imageio_ffmpeg
+from PIL import Image
+
+from src.config_loader import AppConfig, load_config
+from src.qa import (
+    LoudnessMetrics,
+    StreamProbeInfo,
+    measure_audio_loudness,
+    probe_video_streams,
+    run_prepublish_qa,
+)
+from src.schemas import (
+    BeatTiming,
+    EpisodeManifest,
+    EpisodeScript,
+    ScriptBeat,
+    StoriesBundle,
+    StoryItem,
+    StorySourceRef,
+    VisualAsset,
+)
+from src.scriptwriter import EpisodeMetadata
+
+
+def _isolated_cfg(tmp_path: Path) -> AppConfig:
+    env_file = tmp_path / ".env"
+    env_file.write_text("GEMINI_API_KEY=test-key\n", encoding="utf-8")
+    cfg = load_config(env_file=env_file)
+    return cfg.model_copy(update={"project_root": tmp_path})
+
+
+def _seed_valid_episode(
+    ep_dir: Path,
+    *,
+    approved: bool = True,
+    total_duration_sec: float = 18.0,
+    omit_url_in_desc: bool = False,
+) -> Path:
+    ep_dir.mkdir(parents=True, exist_ok=True)
+    (ep_dir / "audio").mkdir(exist_ok=True)
+    (ep_dir / "visuals").mkdir(exist_ok=True)
+
+    run_dt = date(2026, 12, 18)
+    story_url = "https://example.com/india-rail-project"
+    stories = StoriesBundle(
+        run_date=run_dt,
+        cutoff_utc=datetime(2026, 12, 17, 6, 0, tzinfo=timezone.utc),
+        stories=[
+            StoryItem(
+                id="st_rail01",
+                title="Rail corridor opens",
+                source_name="The Hindu",
+                url=story_url,
+                published_at=datetime(2026, 12, 18, 5, 0, tzinfo=timezone.utc),
+            )
+        ],
+    )
+    (ep_dir / "stories.json").write_text(
+        stories.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    beat_ids = ["beat_00", "beat_01", "beat_02"]
+    per_dur = round(total_duration_sec / len(beat_ids), 2)
+    beats: list[ScriptBeat] = []
+    timings: list[BeatTiming] = []
+    for idx, bid in enumerate(beat_ids):
+        wav_path = ep_dir / "audio" / f"{bid}.wav"
+        wav_path.write_bytes(b"RIFFfakewav")
+        img_path = ep_dir / "visuals" / f"{bid}.png"
+        Image.new("RGB", (1920, 1080), (18, 22, 30)).save(img_path)
+
+        beats.append(
+            ScriptBeat(
+                beat_id=bid,
+                story_id="st_rail01",
+                section="story",
+                chapter_title="Rail Corridor Opens",
+                narration="नया रेल कॉरिडोर शुरू हो गया है।",
+                on_screen_text=f"Rail Update {idx + 1}",
+                visual_type="stock_photo",
+                visual_query="railway viaduct concrete",
+                on_screen_source="Source: The Hindu",
+                source_url=story_url,
+            )
+        )
+        timings.append(
+            BeatTiming(
+                beat_id=bid,
+                audio_path=str(wav_path),
+                duration_sec=per_dur,
+                tts_model="gemini-3.8-flash-tts",
+                visual_asset=VisualAsset(
+                    beat_id=bid,
+                    local_path=str(img_path),
+                    provider="unsplash",
+                    license="Unsplash License",
+                    source_url=f"https://unsplash.com/photos/rail-{idx}",
+                    width=1920,
+                    height=1080,
+                    story_source_url=story_url,
+                ),
+            )
+        )
+
+    script = EpisodeScript(
+        run_date=run_dt,
+        approved=approved,
+        episode_title="Rail Corridor Opens",
+        stories_used=[
+            StorySourceRef(
+                story_id="st_rail01",
+                title="Rail corridor opens",
+                source_name="The Hindu",
+                url=story_url,
+            )
+        ],
+        beats=beats,
+    )
+    (ep_dir / "script.json").write_text(
+        script.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    manifest = EpisodeManifest(
+        run_date=run_dt,
+        style_preset="briefing_16x9",
+        language_mode="hi_audio_en_text",
+        voice_id="Puck",
+        encoder="libx264",
+        total_duration_sec=total_duration_sec,
+        output_video_path=str(ep_dir / "final.mp4"),
+        thumbnail_path=str(ep_dir / "thumbnail.png"),
+        captions_path=str(ep_dir / "captions.srt"),
+        beats=timings,
+    )
+    (ep_dir / "manifest.json").write_text(
+        manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    desc_url = "" if omit_url_in_desc else f"- {story_url}"
+    meta = EpisodeMetadata(
+        title="NAFO: Rail Corridor Opens | Dec 18, 2026",
+        description=f"Daily briefing.\n\nVerified Sources:\n{desc_url}",
+        chapters=[{"time": "00:00:00", "title": "Rail Corridor Opens"}],
+        tags=["NAFO", "India"],
+        hashtags=["#NAFO"],
+        cta="Subscribe to NAFO.",
+        language_mode="hi_audio_en_text",
+        privacy_status="private",
+    )
+    (ep_dir / "metadata.json").write_text(
+        meta.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    Image.new("RGB", (1280, 720), (20, 20, 25)).save(ep_dir / "thumbnail.png")
+    (ep_dir / "captions.srt").write_text(
+        "1\n00:00:00,000 --> 00:00:04,000\nRail corridor opens\n",
+        encoding="utf-8",
+    )
+    video_path = ep_dir / "final.mp4"
+    video_path.write_bytes(b"mp4-placeholder")
+    return video_path
+
+
+def test_prepublish_qa_passes_valid_episode_and_writes_report(
+    tmp_path: Path,
+) -> None:
+    """Valid approved deliverables pass all four QA check groups."""
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    _seed_valid_episode(ep_dir, approved=True, total_duration_sec=18.0)
+
+    probe_ok = StreamProbeInfo(
+        video_codec="h264",
+        width=1920,
+        height=1080,
+        fps=30.0,
+        audio_codec="aac",
+        sample_rate=44100,
+        channel_layout="mono",
+        duration_sec=18.0,
+    )
+    loud_ok = LoudnessMetrics(
+        integrated_lufs=-14.6,
+        lra_lu=3.4,
+        true_peak_dbfs=-1.1,
+    )
+
+    report, report_path = run_prepublish_qa(
+        ep_dir,
+        cfg,
+        stream_probe_fn=lambda _p, _d: probe_ok,
+        loudness_fn=lambda _p: loud_ok,
+    )
+
+    assert report.passed is True
+    assert report.errors == []
+    assert [c.name for c in report.checks] == [
+        "stream_integrity",
+        "loudness_range",
+        "duration_sanity",
+        "source_citations",
+    ]
+    assert report_path.is_file()
+
+
+def test_prepublish_qa_catches_stream_loudness_duration_and_citation_errors(
+    tmp_path: Path,
+) -> None:
+    """QA fails with specific errors for each violated pre-publish invariant."""
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    _seed_valid_episode(
+        ep_dir,
+        approved=False,
+        total_duration_sec=12.0,
+        omit_url_in_desc=True,
+    )
+    Image.new("RGB", (800, 600), (0, 0, 0)).save(ep_dir / "thumbnail.png")
+
+    bad_probe = StreamProbeInfo(
+        video_codec="h264",
+        width=1280,
+        height=720,
+        fps=30.0,
+        audio_codec=None,
+        sample_rate=0,
+        duration_sec=25.0,
+        decode_errors=["corrupt NAL unit"],
+    )
+    bad_loud = LoudnessMetrics(
+        integrated_lufs=-24.0,
+        lra_lu=18.5,
+        true_peak_dbfs=0.4,
+    )
+
+    report, _ = run_prepublish_qa(
+        ep_dir,
+        cfg,
+        allow_unapproved=False,
+        stream_probe_fn=lambda _p, _d: bad_probe,
+        loudness_fn=lambda _p: bad_loud,
+    )
+
+    assert report.passed is False
+    by_name = {c.name: c for c in report.checks}
+    assert by_name["stream_integrity"].passed is False
+    assert any("Resolution mismatch" in e for e in by_name["stream_integrity"].errors)
+    assert any("thumbnail.png" in e for e in by_name["stream_integrity"].errors)
+    assert by_name["loudness_range"].passed is False
+    assert len(by_name["loudness_range"].errors) == 3
+    assert by_name["duration_sanity"].passed is False
+    assert any("below 15.0s" in e for e in by_name["duration_sanity"].errors)
+    assert any("diverges from manifest" in e for e in by_name["duration_sanity"].errors)
+    assert by_name["source_citations"].passed is False
+    assert any("approved=False" in e for e in by_name["source_citations"].errors)
+    assert any("missing source URL" in e for e in by_name["source_citations"].errors)
+
+
+def test_real_ffmpeg_probe_and_ebur128_measurement(tmp_path: Path) -> None:
+    """Real ffmpeg stream probe and ebur128 loudness parser work on MP4 output."""
+    mp4_path = tmp_path / "sample.mp4"
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    cmd = [
+        ffmpeg_exe,
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=640x360:r=30:d=1.5",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=44100:duration=1.5",
+        "-af",
+        "loudnorm=I=-14:TP=-1.0:LRA=7,aresample=44100",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        str(mp4_path),
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+
+    info = probe_video_streams(mp4_path, verify_decode=True)
+    assert info.video_codec == "h264"
+    assert (info.width, info.height) == (640, 360)
+    assert info.audio_codec == "aac"
+    assert info.sample_rate == 44100
+    assert info.decode_errors == []
+    assert 1.2 <= info.duration_sec <= 1.8
+
+    loud = measure_audio_loudness(mp4_path)
+    assert -20.0 <= loud.integrated_lufs <= -10.0
+    assert loud.true_peak_dbfs <= 0.0

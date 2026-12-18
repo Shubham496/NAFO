@@ -8,7 +8,7 @@
 > For **how AI agents work** (Golden Rules, git boundaries, copyright/fact-grounding rules), see [`AGENTS.md`](AGENTS.md).
 > For recent implementation history, see [`Changes_logs.md`](Changes_logs.md).
 >
-> *Status*: Phase 6 in progress (`Task 6.1` complete: `src/pipeline.py` + `src/thumbnail.py` + `src/assembler.py` + `src/visuals.py` + `src/cards.py` + `src/visual_qa.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 6.2) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
+> *Status*: Phase 6 in progress (`Task 6.2` complete: `src/qa.py` + `src/pipeline.py` + `src/thumbnail.py` + `src/assembler.py` + `src/visuals.py` + `src/cards.py` + `src/visual_qa.py` + `src/tts.py` + `src/scriptwriter.py` + `src/theme.py` + `src/gather.py` + `src/stock_catalog.py` + `src/schemas.py` + `src/config_loader.py`; next: Task 6.3) | Runtime: Python `3.10.11` + `imageio-ffmpeg` (`9.0.2`)
 
 ---
 
@@ -98,6 +98,7 @@ TubeProject/
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
 │   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, ducked audio, captions & final.mp4
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
+│   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
 │   └── pipeline.py                  # CLI orchestrator & stage runner
 │
 ├── output/                          # Daily generated episode folders [GIT-IGNORED]
@@ -118,6 +119,7 @@ TubeProject/
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
     ├── test_pipeline.py             # Unit tests for Stage 6 CLI orchestrator & human gate
+    ├── test_qa.py                   # Unit & ffmpeg tests for Stage 6 pre-publish QA checks
     ├── test_scriptwriter.py         # Unit tests for Stage 2 scriptwriter, pronunciation & metadata
     ├── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
     ├── test_theme.py                # Unit tests for NAFO themes, fonts, contrast & brand assets

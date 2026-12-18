@@ -39,6 +39,13 @@ _META_EXCLUSION_RE = re.compile(
     r"\b(?:no\s+celeb(?:rity|rities)?|no\s+gossip|non[- ]celebrity)\b",
     re.IGNORECASE,
 )
+_INTRO_PREVIEW_RE = re.compile(
+    r"(?:today'?s\s+news|will\s+cover|we\s+cover|today\s+we|top\s+stories|"
+    r"headlines|updates|briefing\s+covers|आज\s+की\s+मुख्य\s+खबरें|"
+    r"ताजा\s+खबरें|आज\s+हम|बात\s+करेंगे|पेश\s+हैं|कवर\s+करेंगे|चर्चा\s+करेंगे|"
+    r"बड़ी\s+खबरें|बड़ी\s+अपडेट्स)",
+    re.IGNORECASE,
+)
 
 
 class _LlmBeatDraft(BaseModel):
@@ -104,6 +111,19 @@ class _LlmEpisodeDraft(BaseModel):
 
     episode_title: str = Field(
         description="Engaging factual English YouTube title (<= 90 chars).",
+    )
+    intro_narration: str = Field(
+        description=(
+            "Short 1-sentence welcome greeting ONLY (max 10 words, e.g. "
+            "'नमस्कार, NAFO में आपका स्वागत है।'). NEVER mention today's "
+            "stories, topics, or what the video will cover."
+        ),
+    )
+    intro_on_screen: str = Field(
+        description=(
+            "Short English welcome card subtitle (e.g. "
+            "'News & Facts Only | Daily Briefing')."
+        ),
     )
     stories: list[_LlmStoryScriptDraft] = Field(min_length=1)
     outro_narration: str = Field(
@@ -202,10 +222,10 @@ def build_scriptwriter_prompt(
     language_mode = cfg.channel.audio.language_mode
     if language_mode == "hi_audio_en_text":
         narration_rule = (
-            "MANDATORY LANGUAGE MODE (hi_audio_en_text): Write every beat's "
-            "`narration` and `outro_narration` in clear, natural Hindi "
-            "(Devanagari script, conversational broadcast tone suitable for "
-            "Gemini TTS voice Puck). Keep `on_screen_text`, `chapter_title`, "
+            "MANDATORY LANGUAGE MODE (hi_audio_en_text): Write `intro_narration`, "
+            "every beat's `narration`, and `outro_narration` in clear, natural "
+            "Hindi (Devanagari script, conversational broadcast tone suitable "
+            "for Gemini TTS voice Puck). Keep `on_screen_text`, `chapter_title`, "
             "`category`, `stat_value`, `stat_label`, `visual_query`, "
             "`episode_title`, `youtube_description`, and `tags` in crisp English."
         )
@@ -247,9 +267,10 @@ def build_scriptwriter_prompt(
         "names/celebrities, and never write meta-exclusion phrases like "
         "'no celebrity news').\n"
         "5. On `stat_card` beats, provide both `stat_value` and `stat_label`.\n"
-        "6. Direct Start (No Overview Intro): Do NOT open with a greeting or "
-        "summary/preview listing what today's news will cover. Jump straight "
-        "into the first story's first beat immediately.\n\n"
+        "6. Welcome-Only Intro (No Topic Preview): Keep `intro_narration` to "
+        "a brief 1-sentence channel welcome greeting ONLY (e.g., 'नमस्कार, "
+        "NAFO में आपका स्वागत है।'). Do NOT list, summarize, or preview what "
+        "today's news will cover—jump straight into Story 1 after the welcome.\n\n"
         f"VERIFIED STORIES INPUT:\n{serialized}"
     )
 
@@ -286,6 +307,22 @@ def _call_gemini_structured(
     return _LlmEpisodeDraft.model_validate_json(raw_text)
 
 
+def _sanitize_intro_welcome(raw_intro: str, cfg: AppConfig) -> str:
+    """Keep intro narration strictly a short welcome without topic previews."""
+    cleaned = " ".join(raw_intro.split()).strip()
+    channel = cfg.channel.channel
+    fallback = (
+        f"नमस्कार, {channel.brand_badge} में आपका स्वागत है।"
+        if cfg.channel.audio.language_mode == "hi_audio_en_text"
+        else f"Welcome to {channel.name}."
+    )
+    if not cleaned:
+        return fallback
+    if _INTRO_PREVIEW_RE.search(cleaned) or len(cleaned.split()) > 12:
+        return fallback
+    return cleaned
+
+
 def assemble_episode_script(
     draft: _LlmEpisodeDraft,
     stories: list[StoryItem],
@@ -303,6 +340,24 @@ def assemble_episode_script(
 
     def _next_beat_id() -> str:
         return f"beat_{len(beats):02d}"
+
+    intro_spoken = _sanitize_intro_welcome(draft.intro_narration, cfg)
+    intro_screen = draft.intro_on_screen.strip() or channel.name
+    beats.append(
+        ScriptBeat(
+            beat_id=_next_beat_id(),
+            section="intro",
+            chapter_title=f"Welcome to {channel.brand_badge}",
+            category=channel.brand_badge,
+            narration=intro_spoken,
+            tts_text=normalize_pronunciation(intro_spoken, pron),
+            on_screen_text=intro_screen,
+            visual_type="chapter_card",
+            visual_query=f"{channel.brand_badge} Logo Welcome Screen",
+            on_screen_source=f"{channel.name} | Verified Sources",
+            motion="static",
+        )
+    )
 
     for story_draft in draft.stories:
         story = story_by_id.get(story_draft.story_id)
@@ -412,9 +467,9 @@ def build_episode_metadata(
         f"{channel.publish_time} IST."
     )
 
-    chapters: list[dict[str, str]] = []
+    chapters: list[dict[str, str]] = [{"time": "00:00:00", "title": "Intro"}]
     seen_chapters: set[str] = set()
-    est_sec = 0
+    est_sec = 4
     for beat in script.beats:
         if beat.section in {"story", "context"} and beat.chapter_title:
             if beat.chapter_title not in seen_chapters:

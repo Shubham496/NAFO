@@ -23,6 +23,7 @@ from src.theme import (
     _draw_horizontal_gradient,
     best_contrast_text,
     hex_to_rgb,
+    render_logo_badge,
     render_news_frame_16x9,
     render_news_frame_9x16,
     resolve_theme,
@@ -61,6 +62,14 @@ def ensure_brand_frame(
     if not frame_path.is_file():
         render_news_frame_9x16(theme, frame_path)
     return frame_path
+
+
+def ensure_logo_badge(project_root: Path, theme: ResolvedTheme) -> Path:
+    """Return path to reusable channel logo badge PNG, creating it if missing."""
+    logo_path = project_root / "assets" / "brand" / "logo_badge.png"
+    if not logo_path.is_file():
+        render_logo_badge(theme, logo_path)
+    return logo_path
 
 
 def _resolve_active_theme(cfg: AppConfig) -> ResolvedTheme:
@@ -336,6 +345,98 @@ def render_timeline_split_card(
         beat.on_screen_source,
         font=theme.font("mono", scale.source_tag),
         fill=theme.rgba("text_muted", 255),
+    )
+    _draw_horizontal_gradient(
+        img,
+        (0, height - 14, width, height),
+        theme.rgb("gradient_start"),
+        theme.rgb("gradient_mid"),
+        theme.rgb("gradient_end"),
+    )
+    return img
+
+
+def _render_intro_welcome_card(
+    beat: ScriptBeat,
+    theme: ResolvedTheme,
+    width: int,
+    height: int,
+    project_root: Path,
+) -> Image.Image:
+    """Render a branded intro welcome screen featuring the channel logo."""
+    is_portrait = height > width
+    scale = (
+        theme.typography.scale_9x16 if is_portrait else theme.typography.scale_16x9
+    )
+    img = _draw_grid_backdrop(
+        width,
+        height,
+        theme.rgba("bg_chapter", 255),
+        theme.rgba("text_muted", 24),
+        theme.rgba("bg_stat", 135),
+    )
+
+    logo_path = ensure_logo_badge(project_root, theme)
+    with Image.open(logo_path) as raw_logo:
+        logo_rgba = raw_logo.convert("RGBA")
+        target_logo_w = 780 if is_portrait else 880
+        ratio = target_logo_w / max(1, logo_rgba.width)
+        target_logo_h = max(1, int(round(logo_rgba.height * ratio)))
+        resized_logo = logo_rgba.resize(
+            (target_logo_w, target_logo_h), Image.Resampling.LANCZOS
+        )
+
+    logo_x = (width - resized_logo.width) // 2
+    logo_y = int(height * (0.28 if is_portrait else 0.22))
+    img.alpha_composite(resized_logo, (logo_x, logo_y))
+
+    draw = ImageDraw.Draw(img)
+    bar_w = 240 if is_portrait else 300
+    bar_y = logo_y + resized_logo.height + (52 if is_portrait else 44)
+    draw.rectangle(
+        [((width - bar_w) // 2, bar_y), ((width + bar_w) // 2, bar_y + 6)],
+        fill=theme.rgba("accent_primary", 255),
+    )
+
+    welcome_title = (
+        beat.chapter_title or f"WELCOME TO {theme.brand.badge_text}"
+    ).strip()
+    title_font = theme.font("display", scale.chapter_title + 8)
+    lines = _wrap_text(
+        draw, welcome_title.upper(), title_font, width - 160, max_lines=2
+    )
+    ty = bar_y + 44
+    for line in lines:
+        draw.text(
+            (width // 2, ty),
+            line,
+            font=title_font,
+            fill=theme.rgba("text_primary", 255),
+            anchor="mt",
+        )
+        ty += int((scale.chapter_title + 8) * 1.18)
+
+    sub = (beat.on_screen_text or "").strip()
+    if sub and sub.lower() != welcome_title.lower():
+        sub_font = theme.font("headline", scale.headline)
+        sub_lines = _wrap_text(draw, sub, sub_font, width - 180, max_lines=2)
+        sy = ty + 14
+        for sline in sub_lines:
+            draw.text(
+                (width // 2, sy),
+                sline,
+                font=sub_font,
+                fill=theme.rgba("accent_primary", 255),
+                anchor="mt",
+            )
+            sy += int(scale.headline * 1.25)
+
+    draw.text(
+        (width // 2, height - 74),
+        beat.on_screen_source,
+        font=theme.font("mono", scale.source_tag),
+        fill=theme.rgba("text_muted", 255),
+        anchor="mm",
     )
     _draw_horizontal_gradient(
         img,
@@ -624,6 +725,10 @@ def render_beat_card(
     split_parts = _split_timeline_parts(beat)
     if split_parts and beat.visual_type in {"stat_card", "quote_card", "headline_card"}:
         img = render_timeline_split_card(beat, active_theme, width, height, split_parts)
+    elif beat.visual_type == "chapter_card" and beat.section == "intro":
+        img = _render_intro_welcome_card(
+            beat, active_theme, width, height, cfg.project_root
+        )
     elif beat.visual_type == "chapter_card":
         img = _render_chapter_card(beat, active_theme, width, height)
     elif beat.visual_type == "stat_card":

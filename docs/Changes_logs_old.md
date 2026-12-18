@@ -5,6 +5,17 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 7] - 2026-12-16 (Project-Grounded `agent.md` Operating Guide)
+- **Feature Added / Modified**:
+  - Replaced the minimal redirect stub in [`agent.md`](agent.md) with a project-grounded AI agent operating guide reflecting the verified codebase state (Python `3.10.11` `.venv`, `src/config_loader.py` & `tests/test_config_loader.py` through Task 0.2, `pyproject.toml`/`.flake8` tooling commands, `.agents/skills/` map, verified Gemini TTS 3-tier fallback & `ffmpeg` frame-piping constraints, and governance/git/copyright boundaries aligned with [`AGENTS.md`](AGENTS.md)).
+  - Updated the `agent.md` description in [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `agent.md`, `GUIDE.md`, `Changes_logs.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 6] - 2026-12-15 (Live Indian News Briefing Render `2026-12-15` & Documentation Sync)
 - **Feature Added / Modified**:
   - Generated and verified the `2026-12-15` `briefing_16x9` Indian evening news briefing (`output/2026-12-15/final.mp4`, `63.69s` / `1911` frames, `1920x1080`, `30 fps`, `H.264` + `AAC`, `-14 LUFS`) in `hi_audio_en_text` mode (`Puck` Hindi voiceover + English lower-thirds, maroon stat cards, karaoke captions, `thumbnail.png`, `captions.srt`, `metadata.json`, `manifest.json`, `stories.json`, `script.json`) covering 4 live Indian stories (India–US Trade Deal at G20, CJI at 21st Ramnath Goenka Awards, UP CM Kamal Yojana, Bengaluru 2025 Road Safety Report).

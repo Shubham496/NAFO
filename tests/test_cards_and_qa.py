@@ -158,6 +158,11 @@ def test_render_beat_cards_16x9_and_9x16_all_variants(tmp_path: Path) -> None:
             assert out.is_file()
             with Image.open(out) as img:
                 assert img.size == expected_size
+    assert (cfg.project_root / "assets" / "brand" / "logo_badge.png").is_file()
+    with Image.open(tmp_path / "briefing_16x9" / "beat_00.png") as intro_img:
+        # Centered logo badge carries the crimson badge background (#991B1B).
+        center_band = intro_img.crop((500, 220, 1420, 440)).get_flattened_data()
+        assert any(r > 130 and g < 45 and b < 45 for r, g, b in center_band)
 
 
 def test_visual_qa_heuristics_and_gemini_vision_checks(tmp_path: Path) -> None:

@@ -372,7 +372,7 @@ def target_visual_specs(
     """Return ``(aspect, min_width, min_height)`` for the episode preset."""
     vis = cfg.channel.visuals
     if script.style_preset == "briefing_16x9":
-        return "16x9", max(1280, vis.min_stock_width), 720
+        return "16x9", vis.min_stock_width, 600
     return "9x16", vis.min_stock_width, vis.min_stock_height
 
 
@@ -562,7 +562,12 @@ def _search_unsplash(
         width = int(item.get("width") or 0)
         height = int(item.get("height") or 0)
         urls = item.get("urls") or {}
-        img_url = str(urls.get("regular") or urls.get("full") or "").strip()
+        raw_url = str(urls.get("raw") or "").strip()
+        if raw_url and min_width > 1080:
+            sep = "&" if "?" in raw_url else "?"
+            img_url = f"{raw_url}{sep}w=1600&fit=max&q=85"
+        else:
+            img_url = str(urls.get("regular") or urls.get("full") or "").strip()
         if not img_url or not _matches_orientation_and_size(
             width, height, aspect, min_width, min_height
         ):
@@ -654,6 +659,14 @@ def _provider_order(cfg: AppConfig) -> list[str]:
     return ordered
 
 
+def _broaden_stock_query(query: str) -> str:
+    """Shorten overly specific 4-6 word queries to 2-3 core visual terms."""
+    words = [w for w in query.strip().split() if len(w) > 2]
+    if len(words) <= 2:
+        return query.strip()
+    return " ".join(words[:3]) if len(words) > 3 else " ".join(words[:2])
+
+
 def fetch_remote_candidates(
     beat: ScriptBeat,
     cfg: AppConfig,
@@ -662,11 +675,16 @@ def fetch_remote_candidates(
     min_width: int,
     min_height: int,
     http_client: httpx.Client,
+    skip_providers: Optional[set[str]] = None,
 ) -> list[StockCandidate]:
     """Query enabled public-domain and stock APIs in configured priority order."""
     all_candidates: list[StockCandidate] = []
+    skipped = skip_providers or set()
 
-    if cfg.channel.visuals.enable_public_domain_search:
+    if (
+        cfg.channel.visuals.enable_public_domain_search
+        and "public_domain" not in skipped
+    ):
         pd_query = should_try_public_domain(beat)
         if pd_query:
             try:
@@ -692,22 +710,33 @@ def fetch_remote_candidates(
         "unsplash": _search_unsplash,
         "pexels": _search_pexels,
     }
+    broad_query = _broaden_stock_query(beat.visual_query)
 
     for provider in _provider_order(cfg):
+        if provider in skipped:
+            continue
         api_key = key_map.get(provider)
         if not api_key:
             continue
         try:
-            all_candidates.extend(
-                searchers[provider](
-                    beat.visual_query,
+            found = searchers[provider](
+                beat.visual_query,
+                api_key,
+                aspect=aspect,
+                min_width=min_width,
+                min_height=min_height,
+                http_client=http_client,
+            )
+            if not found and broad_query and broad_query != beat.visual_query:
+                found = searchers[provider](
+                    broad_query,
                     api_key,
                     aspect=aspect,
                     min_width=min_width,
                     min_height=min_height,
                     http_client=http_client,
                 )
-            )
+            all_candidates.extend(found)
         except httpx.HTTPError:
             continue
 
@@ -830,10 +859,12 @@ def resolve_stock_image_for_beat(
     enable_qa: bool = True,
     enable_vision_qa: bool = True,
     vision_checker: Optional[VisionQaFn] = None,
+    rate_limited_providers: Optional[set[str]] = None,
 ) -> VisualAsset:
     """Resolve one ``stock_photo`` beat with pool-diversity, subtype & QA checks."""
     category = infer_stock_category(beat)
     vis_cfg = cfg.channel.visuals
+    limited = rate_limited_providers if rate_limited_providers is not None else set()
 
     # Step 1: Search local FTS5 pool respecting episode exclusion & cooldown.
     local_raw = catalog.search_local(
@@ -889,6 +920,7 @@ def resolve_stock_image_for_beat(
         min_width=min_width,
         min_height=min_height,
         http_client=http_client,
+        skip_providers=limited,
     )
     scored_remote: list[tuple[StockCandidate, float, bool]] = []
     for cand in remote_raw:
@@ -912,8 +944,13 @@ def resolve_stock_image_for_beat(
     scored_remote.sort(key=lambda item: (0 if item[2] else 1, -item[1]))
 
     for cand, _, _ in scored_remote:
+        if cand.provider in limited:
+            continue
         try:
             dl = http_client.get(cand.image_url)
+            if dl.status_code == 429 or b"rate limit" in dl.content[:128].lower():
+                limited.add(cand.provider)
+                continue
             dl.raise_for_status()
             target = catalog.target_path(
                 category,
@@ -977,18 +1014,21 @@ def resolve_stock_image_for_beat(
     # Step 3: Graceful fallback to local pool (first cooldown-clean, then relaxed).
     fallback_pool = local_pool
     if not fallback_pool:
-        relaxed_raw = catalog.search_local(
-            beat.visual_query,
-            aspect=aspect,
-            min_width=min_width,
-            min_height=min_height,
-            exclude_ids=episode_used_ids,
-            cooldown_days=None,
-            limit=25,
-        )
-        fallback_pool = _filter_local_records(
-            relaxed_raw, beat.visual_query, catalog.stock_root
-        )
+        for q_try in (beat.visual_query, _broaden_stock_query(beat.visual_query)):
+            relaxed_raw = catalog.search_local(
+                q_try,
+                aspect=aspect,
+                min_width=min_width,
+                min_height=min_height,
+                exclude_ids=episode_used_ids,
+                cooldown_days=None,
+                limit=25,
+            )
+            fallback_pool = _filter_local_records(
+                relaxed_raw, beat.visual_query, catalog.stock_root
+            )
+            if fallback_pool:
+                break
 
     for chosen_rec, _ in fallback_pool:
         src_file = catalog.stock_root / chosen_rec.rel_path
@@ -1064,6 +1104,7 @@ def resolve_visuals_for_episode(
 
     resolved_stock_root = stock_root or (cfg.project_root / "assets" / "stock")
     episode_used_ids: set[int] = set()
+    rate_limited_providers: set[str] = set()
     assets: list[VisualAsset] = []
 
     owns_client = http_client is None
@@ -1085,6 +1126,7 @@ def resolve_visuals_for_episode(
                         enable_qa=enable_qa,
                         enable_vision_qa=enable_vision_qa,
                         vision_checker=vision_checker,
+                        rate_limited_providers=rate_limited_providers,
                     )
                     if asset.provider == "local_card":
                         cw, ch = render_beat_card(

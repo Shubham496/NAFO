@@ -393,7 +393,11 @@ def _render_lower_third_overlay(
             fill=theme.rgba("accent_primary", 255),
             anchor="mm",
         )
-        kicker = (beat.category or beat.chapter_title or "VERIFIED BRIEFING").upper()
+        if beat.category and beat.chapter_title:
+            kicker = f"{beat.category.upper()} · {beat.chapter_title.upper()}"
+        else:
+            raw_kicker = beat.category or beat.chapter_title or "VERIFIED BRIEFING"
+            kicker = raw_kicker.upper()
         draw.text(
             (226, 937),
             kicker,
@@ -402,14 +406,24 @@ def _render_lower_third_overlay(
             anchor="lm",
         )
         headline = (beat.on_screen_text or beat.chapter_title or "").strip()
-        hl_font = theme.font("headline", scale.headline)
-        lines = _wrap_text(draw, headline, hl_font, width - 160, max_lines=1)
+        hl_font = theme.font("headline", scale.headline - 4)
+        lines = _wrap_text(draw, headline, hl_font, width - 170, max_lines=1)
         if lines:
+            bar_rgb = theme.rgb("highlight_bar")
+            fg_rgb = hex_to_rgb(
+                best_contrast_text(
+                    theme.palette.highlight_bar,
+                    theme.palette.text_primary,
+                    theme.palette.text_on_light,
+                )
+            )
+            box_w = int(draw.textlength(lines[0], font=hl_font)) + 34
+            draw.rectangle([(64, 974), (64 + box_w, 1044)], fill=(*bar_rgb, 255))
             draw.text(
-                (64, 998),
+                (81, 1009),
                 lines[0],
                 font=hl_font,
-                fill=theme.rgba("text_primary", 255),
+                fill=(*fg_rgb, 255),
                 anchor="lm",
             )
         draw.text(

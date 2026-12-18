@@ -15,8 +15,8 @@ scripting:
   max_beats_per_short: 4
 
 video:
-  # Supported presets: "mews_9x16" (Shorts/Reels) or "briefing_16x9" (Long-Form Roundup)
-  style_preset: "mews_9x16"
+  # Supported presets: "briefing_16x9" (YouTube Primary) or "mews_9x16" (Instagram/Shorts)
+  style_preset: "briefing_16x9"
   width: 1080
   height: 1920
   visual_zone_height: 1240 # Used by mews_9x16 (top ~65% visual, bottom ~35% black lower-third)

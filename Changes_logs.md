@@ -5,6 +5,22 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 23] - 2026-12-18 (YouTube 16:9 Primary Default, Clean Studio Backdrops, Photo-First Story Openings & 16:9 Stock Resolution Fix)
+- **Feature Added / Modified**:
+  - Switched default [`config/channel.yaml`](config/channel.yaml) `video.style_preset` to `"briefing_16x9"` (`1920x1080` YouTube landscape) and added `--preset` / `--output-dir` support to [`src/pipeline.py`](src/pipeline.py) so separate Instagram/Shorts renders (`--preset mews_9x16`) automatically write to `output/YYYY-MM-DD/instagram/` without overwriting YouTube outputs.
+  - Replaced `_draw_grid_backdrop` in [`src/cards.py`](src/cards.py) with a clean dark studio backdrop (removing check/square grid lines and fixing the non-composited `draw.ellipse` bug that produced opaque yellow/maroon blobs on RGB export).
+  - Updated [`src/scriptwriter.py`](src/scriptwriter.py) (`build_scriptwriter_prompt` and `assemble_episode_script`) so the opening beat of every story starts directly on `stock_photo` instead of `headline_card`/`chapter_card` intro cards.
+  - Upgraded `briefing_16x9` lower-third overlays in [`src/assembler.py`](src/assembler.py) to match the `2026-12-15` reference video with crisp white highlight-strip headlines and category+chapter kickers.
+  - Fixed `16:9` stock resolution matching in [`src/visuals.py`](src/visuals.py) (`target_visual_specs` `min_height=600` matching `1080x720` catalog assets, Unsplash `raw` `&w=1600` HD URLs, `_broaden_stock_query` 2–3 word retries, and per-episode `rate_limited_providers` skipping after Pixabay `429`/rate-limit responses).
+  - Regenerated & verified the `2026-12-18` YouTube `16:9` episode (`output/2026-12-18/final.mp4`, `79.36s`, `1920x1080`, `h264_amf`, `18.72 MB`, `thumbnail.png` 4-panel collage, `captions.srt`).
+  - Updated unit tests across [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py), [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py), and [`tests/test_pipeline.py`](tests/test_pipeline.py) (54 total tests passing; `flake8` clean), and archived `[Entry 8]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `config/channel.yaml`, `src/cards.py`, `src/scriptwriter.py`, `src/assembler.py`, `src/visuals.py`, `src/pipeline.py`, `tests/test_cards_and_qa.py`, `tests/test_scriptwriter.py`, `tests/test_pipeline.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Default `video.style_preset` is now `"briefing_16x9"`; Instagram `--preset mews_9x16` renders isolate into `output/YYYY-MM-DD/instagram/`.
+- **Bugs Fixed**: Removed check-grid square lines and opaque ellipse blobs in Pillow cards; fixed Pixabay `429` loop & Unsplash `1080x720` rejection on `16:9` stock lookups.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 22] - 2026-12-18 (Branded Logo Intro Welcome Screen & Welcome-Only Intro Narration)
 - **Feature Added / Modified**:
   - Restored the `section="intro"` beat (`beat_00`) at `00:00:00` in [`src/scriptwriter.py`](src/scriptwriter.py) (`_LlmEpisodeDraft`, `build_scriptwriter_prompt`, `assemble_episode_script`, `build_episode_metadata`) so stories do not start at `00:00:00`.
@@ -187,18 +203,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/schemas.py`, `tests/test_config_and_schemas.py`, `docs/ROADMAP.md`, `GUIDE.md`, `README.md`, `agent.md`, `Changes_logs.md`.
 - **Important Pipeline / Schema Changes**: Established typed Pydantic contracts for `stories.json`, `script.json`, and `manifest.json`, including `chapter_card` / `stat_card` beat fields and `tts_strategy` / `encoder` manifest metadata.
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 8] - 2026-12-16 (Mandatory Hindi Audio Rule & `@PowerTrain`-Style `briefing_16x9` Docs Sync)
-- **Feature Added / Modified**:
-  - Enforced **Mandatory Hindi Narration (`hi_audio_en_text`, `Puck`)** as a hardline rule across [`AGENTS.md`](AGENTS.md), [`agent.md`](agent.md), [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), [`docs/architecture.md`](docs/architecture.md), [`config/channel.yaml`](config/channel.yaml), [`.agents/skills/tts-and-audio-mixing/SKILL.md`](.agents/skills/tts-and-audio-mixing/SKILL.md), and [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md)—prohibiting defaulting or falling back to English audio unless explicitly requested by the owner.
-  - Documented the verified `@PowerTrain` (2017)-inspired `briefing_16x9` cross-category highlights format (`sample13_powertrain_style_hindi_16x9.mp4`, `85.39s`, `Puck` Hindi audio + English chapter divider cards, Ken Burns stock photos, maroon stat cards, and `1280x720` 4-panel collage thumbnail), plus 100% local Pillow-to-`ffmpeg` frame piping (`1.10x` pre-fit + `aresample=44100`).
-  - Added silent celebrity/gossip topic filtering (`celebrity`, `bollywood`, `hollywood`, `gossip`) to [`config/sources.yaml`](config/sources.yaml) and prohibited meta-exclusion labels on screen.
-- **Files Affected**: `AGENTS.md`, `agent.md`, `GUIDE.md`, `README.md`, `docs/architecture.md`, `config/channel.yaml`, `config/sources.yaml`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `.agents/skills/daily-news-runbook/SKILL.md`, `Changes_logs.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: Prevented silent/accidental English TTS generation and removed meta-exclusion text from video cards.
 - **Breaking Changes**: None.
 
 ---

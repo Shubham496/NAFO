@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.assembler import assemble_episode
 from src.config_loader import AppConfig, load_config
 from src.gather import gather_news, resolve_timezone
-from src.schemas import EpisodeScript, VideoEncoder
+from src.schemas import EpisodeScript, StylePreset, VideoEncoder
 from src.scriptwriter import approve_script, generate_script_and_metadata
 from src.thumbnail import ThumbnailLayout, generate_episode_thumbnail
 from src.tts import generate_tts_for_episode
@@ -114,12 +114,17 @@ def _run_script(
     cfg: AppConfig,
     episode_dir: Path,
     *,
+    stories_fallback_dir: Optional[Path] = None,
     story_count: Optional[int],
     review: bool,
     approve: bool,
     runners: PipelineStageRunners,
 ) -> tuple[EpisodeScript, dict[str, str]]:
     stories_path = episode_dir / "stories.json"
+    if not stories_path.is_file() and stories_fallback_dir is not None:
+        shared_stories = stories_fallback_dir / "stories.json"
+        if shared_stories.is_file():
+            stories_path = shared_stories
     script, metadata, script_path, meta_path = runners.script_fn(
         stories_path=stories_path,
         cfg=cfg,
@@ -225,6 +230,8 @@ def run_pipeline(
     *,
     target: PipelineTarget = "all",
     run_date: Optional[date] = None,
+    style_preset: Optional[StylePreset] = None,
+    output_dir: Optional[Path] = None,
     story_count: Optional[int] = None,
     fetch_full_text: bool = False,
     review: bool = False,
@@ -238,8 +245,23 @@ def run_pipeline(
 ) -> PipelineRunResult:
     """Execute one pipeline stage or a full daily episode run."""
     active_runners = runners or PipelineStageRunners()
-    resolved_date = run_date or resolve_run_date(None, cfg)
-    episode_dir = cfg.project_root / "output" / resolved_date.isoformat()
+    active_cfg = cfg
+    if style_preset is not None:
+        new_video = cfg.channel.video.model_copy(update={"style_preset": style_preset})
+        new_channel = cfg.channel.model_copy(update={"video": new_video})
+        active_cfg = cfg.model_copy(update={"channel": new_channel})
+
+    resolved_date = run_date or resolve_run_date(None, active_cfg)
+    base_dir = active_cfg.project_root / "output" / resolved_date.isoformat()
+    if output_dir is not None:
+        episode_dir = output_dir
+    elif (
+        style_preset == "mews_9x16"
+        and cfg.channel.video.style_preset != "mews_9x16"
+    ):
+        episode_dir = base_dir / "instagram"
+    else:
+        episode_dir = base_dir
     episode_dir.mkdir(parents=True, exist_ok=True)
 
     result = PipelineRunResult(
@@ -257,7 +279,7 @@ def run_pipeline(
     for stage in stages_to_run:
         if stage == "gather":
             arts = _run_gather(
-                cfg,
+                active_cfg,
                 resolved_date,
                 episode_dir,
                 fetch_full_text=fetch_full_text,
@@ -265,8 +287,9 @@ def run_pipeline(
             )
         elif stage == "script":
             script, arts = _run_script(
-                cfg,
+                active_cfg,
                 episode_dir,
+                stories_fallback_dir=base_dir,
                 story_count=story_count,
                 review=review,
                 approve=approve,
@@ -286,7 +309,7 @@ def run_pipeline(
             continue
         elif stage == "tts":
             arts = _run_tts(
-                cfg,
+                active_cfg,
                 episode_dir,
                 allow_unapproved=allow_unapproved,
                 allow_english=allow_english,
@@ -294,14 +317,14 @@ def run_pipeline(
             )
         elif stage == "visuals":
             arts = _run_visuals(
-                cfg,
+                active_cfg,
                 episode_dir,
                 allow_unapproved=allow_unapproved,
                 runners=active_runners,
             )
         elif stage == "render":
             arts = _run_render(
-                cfg,
+                active_cfg,
                 episode_dir,
                 music_path=music_path,
                 preferred_encoder=preferred_encoder,
@@ -389,6 +412,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="auto",
         help="Thumbnail layout for Stage 5/6 render",
     )
+    parser.add_argument(
+        "--preset",
+        choices=("briefing_16x9", "mews_9x16"),
+        default=None,
+        help="Override video preset (briefing_16x9 YouTube or mews_9x16 Instagram)",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Optional explicit episode output directory",
+    )
     return parser
 
 
@@ -403,11 +437,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     cfg = load_config()
     run_date = resolve_run_date(args.date, cfg)
     music = Path(args.music) if args.music else None
+    out_dir = Path(args.output_dir) if args.output_dir else None
 
     result = run_pipeline(
         cfg,
         target=target,
         run_date=run_date,
+        style_preset=args.preset,  # type: ignore[arg-type]
+        output_dir=out_dir,
         story_count=args.stories,
         fetch_full_text=args.full_text,
         review=args.review,

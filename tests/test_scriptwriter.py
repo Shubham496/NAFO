@@ -273,6 +273,8 @@ def test_generate_script_and_metadata_with_mock_client(tmp_path: Path) -> None:
     assert len(loaded_script.beats) == 6
     assert loaded_script.beats[0].section == "intro"
     assert loaded_script.beats[0].narration == "नमस्कार, NAFO में आपका स्वागत है।"
+    assert loaded_script.beats[1].visual_type == "stock_photo"
+    assert loaded_script.beats[3].visual_type == "stock_photo"
     assert loaded_script.beats[2].tts_text == (
         "यह समझौता दुनिया की 25% G D P को कवर करता है।"
     )

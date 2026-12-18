@@ -259,13 +259,16 @@ def build_scriptwriter_prompt(
         "beats per story (each beat ~3-6 seconds spoken, 12-22 words).\n"
         "3. Structure each story clearly: What happened -> Key stat/context -> "
         "Why it matters.\n"
-        "4. Visual Pacing: Alternate `stock_photo`, `stat_card`, and "
-        "`headline_card` beats; `visual_query` must describe specific, "
-        "copyright-safe stock scenes with accurate structure/type (e.g., "
-        "'concrete highway viaduct bridge' rather than generic 'bridge', or "
-        "'electric metro train' rather than 'train', with no people "
-        "names/celebrities, and never write meta-exclusion phrases like "
-        "'no celebrity news').\n"
+        "4. Visual Pacing: The FIRST beat of EVERY story (section='story') "
+        "MUST use `visual_type='stock_photo'` so each story opens immediately "
+        "on a real photo with its lower-third headline (NEVER open a story with "
+        "`headline_card` or `chapter_card`). Subsequent context beats may use "
+        "`stock_photo`, `stat_card`, or `quote_card`. `visual_query` must "
+        "describe specific, copyright-safe stock scenes with accurate "
+        "structure/type (e.g., 'concrete highway viaduct bridge' rather than "
+        "generic 'bridge', or 'electric metro train' rather than 'train', with "
+        "no people names/celebrities, and never write meta-exclusion phrases "
+        "like 'no celebrity news').\n"
         "5. On `stat_card` beats, provide both `stat_value` and `stat_label`.\n"
         "6. Welcome-Only Intro (No Topic Preview): Keep `intro_narration` to "
         "a brief 1-sentence channel welcome greeting ONLY (e.g., 'नमस्कार, "
@@ -382,6 +385,12 @@ def assemble_episode_script(
                 if beat_draft.section == "context" and idx > 0
                 else "story"
             )
+            beat_visual_type = (
+                "stock_photo"
+                if idx == 0
+                and beat_draft.visual_type in {"headline_card", "chapter_card"}
+                else beat_draft.visual_type
+            )
             beats.append(
                 ScriptBeat(
                     beat_id=_next_beat_id(),
@@ -392,7 +401,7 @@ def assemble_episode_script(
                     narration=beat_draft.narration.strip(),
                     tts_text=normalize_pronunciation(beat_draft.narration, pron),
                     on_screen_text=beat_draft.on_screen_text.strip(),
-                    visual_type=beat_draft.visual_type,
+                    visual_type=beat_visual_type,
                     visual_query=beat_draft.visual_query.strip(),
                     stat_value=(
                         beat_draft.stat_value.strip()

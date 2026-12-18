@@ -129,22 +129,20 @@ def _draw_grid_backdrop(
     grid_rgba: tuple[int, int, int, int],
     glow_rgba: tuple[int, int, int, int],
 ) -> Image.Image:
-    """Create a subtle broadcast grid + corner accent backdrop."""
+    """Create a sleek dark broadcast studio backdrop with soft radial glow."""
+    del grid_rgba  # Kept in signature for compatibility; no check/grid lines.
     canvas = Image.new("RGBA", (width, height), bg_rgba)
-    draw = ImageDraw.Draw(canvas)
-    step = 96 if width >= 1400 else 72
-    for x in range(0, width, step):
-        draw.line([(x, 0), (x, height)], fill=grid_rgba, width=1)
-    for y in range(0, height, step):
-        draw.line([(0, y), (width, y)], fill=grid_rgba, width=1)
-    draw.ellipse(
+    glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    glow_draw = ImageDraw.Draw(glow_layer)
+    soft_alpha = min(55, max(18, glow_rgba[3] // 3))
+    glow_draw.ellipse(
         [
-            (int(width * 0.55), -int(height * 0.2)),
-            (int(width * 1.15), int(height * 0.75)),
+            (int(width * 0.45), -int(height * 0.25)),
+            (int(width * 1.15), int(height * 0.80)),
         ],
-        fill=glow_rgba,
+        fill=(glow_rgba[0], glow_rgba[1], glow_rgba[2], soft_alpha),
     )
-    return canvas
+    return Image.alpha_composite(canvas, glow_layer)
 
 
 def _draw_brand_badge(

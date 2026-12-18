@@ -266,3 +266,13 @@ def test_pipeline_cli_parses_positional_flag_and_exit_codes(
 
     with pytest.raises(ValueError, match="Conflicting stages"):
         main(["gather", "--stage", "render", "--date", "2026-12-18"])
+
+    ig_res = run_pipeline(
+        cfg,
+        target="render",
+        run_date=date(2026, 12, 18),
+        style_preset="mews_9x16",
+        allow_unapproved=True,
+        runners=runners,
+    )
+    assert Path(ig_res.episode_dir).name == "instagram"

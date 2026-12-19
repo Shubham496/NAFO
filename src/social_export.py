@@ -304,10 +304,13 @@ def export_story_short(
         beat_wav_pairs.append((beat, wav_path))
 
         visual = parent_bt.visual_asset.model_copy(deep=True)
-        if visual.provider == "local_card":
+        if visual.provider == "local_card" or beat.visual_type != "stock_photo":
             card_path = visuals_dir / f"{beat.beat_id}.png"
             w, h = render_beat_card(beat, "mews_9x16", card_path, cfg)
             visual.local_path = str(card_path)
+            visual.provider = "local_card"
+            visual.license = "Original Branded Card"
+            visual.source_url = "local"
             visual.width = w
             visual.height = h
         story_manifest_beats.append(

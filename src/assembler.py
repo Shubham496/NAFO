@@ -873,7 +873,7 @@ def render_chapter_segment(
             next_in_idx += 1
             bar_w = max(240, int(width * 0.56))
             target_x = (width - bar_w) // 2
-            target_y = 1130 if script.style_preset == "mews_9x16" else 900
+            target_y = 1090 if script.style_preset == "mews_9x16" else 900
             out_lbl = f"v{idx}"
             x_expr = (
                 f"if(lt(t,{stat_ramp_sec:.2f}),"

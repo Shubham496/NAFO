@@ -287,12 +287,12 @@ def test_export_episode_social_carousels_and_shorts_end_to_end(
                 duration_sec=1.0,
                 visual_asset=VisualAsset(
                     beat_id="beat_02",
-                    local_path=str(card2),
-                    provider="local_card",
-                    license="Original Branded Card",
-                    source_url="local",
-                    width=1920,
-                    height=1080,
+                    local_path=str(photo1),
+                    provider="unsplash",
+                    license="Unsplash",
+                    source_url="https://unsplash.com/2",
+                    width=1280,
+                    height=720,
                 ),
             ),
             BeatTiming(

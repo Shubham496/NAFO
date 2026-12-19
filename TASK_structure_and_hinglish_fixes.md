@@ -50,7 +50,7 @@
   - Update the mode description everywhere it appears in code docstrings and `docs/` (after T-A2 this should mostly be one place).
   - Tests: config loads with the new default; the old value loads with a warning; unknown values still fail validation.
 
-- [ ] **T-B2 — Scriptwriter produces Hinglish narration**
+- [x] **T-B2 — Scriptwriter produces Hinglish narration**
   - In `src/scriptwriter.py`, update the Gemini prompt/system instruction so each beat's `narration` is natural **Roman-script Hinglish** per §0.1, still strictly grounded in `stories.json` (no invented facts, quotes or numbers; keep per-beat source attribution).
   - Include 2–3 short few-shot Hinglish examples in the prompt. Instruct: keep numbers, names, organizations and technical terms in English; keep sentences short (a beat is 3–6 seconds, roughly 10–18 words).
   - Keep on-screen fields (`visual_query`/card text, headlines, `on_screen_source`) in English.

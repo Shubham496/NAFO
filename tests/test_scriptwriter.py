@@ -28,11 +28,13 @@ from src.scriptwriter import (
     approve_script,
     assemble_episode_script,
     build_scriptwriter_prompt,
+    check_hinglish_narration,
     format_script_review_summary,
     generate_script_and_metadata,
     normalize_pronunciation,
     require_approved_script,
     select_stories_for_episode,
+    validate_hinglish_narration,
     verify_script_grounding,
 )
 
@@ -118,7 +120,7 @@ def _sample_stories() -> list[StoryItem]:
 def _sample_llm_draft(story_ids: list[str]) -> _LlmEpisodeDraft:
     return _LlmEpisodeDraft(
         episode_title="India-EU Trade Deal & AI Safety Briefing",
-        intro_narration="नमस्कार, NAFO में आपका स्वागत है।",
+        intro_narration="Namaskar, NAFO mein aapka swagat hai.",
         intro_on_screen="News & Facts Only | Daily Briefing",
         stories=[
             _LlmStoryScriptDraft(
@@ -129,7 +131,8 @@ def _sample_llm_draft(story_ids: list[str]) -> _LlmEpisodeDraft:
                     _LlmBeatDraft(
                         section="story",
                         narration=(
-                            "भारत और यूरोपीय संघ ने ब्रसेल्स में FTA पर हस्ताक्षर किए।"
+                            "India aur European Union ne Brussels mein FTA par "
+                            "sign kiya hai."
                         ),
                         on_screen_text="India and EU sign landmark FTA",
                         visual_type="stock_photo",
@@ -138,7 +141,7 @@ def _sample_llm_draft(story_ids: list[str]) -> _LlmEpisodeDraft:
                     ),
                     _LlmBeatDraft(
                         section="context",
-                        narration="यह समझौता दुनिया की 25% GDP को कवर करता है।",
+                        narration=("Yeh deal duniya ki 25% GDP ko cover karti hai."),
                         on_screen_text="Covers 25% of global GDP",
                         visual_type="stat_card",
                         visual_query="global trade map",
@@ -156,7 +159,8 @@ def _sample_llm_draft(story_ids: list[str]) -> _LlmEpisodeDraft:
                     _LlmBeatDraft(
                         section="story",
                         narration=(
-                            "अमेरिकी राज्यों ने AI सुरक्षा को लेकर मुकदमा दायर किया।"
+                            "US states ne AI safety ko lekar labs par case "
+                            "file kiya hai."
                         ),
                         on_screen_text="US states sue over AI safety",
                         visual_type="headline_card",
@@ -166,7 +170,8 @@ def _sample_llm_draft(story_ids: list[str]) -> _LlmEpisodeDraft:
                     _LlmBeatDraft(
                         section="context",
                         narration=(
-                            "कंपनियों से AI मॉडल के नुकसान की जवाबदेही मांगी गई है।"
+                            "Companies se AI models ke nuksan ki accountability "
+                            "maangi gayi hai."
                         ),
                         on_screen_text="Liability sought for AI harms",
                         visual_type="stock_photo",
@@ -176,7 +181,7 @@ def _sample_llm_draft(story_ids: list[str]) -> _LlmEpisodeDraft:
                 ],
             ),
         ],
-        outro_narration="आज के लिए इतना ही। सही खबरों के लिए NAFO से जुड़ें।",
+        outro_narration="Aaj ke liye itna hi. Verified news ke liye NAFO se judein.",
         outro_on_screen="Subscribe to NAFO - NewsAndFactsOnly",
         youtube_description=(
             "Verified daily briefing covering the India-EU FTA and US AI lawsuit."
@@ -239,6 +244,9 @@ def test_select_stories_balances_categories_and_prompt_enforces_hindi(
     prompt = build_scriptwriter_prompt(chosen, cfg)
     assert "NAFO - NewsAndFactsOnly" in prompt
     assert "hinglish_audio_en_text" in prompt
+    assert "ROMAN (Latin) script" in prompt
+    assert "FEW-SHOT HINGLISH EXAMPLES" in prompt
+    assert "10-18 words" in prompt
     assert "Welcome-Only Intro" in prompt
     assert "st_india_01" in prompt
     assert "st_tech_01" in prompt
@@ -291,14 +299,19 @@ def test_generate_script_and_metadata_with_mock_client(tmp_path: Path) -> None:
     assert len(loaded_script.stories_used) == 2
     assert len(loaded_script.beats) == 6
     assert loaded_script.beats[0].section == "intro"
-    assert loaded_script.beats[0].narration == "नमस्कार, NAFO में आपका स्वागत है।"
+    assert loaded_script.beats[0].narration == "Namaskar, NAFO mein aapka swagat hai."
+    assert (
+        loaded_script.beats[0].caption_text == "Namaskar, NAFO mein aapka swagat hai."
+    )
+    assert loaded_script.beats[1].caption_text == loaded_script.beats[1].narration
+    assert loaded_script.beats[1].on_screen_headline == "India and EU sign landmark FTA"
     assert loaded_script.beats[1].visual_type == "stock_photo"
     assert loaded_script.beats[3].visual_type == "stock_photo"
     assert loaded_script.beats[2].tts_text == (
-        "यह समझौता दुनिया की 25% G D P को कवर करता है।"
+        "Yeh deal duniya ki 25% G D P ko cover karti hai."
     )
     assert loaded_script.beats[3].tts_text == (
-        "अमेरिकी राज्यों ने A I सुरक्षा को लेकर मुकदमा दायर किया।"
+        "US states ne A I safety ko lekar labs par case file kiya hai."
     )
     assert str(loaded_script.beats[1].source_url) == "https://example.com/india-eu-fta"
     assert str(loaded_script.beats[3].source_url) == "https://example.com/ai-lawsuit"
@@ -315,12 +328,12 @@ def test_generate_script_and_metadata_with_mock_client(tmp_path: Path) -> None:
     # Verify topic-preview intro narration is stripped back to welcome-only.
     preview_draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
     preview_draft.intro_narration = (
-        "नमस्कार, आज की मुख्य खबरें में हम बात करेंगे भारत समझौते की।"
+        "Namaskar, aaj ki mukhya khabrein mein hum baat karenge India deal ki."
     )
     sanitized = assemble_episode_script(
         preview_draft, [stories[0], stories[2]], date(2026, 12, 17), cfg
     )
-    assert sanitized.beats[0].narration == "नमस्कार, NAFO में आपका स्वागत है।"
+    assert sanitized.beats[0].narration == "Namaskar, NAFO mein aapka swagat hai."
 
 
 def test_assemble_rejects_unknown_story_id_and_missing_file(tmp_path: Path) -> None:
@@ -402,7 +415,7 @@ def test_interactive_review_edits_beat_and_renormalizes_tts(tmp_path: Path) -> N
     inputs = iter(
         [
             "e beat_01",
-            "RBI और GDP पर नया समझौता।",
+            "RBI aur GDP par naya deal sign hua hai.",
             "India-EU FTA Covers RBI Talks",
             "a",
         ]
@@ -416,8 +429,9 @@ def test_interactive_review_edits_beat_and_renormalizes_tts(tmp_path: Path) -> N
         output_fn=printed.append,
     )
     assert reviewed.approved is True
-    assert reviewed.beats[1].narration == "RBI और GDP पर नया समझौता।"
-    assert reviewed.beats[1].tts_text == "R B I और G D P पर नया समझौता।"
+    assert reviewed.beats[1].narration == "RBI aur GDP par naya deal sign hua hai."
+    assert reviewed.beats[1].caption_text == "RBI aur GDP par naya deal sign hua hai."
+    assert reviewed.beats[1].tts_text == "R B I aur G D P par naya deal sign hua hai."
     assert reviewed.beats[1].on_screen_text == "India-EU FTA Covers RBI Talks"
 
 
@@ -513,3 +527,75 @@ def test_call_gemini_structured_falls_back_on_503_unavailable(
     assert seen_models[0] == cfg.channel.scripting.model
     assert seen_models[1] != seen_models[0]
     assert len(script.stories_used) == 2
+
+
+def test_validate_hinglish_narration_rejects_devanagari_and_pure_english() -> None:
+    """Hinglish validator accepts Roman Hinglish and rejects Devanagari or English."""
+    assert (
+        check_hinglish_narration(
+            "Aaj RBI ne repo rate ko 6.5 percent par unchanged rakha hai."
+        )
+        is None
+    )
+    validate_hinglish_narration(
+        "ISRO aur NASA ke beech naye mission par deal sign hui hai.",
+        label="beat_01",
+    )
+
+    with pytest.raises(ValueError, match="Devanagari"):
+        validate_hinglish_narration(
+            "आज RBI ने repo rate को स्थिर रखा है।",
+            label="beat_02",
+        )
+
+    with pytest.raises(ValueError, match="purely English"):
+        validate_hinglish_narration(
+            "The central bank kept the policy rate unchanged today.",
+            label="beat_03",
+        )
+
+    with pytest.raises(ValueError, match="empty"):
+        validate_hinglish_narration("   ", label="beat_04")
+
+
+def test_assemble_episode_script_enforces_hinglish_and_allows_explicit_english(
+    tmp_path: Path,
+) -> None:
+    """Stage 2 assembly rejects Devanagari/English beats in Hinglish mode."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    selected = [stories[0], stories[2]]
+
+    devanagari_draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    devanagari_draft.stories[0].beats[0].narration = "भारत ने नया समझौता किया।"
+    with pytest.raises(ValueError, match="Devanagari"):
+        assemble_episode_script(devanagari_draft, selected, date(2026, 12, 17), cfg)
+
+    english_draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    english_draft.stories[1].beats[
+        0
+    ].narration = (
+        "US states filed a lawsuit over artificial intelligence safety disclosures."
+    )
+    with pytest.raises(ValueError, match="purely English"):
+        assemble_episode_script(english_draft, selected, date(2026, 12, 17), cfg)
+
+    # Explicit en_audio_en_text mode allows English narration.
+    cfg_en = cfg.model_copy(deep=True)
+    cfg_en.channel.audio.language_mode = "en_audio_en_text"
+    english_draft.intro_narration = "Welcome to NAFO."
+    english_draft.stories[0].beats[
+        0
+    ].narration = "India and the European Union signed a trade deal in Brussels."
+    english_draft.stories[0].beats[
+        1
+    ].narration = "The agreement covers 25% of global GDP."
+    english_draft.stories[1].beats[
+        1
+    ].narration = "The lawsuit seeks accountability for AI model harms."
+    english_draft.outro_narration = "Thanks for watching NAFO."
+    en_script = assemble_episode_script(
+        english_draft, selected, date(2026, 12, 17), cfg_en
+    )
+    assert en_script.language_mode == "en_audio_en_text"
+    assert en_script.beats[1].caption_text == en_script.beats[1].narration

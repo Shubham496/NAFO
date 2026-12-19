@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 36] - 2026-12-19 (Stage 2 Scriptwriter Roman-Script Hinglish Prompt, Validator & Caption Sync — T-B2)
+- **Feature Added / Modified**:
+  - Updated [`src/scriptwriter.py`](src/scriptwriter.py) (`build_scriptwriter_prompt`, `_LlmBeatDraft`, `_LlmEpisodeDraft`, `_INTRO_PREVIEW_RE`, `_sanitize_intro_welcome`, `_apply_beat_edit`) so `hinglish_audio_en_text` generates natural Roman-script Hinglish narration (`10-18 words`, ~3–6s per beat) with 3 few-shot Hinglish examples while keeping numbers, names, organizations, technical terms, and all on-screen fields (`on_screen_text`, `chapter_title`, `category`, `stat_value`, `stat_label`, `visual_query`, `on_screen_source`) in crisp English and setting `caption_text` to the Hinglish narration (including during interactive review edits).
+  - Added `check_hinglish_narration` and `validate_hinglish_narration` in [`src/scriptwriter.py`](src/scriptwriter.py) and enforced them in `assemble_episode_script` when `language_mode == "hinglish_audio_en_text"`, rejecting Devanagari characters (`[\u0900-\u097F]`), empty narration, or purely English narration lacking common Hindi function words (`hai`, `ke`, `ki`, `ka`, `ne`, `par`, `aur`, `se`, `mein`, etc.), while still allowing English narration under explicit `en_audio_en_text`.
+  - Updated existing mock drafts/assertions in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) to Hinglish and added `test_validate_hinglish_narration_rejects_devanagari_and_pure_english` and `test_assemble_episode_script_enforces_hinglish_and_allows_explicit_english` (`76` total tests passing; `flake8` and `black --check` on modified files clean).
+  - Checked off **T-B2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 21]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 2 `assemble_episode_script` rejects Devanagari or purely English narration when `language_mode == "hinglish_audio_en_text"`.
+- **Bugs Fixed**: Synced `caption_text` with edited `narration` inside `_apply_beat_edit` and added Hinglish topic-preview phrases to `_INTRO_PREVIEW_RE`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 35] - 2026-12-19 (Schema v2: Discriminated Visual Spec, Caption/Headline Split & Context-Window Rule — T-C2 & T-C3)
 - **Feature Added / Modified**:
   - Split polymorphic `visual_query` into explicit `stock_query` and `card` (`CardSpec`) validated by `BeatVisualSpec` (`StockPhotoVisual | BrandedCardVisual`, Pydantic discriminated union on `visual_type`) in [`src/schemas.py`](src/schemas.py) (`ScriptBeat`) with backward-compatible `_upgrade_legacy_beat` loader and `visual_query` / `on_screen_text` accessors (**T-C2**).
@@ -192,19 +205,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/cards.py`, `src/scriptwriter.py`, `tests/test_cards_and_qa.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Stage 2 `script.json` starts at `beat_00` (`section="intro"`) with welcome-only narration and `00:00:00 Intro` chapter; Stage 4 renders the logo welcome screen for `section="intro"`.
 - **Bugs Fixed**: Restored branded `00:00` intro screen with channel logo while preventing spoken previews of today's stories.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 21] - 2026-12-18 (Pipeline CLI Orchestrator & Direct Story-1 Start Without Opening Topic Preview — Task 6.1)
-- **Feature Added / Modified**:
-  - Implemented [`src/pipeline.py`](src/pipeline.py) (`run_pipeline`, `PipelineRunResult`, `PipelineStageRunners`, `resolve_run_date`, and `python -m src.pipeline` CLI) supporting both single-stage runs (`gather`, `script`, `tts`, `visuals`, `render`) and full daily runs (`--date YYYY-MM-DD`, halting cleanly at Stage 2 human review with exit code `2` unless approved via `--review`/`--approve` or `--allow-unapproved`).
-  - Removed the opening `intro` overview beat from [`src/scriptwriter.py`](src/scriptwriter.py) (`_LlmEpisodeDraft`, `build_scriptwriter_prompt`, `assemble_episode_script`, and `build_episode_metadata`) so episodes jump directly into Story 1 (at `00:00:00`) without speaking or previewing what today's news will cover.
-  - Added 3 unit tests in [`tests/test_pipeline.py`](tests/test_pipeline.py) and updated [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (54 total tests passing; `flake8` clean).
-  - Checked off **Task 6.1** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 6]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/pipeline.py`, `src/scriptwriter.py`, `tests/test_pipeline.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 2 `script.json` now starts directly with Story 1 (`beat_00` in section `story`) rather than a spoken `intro` preview beat, and `metadata.json` chapters start at `00:00:00` with Story 1's chapter title.
-- **Bugs Fixed**: Removed unwanted opening narration previewing what today's news covers.
 - **Breaking Changes**: None.
 
 ---

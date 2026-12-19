@@ -42,10 +42,90 @@ _META_EXCLUSION_RE = re.compile(
 )
 _INTRO_PREVIEW_RE = re.compile(
     r"(?:today'?s\s+news|will\s+cover|we\s+cover|today\s+we|top\s+stories|"
-    r"headlines|updates|briefing\s+covers|आज\s+की\s+मुख्य\s+खबरें|"
+    r"headlines|updates|briefing\s+covers|aaj\s+ki\s+(?:mukhya|badi|top)\s+"
+    r"khabr(?:ein|en)|aaj\s+hum|baat\s+karenge|cover\s+karenge|"
+    r"charcha\s+karenge|pesh\s+hain|badi\s+updates|आज\s+की\s+मुख्य\s+खबरें|"
     r"ताजा\s+खबरें|आज\s+हम|बात\s+करेंगे|पेश\s+हैं|कवर\s+करेंगे|चर्चा\s+करेंगे|"
     r"बड़ी\s+खबरें|बड़ी\s+अपडेट्स)",
     re.IGNORECASE,
+)
+_DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_WORD_TOKEN_RE = re.compile(r"[A-Za-z]+")
+_HINGLISH_FUNCTION_WORDS: frozenset[str] = frozenset(
+    {
+        "hai",
+        "hain",
+        "tha",
+        "thi",
+        "ho",
+        "hua",
+        "hui",
+        "hue",
+        "hoga",
+        "hogi",
+        "honge",
+        "ka",
+        "ke",
+        "ki",
+        "ko",
+        "ne",
+        "par",
+        "aur",
+        "se",
+        "mein",
+        "tak",
+        "liye",
+        "saath",
+        "baad",
+        "pehle",
+        "beech",
+        "baare",
+        "yeh",
+        "woh",
+        "jis",
+        "jab",
+        "kyunki",
+        "lekin",
+        "bhi",
+        "nahi",
+        "nahin",
+        "kar",
+        "kiya",
+        "kiye",
+        "karke",
+        "karne",
+        "karenge",
+        "karti",
+        "karta",
+        "karte",
+        "raha",
+        "rahi",
+        "rahe",
+        "rakha",
+        "gaya",
+        "gayi",
+        "gaye",
+        "diya",
+        "liya",
+        "aaj",
+        "aapka",
+        "apne",
+        "apna",
+        "apni",
+        "namaskar",
+        "swagat",
+        "dhanyavaad",
+        "shukriya",
+        "khabar",
+        "khabrein",
+        "naye",
+        "nayi",
+        "naya",
+        "jisse",
+        "jisme",
+        "waqt",
+        "itna",
+    }
 )
 
 
@@ -56,7 +136,10 @@ class _LlmBeatDraft(BaseModel):
         description="Beat section: 'story' or 'context'.",
     )
     narration: str = Field(
-        description="Spoken narration strictly grounded in the source story.",
+        description=(
+            "Spoken Roman-script Hinglish narration (10-18 words, ~3-6s) "
+            "strictly grounded in the source story."
+        ),
     )
     on_screen_text: str = Field(
         description="Concise English card/caption headline (<= 14 words).",
@@ -119,9 +202,9 @@ class _LlmEpisodeDraft(BaseModel):
     )
     intro_narration: str = Field(
         description=(
-            "Short 1-sentence welcome greeting ONLY (max 10 words, e.g. "
-            "'नमस्कार, NAFO में आपका स्वागत है।'). NEVER mention today's "
-            "stories, topics, or what the video will cover."
+            "Short 1-sentence Roman-script Hinglish welcome greeting ONLY "
+            "(max 10 words, e.g. 'Namaskar, NAFO mein aapka swagat hai.'). "
+            "NEVER mention today's stories, topics, or what the video will cover."
         ),
     )
     intro_on_screen: str = Field(
@@ -233,13 +316,13 @@ def build_scriptwriter_prompt(
         min_beats = scripting.test_min_beats_per_story
         max_beats = scripting.test_max_beats_per_story
         target_mins = scripting.test_target_duration_minutes
-        words_guide = "12-18 words (~4-6s spoken)"
+        words_guide = "10-18 words (~3-6s spoken)"
         dur_note = "short test run (~1.2-1.5 min total)"
     else:
         min_beats = scripting.min_beats_per_story
         max_beats = scripting.max_beats_per_story
         target_mins = scripting.target_duration_minutes
-        words_guide = "18-28 words (~7-10s spoken)"
+        words_guide = "10-18 words (~3-6s spoken)"
         dur_note = (
             f"full production briefing (~{target_mins:.1f} min, "
             "8-10 min target; slightly shorter or longer is fine)"
@@ -250,17 +333,30 @@ def build_scriptwriter_prompt(
         narration_rule = (
             "MANDATORY LANGUAGE MODE (hinglish_audio_en_text): Write "
             "`intro_narration`, every beat's `narration`, and `outro_narration` "
-            "in clear, natural Hindi (Devanagari script, conversational broadcast "
-            "tone suitable for Gemini TTS voice Puck). Keep `on_screen_text`, "
-            "`chapter_title`, `category`, `stat_value`, `stat_label`, "
-            "`visual_query`, `episode_title`, `youtube_description`, and `tags` "
-            "in crisp English."
+            "in natural everyday spoken Hinglish using ROMAN (Latin) script "
+            "ONLY — NEVER use Devanagari script and NEVER write purely English "
+            "sentences. Use conversational Hindi grammar and sentence flow, "
+            "while keeping numbers, names, organizations, and technical terms "
+            "in English (no formal Sanskritized shuddh Hindi). Keep sentences "
+            "short (10-18 words, ~3-6 seconds spoken per beat). Keep "
+            "`on_screen_text`, `chapter_title`, `category`, `stat_value`, "
+            "`stat_label`, `visual_query`, `episode_title`, "
+            "`youtube_description`, and `tags` in crisp English.\n"
+            "FEW-SHOT HINGLISH EXAMPLES:\n"
+            '- "Aaj RBI ne repo rate ko 6.5 percent par unchanged rakha hai, '
+            'aur market ne positive react kiya."\n'
+            '- "ISRO ne naye satellite launch ki tayyari poori kar li hai, '
+            'jisse rural internet boost hoga."\n'
+            '- "India aur EU ke beech naye trade deal par sign ho gaya hai, '
+            'jo 25% global GDP cover karta hai."'
         )
+        intro_example = f"'Namaskar, {channel.brand_badge} mein aapka swagat hai.'"
     else:
         narration_rule = (
             "LANGUAGE MODE (en_audio_en_text): Write spoken narration and all "
             "on-screen text in crisp broadcast English."
         )
+        intro_example = f"'Welcome to {channel.name}.'"
 
     stories_payload = [
         {
@@ -305,9 +401,9 @@ def build_scriptwriter_prompt(
         "and `stat_value` MUST include its unit or context (e.g., '17 Years', "
         "'Age 23', '3,270 Reports', '2% GDP')—never a bare number alone.\n"
         "6. Welcome-Only Intro (No Topic Preview): Keep `intro_narration` to "
-        "a brief 1-sentence channel welcome greeting ONLY (e.g., 'नमस्कार, "
-        "NAFO में आपका स्वागत है।'). Do NOT list, summarize, or preview what "
-        "today's news will cover—jump straight into Story 1 after the welcome.\n\n"
+        f"a brief 1-sentence channel welcome greeting ONLY (e.g., {intro_example}). "
+        "Do NOT list, summarize, or preview what today's news will cover—jump "
+        "straight into Story 1 after the welcome.\n\n"
         f"VERIFIED STORIES INPUT:\n{serialized}"
     )
 
@@ -379,12 +475,38 @@ def _call_gemini_structured(
     raise last_exc
 
 
+def check_hinglish_narration(text: str) -> Optional[str]:
+    """Return an error message if ``text`` is not Roman-script Hinglish."""
+    cleaned = text.strip()
+    if not cleaned:
+        return "narration is empty"
+    if _DEVANAGARI_RE.search(cleaned):
+        return (
+            "narration contains Devanagari characters; "
+            "use Roman-script Hinglish only"
+        )
+    tokens = {tok.lower() for tok in _WORD_TOKEN_RE.findall(cleaned)}
+    if not tokens & _HINGLISH_FUNCTION_WORDS:
+        return (
+            "narration appears purely English (missing common Hindi function "
+            "words such as hai, ke, ki, ka, ne, par, aur, se, mein)"
+        )
+    return None
+
+
+def validate_hinglish_narration(text: str, *, label: str = "narration") -> None:
+    """Reject Devanagari or purely English narration in Hinglish mode."""
+    err = check_hinglish_narration(text)
+    if err is not None:
+        raise ValueError(f"{label} failed Hinglish validation: {err}")
+
+
 def _sanitize_intro_welcome(raw_intro: str, cfg: AppConfig) -> str:
     """Keep intro narration strictly a short welcome without topic previews."""
     cleaned = " ".join(raw_intro.split()).strip()
     channel = cfg.channel.channel
     fallback = (
-        f"नमस्कार, {channel.brand_badge} में आपका स्वागत है।"
+        f"Namaskar, {channel.brand_badge} mein aapka swagat hai."
         if cfg.channel.audio.language_mode == "hinglish_audio_en_text"
         else f"Welcome to {channel.name}."
     )
@@ -410,10 +532,14 @@ def assemble_episode_script(
     seen_story_ids: set[str] = set()
     beats: list[ScriptBeat] = []
 
+    is_hinglish = cfg.channel.audio.language_mode == "hinglish_audio_en_text"
+
     def _next_beat_id() -> str:
         return f"beat_{len(beats):02d}"
 
     intro_spoken = _sanitize_intro_welcome(draft.intro_narration, cfg)
+    if is_hinglish:
+        validate_hinglish_narration(intro_spoken, label="Intro beat")
     intro_screen = draft.intro_on_screen.strip() or channel.name
     intro_source = f"{channel.name} | Verified Sources"
     beats.append(
@@ -464,6 +590,11 @@ def assemble_episode_script(
                 else beat_draft.visual_type
             )
             beat_narration = beat_draft.narration.strip()
+            if is_hinglish:
+                validate_hinglish_narration(
+                    beat_narration,
+                    label=f"Story {story.id!r} beat {idx + 1}",
+                )
             beat_screen = beat_draft.on_screen_text.strip()
             beat_source = f"Source: {story.source_name}"
             stat_val = beat_draft.stat_value.strip() if beat_draft.stat_value else None
@@ -504,6 +635,8 @@ def assemble_episode_script(
             )
 
     outro_spoken = draft.outro_narration.strip()
+    if is_hinglish:
+        validate_hinglish_narration(outro_spoken, label="Outro beat")
     outro_screen = draft.outro_on_screen.strip()
     outro_source = "Verified Sources Listed in Description"
     beats.append(
@@ -752,6 +885,7 @@ def _apply_beat_edit(
     new_narration = input_fn("New narration (Enter to keep): ").strip()
     if new_narration:
         target.narration = new_narration
+        target.caption_text = new_narration
         if pronunciation is not None:
             target.tts_text = normalize_pronunciation(new_narration, pronunciation)
         else:

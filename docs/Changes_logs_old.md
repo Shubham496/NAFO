@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 21] - 2026-12-18 (Pipeline CLI Orchestrator & Direct Story-1 Start Without Opening Topic Preview — Task 6.1)
+- **Feature Added / Modified**:
+  - Implemented [`src/pipeline.py`](src/pipeline.py) (`run_pipeline`, `PipelineRunResult`, `PipelineStageRunners`, `resolve_run_date`, and `python -m src.pipeline` CLI) supporting both single-stage runs (`gather`, `script`, `tts`, `visuals`, `render`) and full daily runs (`--date YYYY-MM-DD`, halting cleanly at Stage 2 human review with exit code `2` unless approved via `--review`/`--approve` or `--allow-unapproved`).
+  - Removed the opening `intro` overview beat from [`src/scriptwriter.py`](src/scriptwriter.py) (`_LlmEpisodeDraft`, `build_scriptwriter_prompt`, `assemble_episode_script`, and `build_episode_metadata`) so episodes jump directly into Story 1 (at `00:00:00`) without speaking or previewing what today's news will cover.
+  - Added 3 unit tests in [`tests/test_pipeline.py`](tests/test_pipeline.py) and updated [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (54 total tests passing; `flake8` clean).
+  - Checked off **Task 6.1** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 6]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/pipeline.py`, `src/scriptwriter.py`, `tests/test_pipeline.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 2 `script.json` now starts directly with Story 1 (`beat_00` in section `story`) rather than a spoken `intro` preview beat, and `metadata.json` chapters start at `00:00:00` with Story 1's chapter title.
+- **Bugs Fixed**: Removed unwanted opening narration previewing what today's news covers.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 20] - 2026-12-18 (High-Contrast 1280x720 Episode Thumbnail Generator — Task 5.3, Phase 5 Complete)
 - **Feature Added / Modified**:
   - Implemented [`src/thumbnail.py`](src/thumbnail.py) (`generate_episode_thumbnail`, `render_collage_thumbnail`, `render_hero_thumbnail`, `select_thumbnail_visuals`, `build_thumbnail_kicker`, `build_hero_headline`, and `python -m src.thumbnail` CLI) generating `1280x720` RGB PNG thumbnails (`output/YYYY-MM-DD/thumbnail.png`) using only verified local episode visuals from `manifest.json` (or `visuals/` fallback) and the active NAFO theme.

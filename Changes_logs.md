@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 38] - 2026-12-19 (Shorts 0.5s Lead Delay & Channel-Branded Outro End-Card)
+- **Feature Added / Modified**:
+  - Updated `render_beat_card` in [`src/cards.py`](src/cards.py) so `chapter_card` beats with `section in {"intro", "outro"}` render the logo-bearing channel branding card (`_render_intro_welcome_card`).
+  - Updated [`src/social_export.py`](src/social_export.py) (`export_story_short`, `_select_beats_for_shorts_cap`, `_prepend_silence_to_wav`, `_write_silence_wav`, `_build_shorts_outro_beat`) to prepend a `0.5s` (`_SHORTS_LEAD_DELAY_SEC`) silence delay to the Short's opening beat WAV (shifting its `speech_windows` by `+0.5s` in `audio/timings.json`) and append a `1.8s` (`_SHORTS_OUTRO_SEC`) channel-branded `beat_outro` end-card (`1080x1920` NAFO logo + subscribe CTA, capped with story beats to stay `<= 59.0s`), plus writing `visuals/visuals.json`.
+  - Updated [`tests/test_social_export.py`](tests/test_social_export.py) to verify the `0.5s` lead delay, shifted speech windows, and `beat_outro` branding card (`77` total tests passing; `flake8` and `black --check` clean), and exported 4 Shorts + 4 IG carousels into `output/2026-12-19_test/social/`.
+  - Archived `[Entry 23]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/cards.py`, `src/social_export.py`, `tests/test_social_export.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Each exported Short under `social/shorts/<idx>_<story_id>/` now includes a `0.5s` audio lead-in delay and a trailing `beat_outro` branding card.
+- **Bugs Fixed**: Prevented Shorts from starting speech abruptly at `0.000s` and ending without channel branding.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 37] - 2026-12-19 (Per-Stage Manifests for Parallel Stages 3 & 4 and Stage 3 Contract Docs — T-C1 & T-A3)
 - **Feature Added / Modified**:
   - Added `VisualsManifest` (`visuals/visuals.json`) in [`src/schemas.py`](src/schemas.py) and isolated Stages 3 and 4 so [`src/tts.py`](src/tts.py) (`generate_tts_for_episode` -> `(timings_report, timings_path)`) writes only `audio/timings.json` and [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode` -> `(assets, visuals_manifest, visuals_path)`) writes only `visuals/visuals.json`, with neither stage touching `manifest.json` or the other's artifact (**T-C1**).
@@ -189,22 +202,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/assembler.py`, `src/visuals.py`, `tests/test_assembler.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Stage 4 resolves photos for all `briefing_16x9` story/context beats; Stage 5 renders `16:9` story/context beats in 50/50 split-frame.
 - **Bugs Fixed**: Fixed substring collision in `_UNSAFE_LICENSE_MARKERS` where `"nc"`/`"nd"` falsely blocked `"Open Government Licence"` and `"GODL-India"`.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 23] - 2026-12-18 (YouTube 16:9 Primary Default, Clean Studio Backdrops, Photo-First Story Openings & 16:9 Stock Resolution Fix)
-- **Feature Added / Modified**:
-  - Switched default [`config/channel.yaml`](config/channel.yaml) `video.style_preset` to `"briefing_16x9"` (`1920x1080` YouTube landscape) and added `--preset` / `--output-dir` support to [`src/pipeline.py`](src/pipeline.py) so separate Instagram/Shorts renders (`--preset mews_9x16`) automatically write to `output/YYYY-MM-DD/instagram/` without overwriting YouTube outputs.
-  - Replaced `_draw_grid_backdrop` in [`src/cards.py`](src/cards.py) with a clean dark studio backdrop (removing check/square grid lines and fixing the non-composited `draw.ellipse` bug that produced opaque yellow/maroon blobs on RGB export).
-  - Updated [`src/scriptwriter.py`](src/scriptwriter.py) (`build_scriptwriter_prompt` and `assemble_episode_script`) so the opening beat of every story starts directly on `stock_photo` instead of `headline_card`/`chapter_card` intro cards.
-  - Upgraded `briefing_16x9` lower-third overlays in [`src/assembler.py`](src/assembler.py) to match the `2026-12-15` reference video with crisp white highlight-strip headlines and category+chapter kickers.
-  - Fixed `16:9` stock resolution matching in [`src/visuals.py`](src/visuals.py) (`target_visual_specs` `min_height=600` matching `1080x720` catalog assets, Unsplash `raw` `&w=1600` HD URLs, `_broaden_stock_query` 2–3 word retries, and per-episode `rate_limited_providers` skipping after Pixabay `429`/rate-limit responses).
-  - Regenerated & verified the `2026-12-18` YouTube `16:9` episode (`output/2026-12-18/final.mp4`, `79.36s`, `1920x1080`, `h264_amf`, `18.72 MB`, `thumbnail.png` 4-panel collage, `captions.srt`).
-  - Updated unit tests across [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py), [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py), and [`tests/test_pipeline.py`](tests/test_pipeline.py) (54 total tests passing; `flake8` clean), and archived `[Entry 8]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `config/channel.yaml`, `src/cards.py`, `src/scriptwriter.py`, `src/assembler.py`, `src/visuals.py`, `src/pipeline.py`, `tests/test_cards_and_qa.py`, `tests/test_scriptwriter.py`, `tests/test_pipeline.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Default `video.style_preset` is now `"briefing_16x9"`; Instagram `--preset mews_9x16` renders isolate into `output/YYYY-MM-DD/instagram/`.
-- **Bugs Fixed**: Removed check-grid square lines and opaque ellipse blobs in Pillow cards; fixed Pixabay `429` loop & Unsplash `1080x720` rejection on `16:9` stock lookups.
 - **Breaking Changes**: None.
 
 ---

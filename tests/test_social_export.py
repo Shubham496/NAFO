@@ -25,7 +25,13 @@ from src.social_export import (
     export_episode_social,
     extract_story_groups,
 )
-from src.tts import BeatAudioTiming, TtsTimingsReport, _pcm_to_wav_bytes
+from src.tts import (
+    BeatAudioTiming,
+    SpeechWindow,
+    TtsTimingsReport,
+    _pcm_to_wav_bytes,
+    measure_wav_duration,
+)
 
 
 def _tone_wav(path: Path, duration_sec: float, freq_hz: float = 440.0) -> None:
@@ -322,6 +328,7 @@ def test_export_episode_social_carousels_and_shorts_end_to_end(
                 sample_rate=24000,
                 channels=1,
                 tts_model="gemini-3.8-flash-tts",
+                speech_windows=[SpeechWindow(start_sec=0.1, end_sec=0.9, rms=5000.0)],
             ),
             BeatAudioTiming(
                 beat_id="beat_02",
@@ -372,6 +379,28 @@ def test_export_episode_social_carousels_and_shorts_end_to_end(
     native_card = Path(short1.output_dir) / "visuals" / "beat_02.png"
     with Image.open(native_card) as card_img:
         assert card_img.size == (1080, 1920)
+
+    # Verify 0.5s lead delay on beat_01 WAV + shifted speech window + branding outro.
+    short_dir = Path(short1.output_dir)
+    assert measure_wav_duration(short_dir / "audio" / "beat_01.wav") == pytest.approx(
+        1.5, abs=0.02
+    )
+    short_timings = TtsTimingsReport.model_validate_json(
+        (short_dir / "audio" / "timings.json").read_text(encoding="utf-8")
+    )
+    assert short_timings.beats[0].speech_windows[0].start_sec == pytest.approx(
+        0.6, abs=0.01
+    )
+    assert short_timings.beats[-1].beat_id == "beat_outro"
+    short_script = EpisodeScript.model_validate_json(
+        (short_dir / "script.json").read_text(encoding="utf-8")
+    )
+    assert short_script.beats[-1].section == "outro"
+    assert short_script.beats[-1].visual_type == "chapter_card"
+    outro_card = short_dir / "visuals" / "beat_outro.png"
+    with Image.open(outro_card) as outro_img:
+        assert outro_img.size == (1080, 1920)
+    assert short1.duration_sec == pytest.approx(4.9, abs=0.25)
 
     # Check 1080x1350 (4:5) IG carousel slides.
     post1 = report.posts[0]

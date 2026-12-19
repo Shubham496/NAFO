@@ -748,7 +748,7 @@ def render_beat_card(
     split_parts = _split_timeline_parts(beat)
     if split_parts and beat.visual_type in {"stat_card", "quote_card", "headline_card"}:
         img = render_timeline_split_card(beat, active_theme, width, height, split_parts)
-    elif beat.visual_type == "chapter_card" and beat.section == "intro":
+    elif beat.visual_type == "chapter_card" and beat.section in {"intro", "outro"}:
         img = _render_intro_welcome_card(
             beat, active_theme, width, height, cfg.project_root
         )

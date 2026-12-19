@@ -10,6 +10,7 @@ and resolved stock visuals from ``output/YYYY-MM-DD/manifest.json`` to emit:
 from __future__ import annotations
 
 import argparse
+from array import array
 from datetime import date, datetime
 from pathlib import Path
 from typing import Callable, Optional
@@ -30,11 +31,14 @@ from src.config_loader import AppConfig, load_config
 from src.gather import resolve_timezone
 from src.schemas import (
     BeatTiming,
+    CardSpec,
     EpisodeManifest,
     EpisodeScript,
     ScriptBeat,
     StorySourceRef,
     VideoEncoder,
+    VisualAsset,
+    VisualsManifest,
 )
 from src.scriptwriter import require_approved_script
 from src.theme import (
@@ -43,11 +47,21 @@ from src.theme import (
     best_contrast_text,
     hex_to_rgb,
 )
-from src.tts import TtsTimingsReport, concat_beat_wavs
+from src.tts import (
+    BeatAudioTiming,
+    SpeechWindow,
+    TtsTimingsReport,
+    concat_beat_wavs,
+    measure_wav_duration,
+    read_wav_pcm,
+    write_wav_pcm,
+)
 
 _POST_W = 1080
 _POST_H = 1350
 _SHORTS_MAX_SEC = 59.0
+_SHORTS_LEAD_DELAY_SEC = 0.5
+_SHORTS_OUTRO_SEC = 1.8
 
 
 class StoryShortExport(BaseModel):
@@ -151,8 +165,11 @@ def _select_beats_for_shorts_cap(
     beats: list[ScriptBeat],
     timing_by_id: dict[str, BeatTiming],
     gap_between_beats: float,
+    *,
+    reserve_sec: float = 0.0,
 ) -> list[ScriptBeat]:
     """Keep story beats within the 60-second YouTube Shorts cap."""
+    budget = max(5.0, _SHORTS_MAX_SEC - max(0.0, reserve_sec))
     selected: list[ScriptBeat] = []
     total = 0.0
     for idx, beat in enumerate(beats):
@@ -160,11 +177,56 @@ def _select_beats_for_shorts_cap(
         if bt is None:
             continue
         extra = bt.duration_sec + (gap_between_beats if idx > 0 else 0.0)
-        if selected and total + extra > _SHORTS_MAX_SEC:
+        if selected and total + extra > budget:
             break
         selected.append(beat)
         total += extra
     return selected
+
+
+def _prepend_silence_to_wav(src_wav: Path, dst_wav: Path, delay_sec: float) -> float:
+    """Copy ``src_wav`` to ``dst_wav`` with ``delay_sec`` of leading silence."""
+    samples, sample_rate, _ = read_wav_pcm(src_wav)
+    pad_count = max(0, int(round(delay_sec * sample_rate)))
+    padded = array("h", [0] * pad_count)
+    padded.extend(samples)
+    write_wav_pcm(dst_wav, padded, sample_rate)
+    return measure_wav_duration(dst_wav)
+
+
+def _write_silence_wav(
+    dst_wav: Path, duration_sec: float, sample_rate: int = 24000
+) -> float:
+    """Write a silent mono 16-bit PCM WAV of ``duration_sec`` seconds."""
+    count = max(1, int(round(duration_sec * sample_rate)))
+    write_wav_pcm(dst_wav, array("h", [0] * count), sample_rate)
+    return measure_wav_duration(dst_wav)
+
+
+def _build_shorts_outro_beat(cfg: AppConfig) -> ScriptBeat:
+    """Create the channel-branded outro end-card beat for a Short."""
+    channel = cfg.channel.channel
+    sub = "Subscribe for Daily Verified Briefings"
+    source_lbl = f"{channel.brand_badge} | {channel.name}"
+    narration = (
+        f"Verified news ke liye {channel.brand_badge} ko subscribe karein."
+        if cfg.channel.audio.language_mode == "hinglish_audio_en_text"
+        else f"Subscribe to {channel.name} for daily verified briefings."
+    )
+    return ScriptBeat(
+        beat_id="beat_outro",
+        section="outro",
+        chapter_title=channel.name,
+        category=channel.brand_badge,
+        narration=narration,
+        tts_text=narration,
+        caption_text=narration,
+        on_screen_headline=sub,
+        visual_type="chapter_card",
+        card=CardSpec(headline=sub, source_label=source_lbl),
+        on_screen_source=source_lbl,
+        motion="static",
+    )
 
 
 def export_story_short(
@@ -183,8 +245,16 @@ def export_story_short(
 ) -> StoryShortExport:
     """Export one ``1080x1920`` ``mews_9x16`` MP4 clip for a single story."""
     timing_by_id = {b.beat_id: b for b in parent_manifest.beats}
+    reserve_sec = (
+        _SHORTS_LEAD_DELAY_SEC
+        + _SHORTS_OUTRO_SEC
+        + cfg.channel.audio.gap_between_stories_sec
+    )
     capped_beats = _select_beats_for_shorts_cap(
-        story_beats, timing_by_id, cfg.channel.audio.gap_between_beats_sec
+        story_beats,
+        timing_by_id,
+        cfg.channel.audio.gap_between_beats_sec,
+        reserve_sec=reserve_sec,
     )
     if not capped_beats:
         raise ValueError(f"No timed beats available for story {ref.story_id!r}")
@@ -195,6 +265,9 @@ def export_story_short(
     audio_dir.mkdir(parents=True, exist_ok=True)
     visuals_dir.mkdir(parents=True, exist_ok=True)
 
+    outro_beat = _build_shorts_outro_beat(cfg)
+    short_beats = [*capped_beats, outro_beat]
+
     story_script = EpisodeScript(
         run_date=parent_script.run_date,
         approved=True,
@@ -203,7 +276,7 @@ def export_story_short(
         voice=parent_script.voice,
         episode_title=ref.title,
         stories_used=[ref],
-        beats=capped_beats,
+        beats=short_beats,
     )
     story_script_path = story_dir / "script.json"
     story_script_path.write_text(
@@ -212,9 +285,22 @@ def export_story_short(
 
     story_manifest_beats: list[BeatTiming] = []
     beat_wav_pairs: list[tuple[ScriptBeat, Path]] = []
-    for beat in capped_beats:
+    shifted_first_dur: Optional[float] = None
+    sample_rate = 24000
+
+    for idx, beat in enumerate(capped_beats):
         parent_bt = timing_by_id[beat.beat_id]
-        wav_path = Path(parent_bt.audio_path)
+        src_wav = Path(parent_bt.audio_path)
+        if idx == 0:
+            wav_path = audio_dir / f"{beat.beat_id}.wav"
+            beat_dur = _prepend_silence_to_wav(
+                src_wav, wav_path, _SHORTS_LEAD_DELAY_SEC
+            )
+            _, sample_rate, _ = read_wav_pcm(wav_path)
+            shifted_first_dur = beat_dur
+        else:
+            wav_path = src_wav
+            beat_dur = parent_bt.duration_sec
         beat_wav_pairs.append((beat, wav_path))
 
         visual = parent_bt.visual_asset.model_copy(deep=True)
@@ -227,12 +313,36 @@ def export_story_short(
         story_manifest_beats.append(
             BeatTiming(
                 beat_id=beat.beat_id,
-                audio_path=parent_bt.audio_path,
-                duration_sec=parent_bt.duration_sec,
+                audio_path=str(wav_path),
+                duration_sec=beat_dur,
                 tts_model=parent_bt.tts_model,
                 visual_asset=visual,
             )
         )
+
+    outro_wav = audio_dir / f"{outro_beat.beat_id}.wav"
+    outro_dur = _write_silence_wav(outro_wav, _SHORTS_OUTRO_SEC, sample_rate)
+    outro_card = visuals_dir / f"{outro_beat.beat_id}.png"
+    outro_w, outro_h = render_beat_card(outro_beat, "mews_9x16", outro_card, cfg)
+    outro_visual = VisualAsset(
+        beat_id=outro_beat.beat_id,
+        local_path=str(outro_card),
+        provider="local_card",
+        license="Original Branded Card",
+        source_url="local",
+        width=outro_w,
+        height=outro_h,
+    )
+    beat_wav_pairs.append((outro_beat, outro_wav))
+    story_manifest_beats.append(
+        BeatTiming(
+            beat_id=outro_beat.beat_id,
+            audio_path=str(outro_wav),
+            duration_sec=outro_dur,
+            tts_model=None,
+            visual_asset=outro_visual,
+        )
+    )
 
     narration_wav = audio_dir / "narration_full.wav"
     total_dur = concat_beat_wavs(
@@ -244,10 +354,44 @@ def export_story_short(
 
     if parent_timings is not None:
         pt_by_id = {b.beat_id: b for b in parent_timings.beats}
-        sub_timings = [
-            pt_by_id[b.beat_id] for b in capped_beats if b.beat_id in pt_by_id
-        ]
+        sub_timings: list[BeatAudioTiming] = []
+        for idx, beat in enumerate(capped_beats):
+            pt = pt_by_id.get(beat.beat_id)
+            if pt is None:
+                break
+            if idx == 0 and shifted_first_dur is not None:
+                shifted_windows = [
+                    SpeechWindow(
+                        start_sec=round(w.start_sec + _SHORTS_LEAD_DELAY_SEC, 4),
+                        end_sec=round(w.end_sec + _SHORTS_LEAD_DELAY_SEC, 4),
+                        rms=w.rms,
+                    )
+                    for w in pt.speech_windows
+                ]
+                sub_timings.append(
+                    pt.model_copy(
+                        update={
+                            "audio_path": str(audio_dir / f"{beat.beat_id}.wav"),
+                            "duration_sec": shifted_first_dur,
+                            "speech_windows": shifted_windows,
+                        }
+                    )
+                )
+            else:
+                sub_timings.append(pt)
         if len(sub_timings) == len(capped_beats):
+            sub_timings.append(
+                BeatAudioTiming(
+                    beat_id=outro_beat.beat_id,
+                    story_id=None,
+                    audio_path=str(outro_wav),
+                    duration_sec=outro_dur,
+                    sample_rate=sample_rate,
+                    channels=1,
+                    tts_model="silence",
+                    speech_windows=[],
+                )
+            )
             report = TtsTimingsReport(
                 run_date=parent_script.run_date,
                 voice_id=parent_timings.voice_id,
@@ -260,6 +404,15 @@ def export_story_short(
             (audio_dir / "timings.json").write_text(
                 report.model_dump_json(indent=2), encoding="utf-8"
             )
+
+    visuals_manifest = VisualsManifest(
+        run_date=parent_script.run_date,
+        style_preset="mews_9x16",
+        assets=[b.visual_asset for b in story_manifest_beats],
+    )
+    (visuals_dir / "visuals.json").write_text(
+        visuals_manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
 
     story_manifest = EpisodeManifest(
         run_date=parent_script.run_date,

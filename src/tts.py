@@ -517,10 +517,16 @@ def split_pcm_by_dp_silences(
 
     peak_rms = max(envelope) or 1.0
     norm_energy = [val / peak_rms for val in envelope]
-    # Smooth over +/-2 frames so DP avoids cutting right against speech edges.
+    # Smooth over +/-2 frames (100ms) and +/-4 frames (180ms) so DP rejects
+    # active speech and prefers true inter-beat <short pause> gaps over brief dips.
     smooth_energy = [
         sum(norm_energy[max(0, idx - 2) : min(m, idx + 3)])
         / float(min(m, idx + 3) - max(0, idx - 2))
+        for idx in range(m)
+    ]
+    wide_energy = [
+        sum(norm_energy[max(0, idx - 4) : min(m, idx + 5)])
+        / float(min(m, idx + 5) - max(0, idx - 4))
         for idx in range(m)
     ]
 
@@ -532,45 +538,84 @@ def split_pcm_by_dp_silences(
 
     weights = [max(4, len(" ".join(t.split()))) for t in segment_texts]
     total_weight = float(sum(weights))
-    cum_fracs: list[float] = []
-    running = 0
-    for w in weights[:-1]:
-        running += w
-        cum_fracs.append(running / total_weight)
+    expected_frames = [w / total_weight * m for w in weights]
+    targets: list[float] = []
+    running = 0.0
+    for ef in expected_frames[:-1]:
+        running += ef
+        targets.append(running)
 
-    targets = [frac * m for frac in cum_fracs]
     avg_seg_frames = max(4.0, m / float(k))
     inf = 1e18
 
-    # Prefix-min DP across num_cuts = k - 1 boundaries.
     num_cuts = k - 1
     dp = [[inf] * m for _ in range(num_cuts)]
     back = [[-1] * m for _ in range(num_cuts)]
 
-    def _node_cost(cut_idx: int, frame_idx: int) -> float:
-        e_cost = (smooth_energy[frame_idx] ** 2) * 8.0
-        t_diff = (frame_idx - targets[cut_idx]) / avg_seg_frames
-        return e_cost + (t_diff * t_diff)
+    def _silence_cost(frame_idx: int) -> float:
+        return (smooth_energy[frame_idx] ** 2) * 300.0 + (
+            wide_energy[frame_idx] ** 2
+        ) * 120.0
 
-    for c in range(min_gap, m - min_gap * (num_cuts)):
-        dp[0][c] = _node_cost(0, c)
+    def _seg_cost(seg_len: float, exp_len: float) -> float:
+        diff = (seg_len - exp_len) / max(4.0, exp_len)
+        return 0.1 * (diff * diff)
+
+    def _glob_cost(cut_idx: int, frame_idx: int) -> float:
+        diff = (frame_idx - targets[cut_idx]) / avg_seg_frames
+        return 0.3 * (diff * diff)
+
+    for c in range(min_gap, m - min_gap * num_cuts):
+        dp[0][c] = (
+            _silence_cost(c)
+            + _seg_cost(float(c), expected_frames[0])
+            + (_glob_cost(0, c))
+        )
 
     for layer in range(1, num_cuts):
-        best_val = inf
-        best_pos = -1
         lo = min_gap * (layer + 1)
         hi = m - min_gap * (num_cuts - layer)
+        max_span = max(min_gap + 10, int(expected_frames[layer] * 3.0))
         for c in range(lo, hi):
-            prev_c = c - min_gap
-            if dp[layer - 1][prev_c] < best_val:
-                best_val = dp[layer - 1][prev_c]
-                best_pos = prev_c
-            if best_pos != -1:
-                dp[layer][c] = best_val + _node_cost(layer, c)
-                back[layer][c] = best_pos
+            p_lo = max(min_gap * layer, c - max_span)
+            p_hi = c - min_gap + 1
+            sc = _silence_cost(c)
+            gc = _glob_cost(layer, c)
+            best_val = inf
+            best_pos = -1
+            for p in range(p_lo, p_hi):
+                prev_val = dp[layer - 1][p]
+                if prev_val >= inf * 0.5:
+                    continue
+                val = (
+                    prev_val + sc + gc + _seg_cost(float(c - p), expected_frames[layer])
+                )
+                if val < best_val:
+                    best_val = val
+                    best_pos = p
+            if best_pos == -1 and p_lo > min_gap * layer:
+                for p in range(min_gap * layer, p_lo):
+                    prev_val = dp[layer - 1][p]
+                    if prev_val >= inf * 0.5:
+                        continue
+                    val = (
+                        prev_val
+                        + sc
+                        + gc
+                        + _seg_cost(float(c - p), expected_frames[layer])
+                    )
+                    if val < best_val:
+                        best_val = val
+                        best_pos = p
+            dp[layer][c] = best_val
+            back[layer][c] = best_pos
 
     last_layer = num_cuts - 1
-    best_last = min(range(m), key=lambda idx: dp[last_layer][idx])
+    best_last = min(
+        range(m),
+        key=lambda idx: dp[last_layer][idx]
+        + _seg_cost(float(m - idx), expected_frames[-1]),
+    )
     if dp[last_layer][best_last] >= inf * 0.5:
         cut_frames = [int(round(t)) for t in targets]
     else:

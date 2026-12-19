@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 24] - 2026-12-18 (50/50 Split-Frame 16:9 Layout, Green-Code Rejection & Official PD/CC Govt Visual Sourcing)
+- **Feature Added / Modified**:
+  - Integrated the approved **50/50 split-frame YouTube (`briefing_16x9`) layout** into [`src/assembler.py`](src/assembler.py) (`_render_split_left_overlay`, generalized `_build_motion_filter` `zone_w`/`pad_x`, and `render_chapter_segment`): `intro` (`00:00:00` logo welcome) and `outro` remain full-frame while all `story`/`context` beats with visual photos display the dark/maroon text panel on the left half (`0..half_w`) and Ken Burns animated photo on the right half (`half_w..width`), separated by a gold vertical divider and bottom gradient bar.
+  - Updated [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode`, `should_try_public_domain`, `_is_safe_commons_license`, `_search_wikimedia_commons`, `_DISALLOWED_VISUAL_TERMS`) to resolve right-half photos across all `16:9` story/context beats, expand commercial-safe Wikimedia Commons license support to government/report licenses (`OGL`, `GODL`, `PD-`, `CC0`, `CC-BY`, `CC-BY-SA` with boundary-safe `_UNSAFE_LICENSE_RE`), enable named region/institution PD lookups (`Japan`, `Jharkhand`, `Kolkata`, `Ministry`, `Court`, `Parliament`), and block generic green/matrix/computer code screens.
+  - Rejected `gcgves5h_ac` and `MPKQiDpMyqU` (`visual_ok=0`) in `assets/stock/catalog.db` and regenerated `output/2026-12-18/final.mp4` (`25.33 MB`, `79.36s`, `1920x1080`, `h264_amf`) + `thumbnail.png` (`1280x720` 4-panel collage) using clean server-room (`beat_03`) and security-dashboard (`beat_04`) visuals.
+  - Updated [`tests/test_assembler.py`](tests/test_assembler.py) and [`tests/test_visuals.py`](tests/test_visuals.py) (54 total tests passing; `flake8` clean), and archived `[Entry 9]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/assembler.py`, `src/visuals.py`, `tests/test_assembler.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 4 resolves photos for all `briefing_16x9` story/context beats; Stage 5 renders `16:9` story/context beats in 50/50 split-frame.
+- **Bugs Fixed**: Fixed substring collision in `_UNSAFE_LICENSE_MARKERS` where `"nc"`/`"nd"` falsely blocked `"Open Government Licence"` and `"GODL-India"`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 23] - 2026-12-18 (YouTube 16:9 Primary Default, Clean Studio Backdrops, Photo-First Story Openings & 16:9 Stock Resolution Fix)
 - **Feature Added / Modified**:
   - Switched default [`config/channel.yaml`](config/channel.yaml) `video.style_preset` to `"briefing_16x9"` (`1920x1080` YouTube landscape) and added `--preset` / `--output-dir` support to [`src/pipeline.py`](src/pipeline.py) so separate Instagram/Shorts renders (`--preset mews_9x16`) automatically write to `output/YYYY-MM-DD/instagram/` without overwriting YouTube outputs.

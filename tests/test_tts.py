@@ -260,6 +260,22 @@ def test_dp_silence_splitting_and_speech_windows(tmp_path: Path) -> None:
     assert windows[0].end_sec == pytest.approx(0.5, abs=0.05)
     assert windows[1].start_sec == pytest.approx(0.8, abs=0.05)
 
+    # Regression: slow first beat with an internal 0.14s pause must cut at
+    # the wider 0.45s inter-beat gap instead of cutting the sentence in half.
+    slow_pcm = array("h")
+    slow_pcm.extend(_tone_samples(1.1, rate=rate))
+    slow_pcm.extend(_silence_samples(0.14, rate=rate))
+    slow_pcm.extend(_tone_samples(1.2, rate=rate))
+    slow_pcm.extend(_silence_samples(0.45, rate=rate))
+    slow_pcm.extend(_tone_samples(1.8, rate=rate))
+    slow_texts = [
+        "Short text 44 percent slow speech",
+        "Much longer second beat narration with many extra words for weighting",
+    ]
+    slow_segs = split_pcm_by_dp_silences(slow_pcm, rate, slow_texts)
+    assert len(slow_segs) == 2
+    assert 2.40 <= len(slow_segs[0]) / rate <= 2.95
+
 
 def test_generate_tts_for_episode_gate_and_manifest_preservation(
     tmp_path: Path,

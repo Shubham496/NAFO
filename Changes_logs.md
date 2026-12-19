@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 39] - 2026-12-19 (DP Silence-Valley Fix for Mid-Beat Cuts & 9:16 Card Rendering Fix)
+- **Feature Added / Modified**:
+  - Updated `split_pcm_by_dp_silences` in [`src/tts.py`](src/tts.py) to combine `+/-2` frame (`100ms`) and `+/-4` frame (`180ms`) energy windows with strong active-speech penalties (`300.0 * smooth_energy^2 + 120.0 * wide_energy^2`) and segment-span + global-target cost (`0.1 * seg_err + 0.3 * glob_err`), preventing slow beats from splitting at brief internal pauses across story boundaries (`02_49064f389592` `beat_05` no longer cuts mid-sentence after *"44 percent"*).
+  - Updated [`src/social_export.py`](src/social_export.py) (`export_story_short`) to render `mews_9x16` branded cards natively whenever `beat.visual_type != "stock_photo"` (fixing `stat_card`/`quote_card` beats inherited with `16:9` Unsplash photos) and lowered the `mews_9x16` stat accent bar from `y=1130` to `y=1090` in [`src/assembler.py`](src/assembler.py) above the `SOURCE:` line.
+  - Added regression test in [`tests/test_tts.py`](tests/test_tts.py) and updated [`tests/test_social_export.py`](tests/test_social_export.py) (`77` total tests passing; `flake8` and `black --check` clean); re-split `batch_00.wav` (`0` extra TTS calls), re-rendered `output/2026-12-19_test/final.mp4` (`60.97s`, QA pass), and re-exported all 4 Shorts (`02_49064f389592` now `18.56s`).
+  - Archived `[Entry 24]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/tts.py`, `src/social_export.py`, `src/assembler.py`, `tests/test_tts.py`, `tests/test_social_export.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Fixed mid-beat DP audio cuts across story boundaries and un-rendered `16:9`-photo `stat_card`/`quote_card` beats in `9:16` Shorts.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 38] - 2026-12-19 (Shorts 0.5s Lead Delay & Channel-Branded Outro End-Card)
 - **Feature Added / Modified**:
   - Updated `render_beat_card` in [`src/cards.py`](src/cards.py) so `chapter_card` beats with `section in {"intro", "outro"}` render the logo-bearing channel branding card (`_render_intro_welcome_card`).
@@ -189,19 +202,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/tts.py`, `src/cards.py`, `src/assembler.py`, `src/scriptwriter.py`, `src/visuals.py`, `src/visual_qa.py`, `tests/test_tts.py`, `tests/test_cards_and_qa.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: Prevented modern glass office towers on wildlife/rural stories, eliminated 3.1s dead-air gap inside the Kolkata vendor story, and eliminated bare context-free yellow stat numbers (`"17"` -> `"17 YEARS"`).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 24] - 2026-12-18 (50/50 Split-Frame 16:9 Layout, Green-Code Rejection & Official PD/CC Govt Visual Sourcing)
-- **Feature Added / Modified**:
-  - Integrated the approved **50/50 split-frame YouTube (`briefing_16x9`) layout** into [`src/assembler.py`](src/assembler.py) (`_render_split_left_overlay`, generalized `_build_motion_filter` `zone_w`/`pad_x`, and `render_chapter_segment`): `intro` (`00:00:00` logo welcome) and `outro` remain full-frame while all `story`/`context` beats with visual photos display the dark/maroon text panel on the left half (`0..half_w`) and Ken Burns animated photo on the right half (`half_w..width`), separated by a gold vertical divider and bottom gradient bar.
-  - Updated [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode`, `should_try_public_domain`, `_is_safe_commons_license`, `_search_wikimedia_commons`, `_DISALLOWED_VISUAL_TERMS`) to resolve right-half photos across all `16:9` story/context beats, expand commercial-safe Wikimedia Commons license support to government/report licenses (`OGL`, `GODL`, `PD-`, `CC0`, `CC-BY`, `CC-BY-SA` with boundary-safe `_UNSAFE_LICENSE_RE`), enable named region/institution PD lookups (`Japan`, `Jharkhand`, `Kolkata`, `Ministry`, `Court`, `Parliament`), and block generic green/matrix/computer code screens.
-  - Rejected `gcgves5h_ac` and `MPKQiDpMyqU` (`visual_ok=0`) in `assets/stock/catalog.db` and regenerated `output/2026-12-18/final.mp4` (`25.33 MB`, `79.36s`, `1920x1080`, `h264_amf`) + `thumbnail.png` (`1280x720` 4-panel collage) using clean server-room (`beat_03`) and security-dashboard (`beat_04`) visuals.
-  - Updated [`tests/test_assembler.py`](tests/test_assembler.py) and [`tests/test_visuals.py`](tests/test_visuals.py) (54 total tests passing; `flake8` clean), and archived `[Entry 9]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/assembler.py`, `src/visuals.py`, `tests/test_assembler.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 4 resolves photos for all `briefing_16x9` story/context beats; Stage 5 renders `16:9` story/context beats in 50/50 split-frame.
-- **Bugs Fixed**: Fixed substring collision in `_UNSAFE_LICENSE_MARKERS` where `"nc"`/`"nd"` falsely blocked `"Open Government Licence"` and `"GODL-India"`.
 - **Breaking Changes**: None.
 
 ---

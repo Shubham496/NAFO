@@ -7,9 +7,9 @@ HTTP timeouts, ``429`` fail-fast handling, and 3-tier model fallback
 (``gemini-3.8-flash-tts`` -> ``gemini-3.8-flash-lite-tts`` ->
 ``gemini-3.1-flash-tts-preview``).
 
-Supports ``single_batch`` synthesis with dynamic-programming (DP) silence
+Splits ``single_batch`` synthesis with dynamic-programming (DP) silence
 splitting into per-beat WAV files, measures exact durations and RMS speech
-windows, and updates ``output/YYYY-MM-DD/manifest.json`` + ``audio/timings.json``.
+windows, and writes ``output/YYYY-MM-DD/audio/timings.json``.
 """
 
 from __future__ import annotations
@@ -38,14 +38,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.config_loader import AppConfig, load_config
 from src.gather import resolve_timezone
 from src.schemas import (
-    BeatTiming,
-    EpisodeManifest,
     EpisodeScript,
     LanguageMode,
     NormalizedLanguageMode,
     ScriptBeat,
     TtsStrategy,
-    VisualAsset,
 )
 from src.scriptwriter import require_approved_script
 
@@ -707,78 +704,6 @@ def concat_beat_wavs(
     return measure_wav_duration(output_path)
 
 
-def _update_episode_manifest(
-    manifest_path: Path,
-    script: EpisodeScript,
-    beat_timings: list[BeatAudioTiming],
-    total_duration_sec: float,
-    voice_id: str,
-    strategy: TtsStrategy,
-    cfg: AppConfig,
-) -> EpisodeManifest:
-    """Create or update ``output/YYYY-MM-DD/manifest.json`` with audio timings."""
-    existing_visuals: dict[str, VisualAsset] = {}
-    existing_video_path: Optional[str] = None
-    existing_thumb_path: Optional[str] = None
-    existing_captions_path: Optional[str] = None
-    existing_encoder = "h264_amf"
-
-    if manifest_path.is_file():
-        prev = EpisodeManifest.model_validate_json(
-            manifest_path.read_text(encoding="utf-8")
-        )
-        existing_visuals = {b.beat_id: b.visual_asset for b in prev.beats}
-        existing_video_path = prev.output_video_path
-        existing_thumb_path = prev.thumbnail_path
-        existing_captions_path = prev.captions_path
-        existing_encoder = prev.encoder
-
-    video = cfg.channel.video
-    is_long_form = script.style_preset == "briefing_16x9"
-    default_w = video.long_form_width if is_long_form else video.width
-    default_h = video.long_form_height if is_long_form else video.height
-    visuals_dir = manifest_path.parent / "visuals"
-
-    manifest_beats: list[BeatTiming] = []
-    for bt in beat_timings:
-        visual = existing_visuals.get(bt.beat_id)
-        if visual is None:
-            visual = VisualAsset(
-                beat_id=bt.beat_id,
-                local_path=str(visuals_dir / f"{bt.beat_id}.png"),
-                provider="local_card",
-                license="Pending Stage 4",
-                source_url="pending",
-                width=default_w,
-                height=default_h,
-            )
-        manifest_beats.append(
-            BeatTiming(
-                beat_id=bt.beat_id,
-                audio_path=bt.audio_path,
-                duration_sec=bt.duration_sec,
-                tts_model=bt.tts_model,
-                visual_asset=visual,
-            )
-        )
-
-    manifest = EpisodeManifest(
-        run_date=script.run_date,
-        style_preset=script.style_preset,
-        language_mode=script.language_mode,
-        voice_id=voice_id,
-        tts_strategy=strategy,
-        encoder=existing_encoder,
-        total_duration_sec=total_duration_sec,
-        output_video_path=existing_video_path,
-        thumbnail_path=existing_thumb_path,
-        captions_path=existing_captions_path,
-        beats=manifest_beats,
-    )
-    manifest_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
-    return manifest
-
-
 def _beat_tts_fingerprint(
     beat: ScriptBeat, voice_id: str, language_mode: LanguageMode
 ) -> str:
@@ -855,8 +780,8 @@ def generate_tts_for_episode(
     force: bool = False,
     client: Optional[genai.Client] = None,
     synthesizer: Optional[TtsSynthesizer] = None,
-) -> tuple[TtsTimingsReport, EpisodeManifest, Path, Path]:
-    """Run Stage 3 TTS generation, DP silence splitting, and manifest timing."""
+) -> tuple[TtsTimingsReport, Path]:
+    """Run Stage 3 TTS generation, DP silence splitting, and ``audio/timings.json``."""
     if allow_unapproved:
         if not script_path.is_file():
             raise FileNotFoundError(f"Script file not found: {script_path}")
@@ -982,18 +907,7 @@ def generate_tts_for_episode(
     )
     timings_path = audio_dir / "timings.json"
     timings_path.write_text(timings_report.model_dump_json(indent=2), encoding="utf-8")
-
-    manifest_path = target_dir / "manifest.json"
-    manifest = _update_episode_manifest(
-        manifest_path,
-        script,
-        beat_timings,
-        total_duration_sec,
-        voice_id,
-        strategy,
-        cfg,
-    )
-    return timings_report, manifest, timings_path, manifest_path
+    return timings_report, timings_path
 
 
 def main() -> None:
@@ -1030,7 +944,7 @@ def main() -> None:
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     script_path = episode_dir / "script.json"
 
-    report, manifest, timings_path, manifest_path = generate_tts_for_episode(
+    report, timings_path = generate_tts_for_episode(
         script_path=script_path,
         cfg=cfg,
         output_dir=episode_dir,
@@ -1043,7 +957,6 @@ def main() -> None:
         f"(total {report.total_duration_sec:.2f}s, voice={report.voice_id}) "
         f"-> {timings_path}"
     )
-    print(f"Updated manifest ({len(manifest.beats)} beats) -> {manifest_path}")
 
 
 if __name__ == "__main__":

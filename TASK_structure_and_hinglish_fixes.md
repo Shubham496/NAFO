@@ -36,7 +36,7 @@
   - Rename `agent.md` → `docs/CURRENT_STATE.md` (commands, verified technical patterns, session-start protocol only). Update every link and the "Where do I go" table in `GUIDE.md`. Use `git mv` to keep history.
   - **Done when**: the language-mode rule is written in full in exactly one place; `grep -r "agent.md"` finds no dead links.
 
-- [ ] **T-A3 — Document the real Stage 3 contract** *(do after T-C1)*
+- [x] **T-A3 — Document the real Stage 3 contract** *(do after T-C1)*
   - `docs/architecture.md` currently says Stage 3 outputs `audio/beat_*.wav`, but the briefing preset synthesizes **per story** (to save the 10 RPD quota) and then splits into beats (the "DP silence split" in `tests/test_tts.py`).
   - Describe: per-story synthesis → silence-based split into beat WAVs → measured durations in `audio/timings.json`. State split tolerances and what happens if the number of detected segments ≠ number of beats.
   - Add `timings.json` and `narration_full.wav` to the schemas section.
@@ -74,7 +74,7 @@
 
 ## Phase C — Schema & Artifact Contract Fixes
 
-- [ ] **T-C1 — Per-stage output files instead of a shared `manifest.json`**
+- [x] **T-C1 — Per-stage output files instead of a shared `manifest.json`**
   - Stages 3 and 4 may run in parallel and must not write the same file. New outputs: `audio/timings.json` (Stage 3), `visuals/visuals.json` (Stage 4). `assembler.py` merges them into the final `manifest.json` (Stage 5) with the same fields as today.
   - Provide a read-compat path so existing `output/YYYY-MM-DD/manifest.json` runs still render.
   - Tests: running Stage 3 and Stage 4 in either order yields identical merged manifests; no stage writes another stage's file.

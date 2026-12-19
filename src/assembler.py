@@ -39,6 +39,7 @@ from src.schemas import (
     ScriptBeat,
     StylePreset,
     VideoEncoder,
+    VisualsManifest,
 )
 from src.scriptwriter import require_approved_script
 from src.theme import (
@@ -47,7 +48,12 @@ from src.theme import (
     best_contrast_text,
     hex_to_rgb,
 )
-from src.tts import TtsTimingsReport, concat_beat_wavs, probe_audio_duration
+from src.tts import (
+    BeatAudioTiming,
+    TtsTimingsReport,
+    concat_beat_wavs,
+    probe_audio_duration,
+)
 
 _AUDIO_EXTS: tuple[str, ...] = (".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac")
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -968,6 +974,110 @@ def concat_chapters(chapter_mp4s: list[Path], output_video: Path) -> Path:
     return output_video
 
 
+def merge_stage_manifests(
+    script: EpisodeScript,
+    target_dir: Path,
+) -> tuple[EpisodeManifest, Optional[TtsTimingsReport]]:
+    """Merge Stage 3 ``audio/timings.json`` and Stage 4 ``visuals/visuals.json``.
+
+    Falls back to legacy ``output/YYYY-MM-DD/manifest.json`` when either
+    per-stage artifact is absent so pre-T-C1 episode folders still render.
+    """
+    manifest_path = target_dir / "manifest.json"
+    timings_path = target_dir / "audio" / "timings.json"
+    visuals_path = target_dir / "visuals" / "visuals.json"
+
+    timings_report = (
+        TtsTimingsReport.model_validate_json(timings_path.read_text(encoding="utf-8"))
+        if timings_path.is_file()
+        else None
+    )
+    visuals_manifest = (
+        VisualsManifest.model_validate_json(visuals_path.read_text(encoding="utf-8"))
+        if visuals_path.is_file()
+        else None
+    )
+    legacy_manifest = (
+        EpisodeManifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
+        if manifest_path.is_file()
+        else None
+    )
+
+    if timings_report is None and legacy_manifest is None:
+        raise FileNotFoundError(f"Stage 3 timings not found: {timings_path}")
+    if visuals_manifest is None and legacy_manifest is None:
+        raise FileNotFoundError(f"Stage 4 visuals manifest not found: {visuals_path}")
+
+    if timings_report is not None:
+        audio_by_id: dict[str, BeatAudioTiming | BeatTiming] = {
+            b.beat_id: b for b in timings_report.beats
+        }
+    else:
+        assert legacy_manifest is not None
+        audio_by_id = {b.beat_id: b for b in legacy_manifest.beats}
+
+    if visuals_manifest is not None:
+        visual_by_id = {a.beat_id: a for a in visuals_manifest.assets}
+    else:
+        assert legacy_manifest is not None
+        visual_by_id = {b.beat_id: b.visual_asset for b in legacy_manifest.beats}
+
+    merged_beats: list[BeatTiming] = []
+    for beat in script.beats:
+        if beat.beat_id not in audio_by_id:
+            continue
+        aud = audio_by_id[beat.beat_id]
+        vis = visual_by_id.get(beat.beat_id)
+        if vis is None:
+            raise ValueError(
+                f"Beat {beat.beat_id!r} present in Stage 3 timings but missing "
+                f"from Stage 4 visuals ({visuals_path})"
+            )
+        merged_beats.append(
+            BeatTiming(
+                beat_id=beat.beat_id,
+                audio_path=aud.audio_path,
+                duration_sec=aud.duration_sec,
+                tts_model=aud.tts_model,
+                visual_asset=vis,
+            )
+        )
+
+    if not merged_beats:
+        raise ValueError("No aligned beats found across Stage 3/4 manifests")
+
+    sum_durations = sum(b.duration_sec for b in merged_beats)
+    if timings_report is not None:
+        total_sec = max(timings_report.total_duration_sec, sum_durations)
+        voice_id = timings_report.voice_id
+        voice_style = timings_report.voice_style_prompt
+        tts_strategy = timings_report.tts_strategy
+    else:
+        assert legacy_manifest is not None
+        total_sec = max(legacy_manifest.total_duration_sec, sum_durations)
+        voice_id = legacy_manifest.voice_id
+        voice_style = legacy_manifest.voice_style_prompt
+        tts_strategy = legacy_manifest.tts_strategy
+
+    manifest = EpisodeManifest(
+        run_date=script.run_date,
+        style_preset=script.style_preset,
+        language_mode=script.language_mode,
+        voice_id=voice_id,
+        voice_style_prompt=voice_style,
+        tts_strategy=tts_strategy,
+        encoder=legacy_manifest.encoder if legacy_manifest else "h264_amf",
+        total_duration_sec=total_sec,
+        output_video_path=(
+            legacy_manifest.output_video_path if legacy_manifest else None
+        ),
+        thumbnail_path=legacy_manifest.thumbnail_path if legacy_manifest else None,
+        captions_path=legacy_manifest.captions_path if legacy_manifest else None,
+        beats=merged_beats,
+    )
+    return manifest, timings_report
+
+
 def assemble_episode(
     script_path: Path,
     cfg: AppConfig,
@@ -989,19 +1099,8 @@ def assemble_episode(
 
     target_dir = output_dir or script_path.parent
     manifest_path = target_dir / "manifest.json"
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"Stage 3/4 manifest not found: {manifest_path}")
-    manifest = EpisodeManifest.model_validate_json(
-        manifest_path.read_text(encoding="utf-8")
-    )
-
+    manifest, timings_report = merge_stage_manifests(script, target_dir)
     audio_dir = target_dir / "audio"
-    timings_path = audio_dir / "timings.json"
-    timings_report = (
-        TtsTimingsReport.model_validate_json(timings_path.read_text(encoding="utf-8"))
-        if timings_path.is_file()
-        else None
-    )
 
     slots = build_beat_slots(script, manifest, cfg)
     if not slots:

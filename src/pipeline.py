@@ -3,9 +3,10 @@
 Coordinates the decoupled stages under ``output/YYYY-MM-DD/``:
   - ``gather``  -> Stage 1: ``stories.json``
   - ``script``  -> Stage 2: ``script.json`` + ``metadata.json`` (+ review gate)
-  - ``tts``     -> Stage 3: ``audio/*.wav``, ``audio/timings.json``, ``manifest.json``
-  - ``visuals`` -> Stage 4: ``visuals/*``, ``manifest.json``
-  - ``render``  -> Stage 5: ``final.mp4``, ``captions.srt``, ``thumbnail.png``
+  - ``tts``     -> Stage 3: ``audio/*.wav``, ``audio/timings.json``
+  - ``visuals`` -> Stage 4: ``visuals/*``, ``visuals/visuals.json``
+  - ``render``  -> Stage 5: ``manifest.json``, ``final.mp4``, ``captions.srt``,
+                   ``thumbnail.png``
   - ``all``     -> Full daily pipeline honoring the Stage 2 human approval gate
 
 Supports both ``python -m src.pipeline --stage <stage> --date YYYY-MM-DD`` and
@@ -197,12 +198,12 @@ def _run_tts(
     }
     if force_tts:
         tts_kwargs["force"] = True
-    report, _, timings_path, manifest_path = runners.tts_fn(**tts_kwargs)
+    report, timings_path = runners.tts_fn(**tts_kwargs)
     print(
         f"[tts] {len(report.beats)} beats ({report.total_duration_sec:.2f}s, "
         f"voice={report.voice_id}) -> {timings_path}"
     )
-    return {"timings": str(timings_path), "manifest": str(manifest_path)}
+    return {"timings": str(timings_path)}
 
 
 def _run_visuals(
@@ -213,14 +214,14 @@ def _run_visuals(
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
     script_path = episode_dir / "script.json"
-    assets, _, manifest_path = runners.visuals_fn(
+    assets, _, visuals_path = runners.visuals_fn(
         script_path=script_path,
         cfg=cfg,
         output_dir=episode_dir,
         allow_unapproved=allow_unapproved,
     )
-    print(f"[visuals] resolved {len(assets)} assets -> {manifest_path}")
-    return {"manifest": str(manifest_path)}
+    print(f"[visuals] resolved {len(assets)} assets -> {visuals_path}")
+    return {"visuals": str(visuals_path)}
 
 
 def _run_render(
@@ -254,6 +255,7 @@ def _run_render(
         f"encoder={manifest.encoder}), {srt_path}, {thumb_path}"
     )
     return {
+        "manifest": str(episode_dir / "manifest.json"),
         "video": str(final_mp4),
         "captions": str(srt_path),
         "thumbnail": str(thumb_path),

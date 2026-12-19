@@ -13,12 +13,9 @@ from PIL import Image
 
 from src.config_loader import AppConfig, load_config
 from src.schemas import (
-    BeatTiming,
-    EpisodeManifest,
     EpisodeScript,
     ScriptBeat,
     StorySourceRef,
-    VisualAsset,
 )
 from src.stock_catalog import StockCatalog
 from src.visuals import (
@@ -200,7 +197,7 @@ def test_pool_diversity_fetches_fresh_when_local_pool_too_small(tmp_path: Path) 
         return httpx.Response(404, json={})
 
     client = httpx.Client(transport=httpx.MockTransport(_handler))
-    assets, manifest, _ = resolve_visuals_for_episode(
+    assets, visuals_manifest, visuals_path = resolve_visuals_for_episode(
         script_path,
         cfg,
         output_dir=ep_dir,
@@ -214,9 +211,11 @@ def test_pool_diversity_fetches_fresh_when_local_pool_too_small(tmp_path: Path) 
     # Must pick the concrete viaduct (202), NOT suspension (201) and NOT rotate (10).
     assert stock_asset.source_url == "https://pixabay.com/photos/202/"
     assert Path(stock_asset.local_path).is_file()
+    assert visuals_path == ep_dir / "visuals" / "visuals.json"
+    assert not (ep_dir / "manifest.json").exists()
     with StockCatalog(stock_root) as cat:
         assert cat.stats()["usable"] == 2
-        assert len(manifest.beats) == 2
+        assert len(visuals_manifest.assets) == 2
 
 
 def test_local_pool_used_without_api_when_diverse_and_preserves_audio(
@@ -252,49 +251,12 @@ def test_local_pool_used_without_api_when_diverse_and_preserves_audio(
         )
         cat._conn.commit()
 
-    # Pre-seed Stage 3 manifest audio timings that must be preserved.
-    pre_manifest = EpisodeManifest(
-        run_date=date(2026, 12, 18),
-        style_preset="briefing_16x9",
-        language_mode="hi_audio_en_text",
-        voice_id="Puck",
-        total_duration_sec=8.5,
-        beats=[
-            BeatTiming(
-                beat_id="beat_00",
-                audio_path=str(ep_dir / "audio" / "beat_00.wav"),
-                duration_sec=3.2,
-                tts_model="gemini-3.8-flash-tts",
-                visual_asset=VisualAsset(
-                    beat_id="beat_00",
-                    local_path="pending",
-                    provider="local_card",
-                    license="Pending Stage 4",
-                    source_url="pending",
-                    width=1920,
-                    height=1080,
-                ),
-            ),
-            BeatTiming(
-                beat_id="beat_01",
-                audio_path=str(ep_dir / "audio" / "beat_01.wav"),
-                duration_sec=4.8,
-                tts_model="gemini-3.8-flash-tts",
-                visual_asset=VisualAsset(
-                    beat_id="beat_01",
-                    local_path="pending",
-                    provider="local_card",
-                    license="Pending Stage 4",
-                    source_url="pending",
-                    width=1920,
-                    height=1080,
-                ),
-            ),
-        ],
-    )
-    (ep_dir / "manifest.json").write_text(
-        pre_manifest.model_dump_json(indent=2), encoding="utf-8"
-    )
+    # Pre-seed Stage 3 audio/timings.json; Stage 4 must leave it untouched.
+    audio_dir = ep_dir / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    timings_path = audio_dir / "timings.json"
+    pre_timings_raw = json.dumps({"schema_version": 2, "sentinel": "keep"}, indent=2)
+    timings_path.write_text(pre_timings_raw, encoding="utf-8")
 
     # Create two beats requesting the same query; both must get distinct assets.
     beats = _make_script(approved=True).beats
@@ -328,7 +290,7 @@ def test_local_pool_used_without_api_when_diverse_and_preserves_audio(
         return httpx.Response(500)
 
     client = httpx.Client(transport=httpx.MockTransport(_fail_if_called))
-    assets, manifest, _ = resolve_visuals_for_episode(
+    assets, visuals_manifest, visuals_path = resolve_visuals_for_episode(
         script_path,
         cfg,
         output_dir=ep_dir,
@@ -341,9 +303,10 @@ def test_local_pool_used_without_api_when_diverse_and_preserves_audio(
     b1 = next(a for a in assets if a.beat_id == "beat_01")
     b2 = next(a for a in assets if a.beat_id == "beat_02")
     assert b1.source_url != b2.source_url
-    mb1 = next(b for b in manifest.beats if b.beat_id == "beat_01")
-    assert mb1.duration_sec == 4.8
-    assert mb1.tts_model == "gemini-3.8-flash-tts"
+    assert visuals_path.is_file()
+    assert len(visuals_manifest.assets) == 3
+    assert timings_path.read_text(encoding="utf-8") == pre_timings_raw
+    assert not (ep_dir / "manifest.json").exists()
 
 
 def test_public_domain_commons_named_bridge_and_license_filter(

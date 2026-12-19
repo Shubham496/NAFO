@@ -11,8 +11,8 @@ Resolves ``stock_photo`` beats in an approved ``script.json`` by:
    anti-mockup, and structural subtype filtering (e.g., rejecting suspension
    bridge images when a concrete/viaduct/arch bridge is discussed).
 4. Registering downloaded assets in ``assets/stock/`` + ``catalog.db``, staging
-   episode copies in ``output/YYYY-MM-DD/visuals/``, and updating
-   ``output/YYYY-MM-DD/manifest.json``.
+   episode copies in ``output/YYYY-MM-DD/visuals/``, and writing
+   ``output/YYYY-MM-DD/visuals/visuals.json``.
 """
 
 from __future__ import annotations
@@ -34,11 +34,10 @@ from src.config_loader import AppConfig, load_config
 from src.gather import resolve_timezone
 from src.schemas import (
     AssetProvider,
-    BeatTiming,
-    EpisodeManifest,
     EpisodeScript,
     ScriptBeat,
     VisualAsset,
+    VisualsManifest,
 )
 from src.scriptwriter import require_approved_script
 from src.stock_catalog import (
@@ -984,9 +983,7 @@ def resolve_stock_image_for_beat(
             catalog.mark_used(chosen_rec.id)
             episode_used_ids.add(chosen_rec.id)
             story_seen.add(chosen_rec.id)
-            staged = _stage_episode_visual(
-                src_file, episode_visuals_dir, beat.beat_id
-            )
+            staged = _stage_episode_visual(src_file, episode_visuals_dir, beat.beat_id)
             return VisualAsset(
                 beat_id=beat.beat_id,
                 local_path=str(staged),
@@ -1018,9 +1015,7 @@ def resolve_stock_image_for_beat(
         )
         if not rel.eligible:
             continue
-        existing = catalog.get_by_provider_asset(
-            cand.provider, cand.provider_asset_id
-        )
+        existing = catalog.get_by_provider_asset(cand.provider, cand.provider_asset_id)
         if existing is not None and existing.id in episode_used_ids:
             continue
         if existing is not None and not existing.visual_ok:
@@ -1156,9 +1151,7 @@ def resolve_stock_image_for_beat(
         catalog.mark_used(chosen_rec.id)
         episode_used_ids.add(chosen_rec.id)
         story_seen.add(chosen_rec.id)
-        staged = _stage_episode_visual(
-            src_file, episode_visuals_dir, beat.beat_id
-        )
+        staged = _stage_episode_visual(src_file, episode_visuals_dir, beat.beat_id)
         return VisualAsset(
             beat_id=beat.beat_id,
             local_path=str(staged),
@@ -1196,8 +1189,8 @@ def resolve_visuals_for_episode(
     enable_qa: bool = True,
     enable_vision_qa: bool = True,
     vision_checker: Optional[VisionQaFn] = None,
-) -> tuple[list[VisualAsset], EpisodeManifest, Path]:
-    """Resolve stock assets, render branded cards, and update ``manifest.json``."""
+) -> tuple[list[VisualAsset], VisualsManifest, Path]:
+    """Resolve stock assets, render cards, and write ``visuals/visuals.json``."""
     if allow_unapproved:
         if not script_path.is_file():
             raise FileNotFoundError(f"Script file not found: {script_path}")
@@ -1274,85 +1267,16 @@ def resolve_visuals_for_episode(
         if owns_client:
             client.close()
 
-    manifest_path = target_dir / "manifest.json"
-    manifest = _merge_visuals_into_manifest(
-        manifest_path, script, assets, target_dir, cfg
-    )
-    return assets, manifest, manifest_path
-
-
-def _merge_visuals_into_manifest(
-    manifest_path: Path,
-    script: EpisodeScript,
-    assets: list[VisualAsset],
-    target_dir: Path,
-    cfg: AppConfig,
-) -> EpisodeManifest:
-    """Persist resolved ``VisualAsset`` records into ``manifest.json``."""
-    prev_audio: dict[str, BeatTiming] = {}
-    existing_total: Optional[float] = None
-    existing_video: Optional[str] = None
-    existing_thumb: Optional[str] = None
-    existing_captions: Optional[str] = None
-    existing_strategy = "single_batch"
-    existing_encoder = "h264_amf"
-    existing_voice = script.voice
-
-    if manifest_path.is_file():
-        prev = EpisodeManifest.model_validate_json(
-            manifest_path.read_text(encoding="utf-8")
-        )
-        prev_audio = {b.beat_id: b for b in prev.beats}
-        existing_total = prev.total_duration_sec
-        existing_video = prev.output_video_path
-        existing_thumb = prev.thumbnail_path
-        existing_captions = prev.captions_path
-        existing_strategy = prev.tts_strategy
-        existing_encoder = prev.encoder
-        existing_voice = prev.voice_id
-
-    audio_dir = target_dir / "audio"
-    beats_out: list[BeatTiming] = []
-    for asset in assets:
-        prev_beat = prev_audio.get(asset.beat_id)
-        beats_out.append(
-            BeatTiming(
-                beat_id=asset.beat_id,
-                audio_path=(
-                    prev_beat.audio_path
-                    if prev_beat is not None
-                    else str(audio_dir / f"{asset.beat_id}.wav")
-                ),
-                duration_sec=(
-                    prev_beat.duration_sec if prev_beat is not None else 4.0
-                ),
-                tts_model=prev_beat.tts_model if prev_beat is not None else None,
-                visual_asset=asset,
-            )
-        )
-
-    sum_durations = sum(b.duration_sec for b in beats_out)
-    total_sec = (
-        max(existing_total, sum_durations)
-        if existing_total is not None
-        else sum_durations
-    )
-
-    manifest = EpisodeManifest(
+    visuals_path = visuals_dir / "visuals.json"
+    visuals_manifest = VisualsManifest(
         run_date=script.run_date,
         style_preset=script.style_preset,
-        language_mode=script.language_mode,
-        voice_id=existing_voice,
-        tts_strategy=existing_strategy,  # type: ignore[arg-type]
-        encoder=existing_encoder,  # type: ignore[arg-type]
-        total_duration_sec=total_sec,
-        output_video_path=existing_video,
-        thumbnail_path=existing_thumb,
-        captions_path=existing_captions,
-        beats=beats_out,
+        assets=assets,
     )
-    manifest_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
-    return manifest
+    visuals_path.write_text(
+        visuals_manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+    return assets, visuals_manifest, visuals_path
 
 
 def main() -> None:
@@ -1374,15 +1298,11 @@ def main() -> None:
 
     cfg = load_config()
     tz = resolve_timezone(cfg.channel.channel.timezone)
-    run_date = (
-        date.fromisoformat(args.date)
-        if args.date
-        else datetime.now(tz).date()
-    )
+    run_date = date.fromisoformat(args.date) if args.date else datetime.now(tz).date()
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     script_path = episode_dir / "script.json"
 
-    assets, manifest, manifest_path = resolve_visuals_for_episode(
+    assets, visuals_manifest, visuals_path = resolve_visuals_for_episode(
         script_path=script_path,
         cfg=cfg,
         output_dir=episode_dir,
@@ -1390,8 +1310,8 @@ def main() -> None:
     )
     stock_count = sum(1 for a in assets if a.provider != "local_card")
     print(
-        f"Resolved {len(assets)} visual assets ({stock_count} stock/PD, "
-        f"{len(assets) - stock_count} local cards) -> {manifest_path}"
+        f"Resolved {len(visuals_manifest.assets)} visual assets ({stock_count} "
+        f"stock/PD, {len(assets) - stock_count} local cards) -> {visuals_path}"
     )
 
 

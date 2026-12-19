@@ -108,17 +108,20 @@ def _make_fake_runners(
             f"tts:{kwargs.get('allow_unapproved')}:{kwargs.get('allow_english')}"
         )
         timings_path = output_dir / "audio" / "timings.json"
-        manifest_path = output_dir / "manifest.json"
         report = SimpleNamespace(
             beats=[SimpleNamespace(beat_id="beat_00")],
             total_duration_sec=4.2,
             voice_id="Puck",
         )
-        return report, None, timings_path, manifest_path
+        return report, timings_path
 
     def _visuals(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
         calls.append(f"visuals:{kwargs.get('allow_unapproved')}")
-        return [SimpleNamespace(beat_id="beat_00")], None, output_dir / "manifest.json"
+        return (
+            [SimpleNamespace(beat_id="beat_00")],
+            None,
+            output_dir / "visuals" / "visuals.json",
+        )
 
     def _assemble(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
         calls.append(f"assemble:{kwargs.get('preferred_encoder')}")
@@ -390,9 +393,7 @@ def test_pipeline_reuse_script_skips_gather_and_forwards_force_tts(
                 total_duration_sec=4.2,
                 voice_id="Puck",
             ),
-            None,
             output_dir / "audio" / "timings.json",
-            output_dir / "manifest.json",
         )
 
     runners.tts_fn = _tts_capture

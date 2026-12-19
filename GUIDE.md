@@ -110,8 +110,8 @@ TubeProject/
 │       ├── stories.json             # Raw deduplicated news items from Stage 1
 │       ├── script.json              # Approved beat-by-beat script & source URLs
 │       ├── audio/                   # Per-beat WAVs (beat_01.wav ...), narration_full.wav & timings.json
-│       ├── visuals/                 # Sourced stock photos & rendered headline cards
-│       ├── manifest.json            # Asset attribution, licenses & exact beat timings
+│       ├── visuals/                 # Sourced stock photos, rendered cards & visuals.json
+│       ├── manifest.json            # Merged Stage 5 asset attribution & beat timings
 │       ├── captions.srt             # Synced subtitles
 │       ├── thumbnail.png            # 1280x720 thumbnail
 │       ├── metadata.json            # YouTube title, description, chapters & tags

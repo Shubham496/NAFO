@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 37] - 2026-12-19 (Per-Stage Manifests for Parallel Stages 3 & 4 and Stage 3 Contract Docs — T-C1 & T-A3)
+- **Feature Added / Modified**:
+  - Added `VisualsManifest` (`visuals/visuals.json`) in [`src/schemas.py`](src/schemas.py) and isolated Stages 3 and 4 so [`src/tts.py`](src/tts.py) (`generate_tts_for_episode` -> `(timings_report, timings_path)`) writes only `audio/timings.json` and [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode` -> `(assets, visuals_manifest, visuals_path)`) writes only `visuals/visuals.json`, with neither stage touching `manifest.json` or the other's artifact (**T-C1**).
+  - Added `merge_stage_manifests` in [`src/assembler.py`](src/assembler.py) (called by `assemble_episode`) to merge `audio/timings.json` + `visuals/visuals.json` into `output/YYYY-MM-DD/manifest.json` regardless of Stage 3/4 execution order, with legacy read-compat fallback for pre-T-C1 `manifest.json`-only directories, and updated [`src/pipeline.py`](src/pipeline.py) (`_run_tts`, `_run_visuals`, `_run_render`) and [`GUIDE.md`](GUIDE.md).
+  - Documented the Stage 3 batched/per-story synthesis, `O(K * M)` DP silence-split tolerances (`hop_ms=20`, `min_segment_sec=0.5`, segment count mismatch fallbacks), `trim_pcm_silence`, `audio/narration_full.wav`, `audio/timings.json`, and `visuals/visuals.json` schemas in [`docs/architecture.md`](docs/architecture.md) (**T-A3**).
+  - Updated [`tests/test_tts.py`](tests/test_tts.py), [`tests/test_visuals.py`](tests/test_visuals.py), and [`tests/test_pipeline.py`](tests/test_pipeline.py) and added `test_stage3_and_stage4_order_independent_and_isolated` in [`tests/test_assembler.py`](tests/test_assembler.py) (`77` total tests passing; `flake8` and `black --check` on modified files clean).
+  - Checked off **T-C1** and **T-A3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 22]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/schemas.py`, `src/tts.py`, `src/visuals.py`, `src/assembler.py`, `src/pipeline.py`, `docs/architecture.md`, `GUIDE.md`, `tests/test_tts.py`, `tests/test_visuals.py`, `tests/test_pipeline.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 3 writes `audio/timings.json`, Stage 4 writes `visuals/visuals.json`, and Stage 5 merges both into `manifest.json` (while preserving legacy `manifest.json` read compatibility).
+- **Bugs Fixed**: Eliminated Stage 3/Stage 4 race condition on shared `manifest.json`.
+- **Breaking Changes**: `generate_tts_for_episode` now returns `(TtsTimingsReport, Path)` and `resolve_visuals_for_episode` returns `(list[VisualAsset], VisualsManifest, Path)`.
+
+---
+
 ## [Entry 36] - 2026-12-19 (Stage 2 Scriptwriter Roman-Script Hinglish Prompt, Validator & Caption Sync — T-B2)
 - **Feature Added / Modified**:
   - Updated [`src/scriptwriter.py`](src/scriptwriter.py) (`build_scriptwriter_prompt`, `_LlmBeatDraft`, `_LlmEpisodeDraft`, `_INTRO_PREVIEW_RE`, `_sanitize_intro_welcome`, `_apply_beat_edit`) so `hinglish_audio_en_text` generates natural Roman-script Hinglish narration (`10-18 words`, ~3–6s per beat) with 3 few-shot Hinglish examples while keeping numbers, names, organizations, technical terms, and all on-screen fields (`on_screen_text`, `chapter_title`, `category`, `stat_value`, `stat_label`, `visual_query`, `on_screen_source`) in crisp English and setting `caption_text` to the Hinglish narration (including during interactive review edits).
@@ -191,20 +205,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `config/channel.yaml`, `src/cards.py`, `src/scriptwriter.py`, `src/assembler.py`, `src/visuals.py`, `src/pipeline.py`, `tests/test_cards_and_qa.py`, `tests/test_scriptwriter.py`, `tests/test_pipeline.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Default `video.style_preset` is now `"briefing_16x9"`; Instagram `--preset mews_9x16` renders isolate into `output/YYYY-MM-DD/instagram/`.
 - **Bugs Fixed**: Removed check-grid square lines and opaque ellipse blobs in Pillow cards; fixed Pixabay `429` loop & Unsplash `1080x720` rejection on `16:9` stock lookups.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 22] - 2026-12-18 (Branded Logo Intro Welcome Screen & Welcome-Only Intro Narration)
-- **Feature Added / Modified**:
-  - Restored the `section="intro"` beat (`beat_00`) at `00:00:00` in [`src/scriptwriter.py`](src/scriptwriter.py) (`_LlmEpisodeDraft`, `build_scriptwriter_prompt`, `assemble_episode_script`, `build_episode_metadata`) so stories do not start at `00:00:00`.
-  - Added `_sanitize_intro_welcome` and prompt rule `Welcome-Only Intro (No Topic Preview)` so the spoken intro is strictly a brief channel welcome greeting (e.g., `"नमस्कार, NAFO में आपका स्वागत है।"`) and automatically strips/replaces any phrasing that lists or previews what today's news will cover.
-  - Added `ensure_logo_badge` and `_render_intro_welcome_card` to [`src/cards.py`](src/cards.py) so `section="intro"` renders a dedicated welcome screen featuring the centered channel logo ([`assets/brand/logo_badge.png`](assets/brand/logo_badge.png)), accent bar, welcome title, and brand footer for both `16:9` and `9:16`.
-  - Updated [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) and [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py) to verify welcome-only intro sanitization, `00:00:00` `"Intro"` chapter, and centered logo compositing (54 total tests passing; `flake8` clean).
-  - Archived `[Entry 7]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) to preserve the 15-entry rolling window.
-- **Files Affected**: `src/cards.py`, `src/scriptwriter.py`, `tests/test_cards_and_qa.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 2 `script.json` starts at `beat_00` (`section="intro"`) with welcome-only narration and `00:00:00 Intro` chapter; Stage 4 renders the logo welcome screen for `section="intro"`.
-- **Bugs Fixed**: Restored branded `00:00` intro screen with channel logo while preventing spoken previews of today's stories.
 - **Breaking Changes**: None.
 
 ---

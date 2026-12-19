@@ -4,6 +4,7 @@ Defines the serialized JSON contracts passed between decoupled pipeline stages
 under ``output/YYYY-MM-DD/``:
   - ``stories.json`` (``StoriesBundle``, ``StoryItem``)
   - ``script.json`` (``EpisodeScript``, ``ScriptBeat``, ``StorySourceRef``)
+  - ``visuals.json`` (``VisualsManifest``, ``VisualAsset``)
   - ``manifest.json`` (``EpisodeManifest``, ``BeatTiming``, ``VisualAsset``)
 """
 
@@ -418,6 +419,17 @@ class VisualAsset(BaseModel):
     def _non_blank(cls, value: str, info: object) -> str:
         field_name = getattr(info, "field_name", "field")
         return _require_non_blank(value, str(field_name))
+
+
+class VisualsManifest(BaseModel):
+    """Stage 4 output schema written to ``output/YYYY-MM-DD/visuals/visuals.json``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: int = Field(default=2, ge=1)
+    run_date: date
+    style_preset: StylePreset = "briefing_16x9"
+    assets: list[VisualAsset] = Field(min_length=1)
 
 
 class BeatTiming(BaseModel):

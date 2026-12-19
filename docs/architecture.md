@@ -18,14 +18,14 @@
 [Stage 2: scriptwriter.py] (6:05 - 6:15 PM + Human Fact Check)
    stories.json        ──> output/YYYY-MM-DD/script.json + metadata.json
                                 │
-[Stage 3: tts.py]         (6:15 - 6:22 PM)
-   script.json + config/pronunciation.json ──> audio/beat_*.wav + durations
+[Stage 3: tts.py]         (6:15 - 6:22 PM, parallelizable with Stage 4)
+   script.json + config/pronunciation.json ──> audio/batch_*.wav -> DP split -> audio/beat_*.wav + audio/narration_full.wav + audio/timings.json
                                 │
 [Stage 4: visuals.py]     (6:15 - 6:25 PM, parallelizable with Stage 3)
-   script.json + Pexels/Pixabay + Pillow   ──> visuals/beat_*.png + manifest.json
+   script.json + Pexels/Pixabay + Pillow   ──> visuals/* + visuals/visuals.json
                                 │
 [Stage 5: assembler.py]   (6:25 - 6:35 PM)
-   audio/* + visuals/* + assets/music/*    ──> final.mp4 + captions.srt
+   timings.json + visuals.json + assets/music/* ──> manifest.json + final.mp4 + captions.srt
                                 │
 [Stage 6: thumbnail.py & QA/Upload] (6:35 - 6:45 PM QA -> 7:00 PM Publish)
    script.json + visuals/*                 ──> thumbnail.png -> Scheduled Upload
@@ -82,8 +82,26 @@ Upload-ready YouTube metadata generated alongside `script.json`:
 - `language_mode`: `"hinglish_audio_en_text"` | `"en_audio_en_text"`
 - `privacy_status`: enforced `"private"` (scheduled at `19:00` IST after human QA)
 
-### `manifest.json` (Stages 3–5 Output)
-Audit log & exact timeline used by `ffmpeg`:
+### `audio/timings.json` & `audio/narration_full.wav` (Stage 3 Output)
+Stage 3 synthesizes uncached beats cleanly in batches (`strategy="single_batch"` by default, joining beats with `" <short pause> <short pause> "` up to `1800` chars / `18` beats per API call to conserve the `10 RPD` free-tier TTS quota; or `per_segment` for single-beat calls), then splits each `audio/batch_XX.wav` (`24 kHz` mono `s16le` PCM) into per-beat WAVs via dynamic programming (`split_pcm_by_dp_silences`):
+- **DP Silence Split & Tolerances**: Computes a `20 ms` RMS envelope (`hop_ms=20`) smoothed across `+/-2` frames and solves an `O(K * M)` prefix-min DP for `K - 1` cuts, balancing silence-valley energy (`8.0 * smooth_energy^2`) against proportional spoken-text length targets with `min_segment_sec=0.5` minimum spacing (clamped to `(m - 1) // K` for shorter clips).
+- **Segment Count Mismatch / Fallback**: The DP splitter always emits **exactly `K` segments** matching the `K` beats in the batch (`len(segments) == len(batch)`). If the buffer is ultra-short (`m < 2 * K`), it falls back to uniform sample slicing; if no finite DP path satisfies `min_segment_sec`, it falls back to cutting directly at the proportional text-length target positions.
+- **Boundary Trim & Full Concat**: `trim_pcm_silence` strips multi-second boundary dead air (threshold `max(120.0, peak_rms * 0.08)`, preserving `0.06s` lead and `0.10s` tail) before writing `audio/beat_XX.wav` and caching per-beat SHA-256 fingerprints in `audio/tts_cache.json`. `concat_beat_wavs` stitches all beats into `audio/narration_full.wav` with `gap_between_beats_sec` (`0.15s`) and `gap_between_stories_sec` (`0.45s`) silence gaps, measuring exact durations via `wave` stdlib (falling back to `ffprobe`).
+- **`audio/timings.json` (`TtsTimingsReport`)**:
+  - `schema_version`: integer (`2` current; `1`/omitted legacy)
+  - `run_date`, `voice_id`, `voice_style_prompt`, `language_mode`, `tts_strategy`
+  - `total_duration_sec`: measured duration of `audio/narration_full.wav`
+  - `full_audio_path`: path to `audio/narration_full.wav`
+  - `beats[]` (`BeatAudioTiming`): `beat_id`, `story_id`, `audio_path`, `duration_sec`, `sample_rate`, `channels`, `tts_model`, `speech_windows[]` (`start_sec`, `end_sec`, `rms`)
+
+### `visuals/visuals.json` (Stage 4 Output)
+Isolated Stage 4 visual resolution artifact (`VisualsManifest`, never touches `audio/timings.json` or `manifest.json`):
+- `schema_version`: integer (`2` current)
+- `run_date`, `style_preset`
+- `assets[]` (`VisualAsset`): `beat_id`, `local_path`, `provider` (`"pixabay"` | `"unsplash"` | `"pexels"` | `"public_domain"` | `"local_card"`), `license`, `source_url`, `width`, `height`, `story_source_url`
+
+### `manifest.json` (Stage 5 Merged Output)
+Merged by Stage 5 (`assembler.py`: `merge_stage_manifests`) from `audio/timings.json` + `visuals/visuals.json` (with read-compat fallback to pre-existing `manifest.json` when either per-stage artifact is absent):
 - `schema_version`: integer (`2` current; `1`/omitted legacy)
 - `voice_id`: prebuilt Gemini TTS speaker name (e.g., `"Puck"`, or custom `GEMINI_TTS_VOICE_ID` when configured)
 - `voice_style_prompt`: optional TTS style instruction if applied

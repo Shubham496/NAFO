@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 22] - 2026-12-18 (Branded Logo Intro Welcome Screen & Welcome-Only Intro Narration)
+- **Feature Added / Modified**:
+  - Restored the `section="intro"` beat (`beat_00`) at `00:00:00` in [`src/scriptwriter.py`](src/scriptwriter.py) (`_LlmEpisodeDraft`, `build_scriptwriter_prompt`, `assemble_episode_script`, `build_episode_metadata`) so stories do not start at `00:00:00`.
+  - Added `_sanitize_intro_welcome` and prompt rule `Welcome-Only Intro (No Topic Preview)` so the spoken intro is strictly a brief channel welcome greeting (e.g., `"नमस्कार, NAFO में आपका स्वागत है।"`) and automatically strips/replaces any phrasing that lists or previews what today's news will cover.
+  - Added `ensure_logo_badge` and `_render_intro_welcome_card` to [`src/cards.py`](src/cards.py) so `section="intro"` renders a dedicated welcome screen featuring the centered channel logo ([`assets/brand/logo_badge.png`](assets/brand/logo_badge.png)), accent bar, welcome title, and brand footer for both `16:9` and `9:16`.
+  - Updated [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) and [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py) to verify welcome-only intro sanitization, `00:00:00` `"Intro"` chapter, and centered logo compositing (54 total tests passing; `flake8` clean).
+  - Archived `[Entry 7]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) to preserve the 15-entry rolling window.
+- **Files Affected**: `src/cards.py`, `src/scriptwriter.py`, `tests/test_cards_and_qa.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 2 `script.json` starts at `beat_00` (`section="intro"`) with welcome-only narration and `00:00:00 Intro` chapter; Stage 4 renders the logo welcome screen for `section="intro"`.
+- **Bugs Fixed**: Restored branded `00:00` intro screen with channel logo while preventing spoken previews of today's stories.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 21] - 2026-12-18 (Pipeline CLI Orchestrator & Direct Story-1 Start Without Opening Topic Preview — Task 6.1)
 - **Feature Added / Modified**:
   - Implemented [`src/pipeline.py`](src/pipeline.py) (`run_pipeline`, `PipelineRunResult`, `PipelineStageRunners`, `resolve_run_date`, and `python -m src.pipeline` CLI) supporting both single-stage runs (`gather`, `script`, `tts`, `visuals`, `render`) and full daily runs (`--date YYYY-MM-DD`, halting cleanly at Stage 2 human review with exit code `2` unless approved via `--review`/`--approve` or `--allow-unapproved`).

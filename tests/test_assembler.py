@@ -17,6 +17,7 @@ from src.assembler import (
     build_beat_slots,
     export_srt_captions,
     group_slots_into_chapters,
+    merge_stage_manifests,
     mix_episode_audio,
 )
 from src.cards import render_beat_card
@@ -430,3 +431,146 @@ def test_assemble_episode_end_to_end_and_gate(tmp_path: Path) -> None:
     assert "Audio: aac" in info
     # Verify 16:9 story beats rendered the 50/50 left-half text overlay.
     assert (ep_dir / "render" / "beat_01_left.png").is_file()
+
+
+def test_stage3_and_stage4_order_independent_and_isolated(tmp_path: Path) -> None:
+    """Stages 3 & 4 write separate files and yield identical merged manifests."""
+    from src.tts import generate_tts_for_episode
+    from src.visuals import resolve_visuals_for_episode
+
+    cfg = load_config()
+    cfg = cfg.model_copy(
+        update={
+            "project_root": tmp_path,
+            "env": cfg.env.model_copy(
+                update={
+                    "GEMINI_API_KEY": None,
+                    "PEXELS_API_KEY": None,
+                    "PIXABAY_API_KEY": None,
+                    "UNSPLASH_ACCESS_KEY": None,
+                }
+            ),
+        }
+    )
+    script = EpisodeScript(
+        run_date=date(2026, 12, 18),
+        approved=True,
+        style_preset="briefing_16x9",
+        language_mode="hinglish_audio_en_text",
+        voice="Puck",
+        episode_title="Parallel Stage Manifest Test",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Deal Signed",
+                source_name="The Hindu",
+                url="https://example.com/s1",
+            )
+        ],
+        beats=[
+            ScriptBeat(
+                beat_id="beat_00",
+                section="intro",
+                chapter_title="Welcome",
+                category="NAFO",
+                narration="Namaskar, NAFO mein aapka swagat hai.",
+                on_screen_text="News & Facts Only",
+                visual_type="chapter_card",
+                visual_query="News & Facts Only",
+                on_screen_source="NAFO | Verified Sources",
+                motion="static",
+            ),
+            ScriptBeat(
+                beat_id="beat_01",
+                story_id="s1",
+                section="context",
+                chapter_title="Deal Impact",
+                category="ECONOMY",
+                narration="Yeh deal 25 percent share ko cover karti hai.",
+                on_screen_text="Covers 25% Share",
+                visual_type="stat_card",
+                visual_query="Deal Share",
+                stat_value="25% Share",
+                stat_label="Market Coverage",
+                on_screen_source="Source: The Hindu",
+                source_url="https://example.com/s1",
+                motion="static",
+            ),
+        ],
+    )
+
+    rate = 24000
+    pcm = array("h")
+    for _ in range(int(0.6 * rate)):
+        pcm.append(1200)
+    for _ in range(int(0.25 * rate)):
+        pcm.append(0)
+    for _ in range(int(0.7 * rate)):
+        pcm.append(1200)
+    wav_bytes = _pcm_to_wav_bytes(pcm, rate)
+
+    def _fake_synth(
+        _text: str, _voice: str, _custom: bool, _cfg: AppConfig
+    ) -> tuple[bytes, str]:
+        return wav_bytes, "gemini-3.8-flash-tts"
+
+    stock_root = tmp_path / "stock"
+
+    # Order A: Stage 3 (tts) -> Stage 4 (visuals)
+    dir_a = tmp_path / "run_a"
+    dir_a.mkdir(parents=True)
+    script_a = dir_a / "script.json"
+    script_a.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    _, timings_a = generate_tts_for_episode(
+        script_a, cfg, output_dir=dir_a, synthesizer=_fake_synth
+    )
+    assert timings_a == dir_a / "audio" / "timings.json"
+    assert not (dir_a / "visuals" / "visuals.json").exists()
+    assert not (dir_a / "manifest.json").exists()
+
+    _, _, visuals_a = resolve_visuals_for_episode(
+        script_a, cfg, output_dir=dir_a, stock_root=stock_root, enable_vision_qa=False
+    )
+    assert visuals_a == dir_a / "visuals" / "visuals.json"
+    assert not (dir_a / "manifest.json").exists()
+
+    # Order B: Stage 4 (visuals) -> Stage 3 (tts)
+    dir_b = tmp_path / "run_b"
+    dir_b.mkdir(parents=True)
+    script_b = dir_b / "script.json"
+    script_b.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    _, _, visuals_b = resolve_visuals_for_episode(
+        script_b, cfg, output_dir=dir_b, stock_root=stock_root, enable_vision_qa=False
+    )
+    assert visuals_b == dir_b / "visuals" / "visuals.json"
+    assert not (dir_b / "audio" / "timings.json").exists()
+    assert not (dir_b / "manifest.json").exists()
+
+    _, timings_b = generate_tts_for_episode(
+        script_b, cfg, output_dir=dir_b, synthesizer=_fake_synth
+    )
+    assert timings_b == dir_b / "audio" / "timings.json"
+    assert not (dir_b / "manifest.json").exists()
+
+    merged_a, rep_a = merge_stage_manifests(script, dir_a)
+    merged_b, rep_b = merge_stage_manifests(script, dir_b)
+    assert rep_a is not None and rep_b is not None
+
+    norm_a = merged_a.model_dump_json(indent=2).replace(
+        str(dir_a).replace("\\", "\\\\"), "<EP>"
+    )
+    norm_b = merged_b.model_dump_json(indent=2).replace(
+        str(dir_b).replace("\\", "\\\\"), "<EP>"
+    )
+    assert norm_a == norm_b
+
+    # Stage 5 assemble_episode writes manifest.json from timings.json + visuals.json.
+    final_manifest, final_mp4, srt_path = assemble_episode(
+        script_a, cfg, output_dir=dir_a, preferred_encoder="libx264"
+    )
+    assert (dir_a / "manifest.json").is_file()
+    assert final_mp4.is_file()
+    assert srt_path.is_file()
+    assert final_manifest.output_video_path == str(final_mp4)

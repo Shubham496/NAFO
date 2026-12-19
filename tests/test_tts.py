@@ -14,11 +14,11 @@ import pytest
 
 from src.config_loader import AppConfig, load_config
 from src.schemas import (
-    EpisodeManifest,
     EpisodeScript,
     ScriptBeat,
     StorySourceRef,
     VisualAsset,
+    VisualsManifest,
 )
 from src.tts import (
     _pcm_to_wav_bytes,
@@ -282,34 +282,28 @@ def test_generate_tts_for_episode_gate_and_manifest_preservation(
         approved_script.model_dump_json(indent=2), encoding="utf-8"
     )
 
-    # Pre-seed manifest.json with a Stage 4 visual_asset to verify preservation.
-    existing_visual = VisualAsset(
-        beat_id="beat_01",
-        local_path=str(ep_dir / "visuals" / "beat_01.png"),
-        provider="pixabay",
-        license="Pixabay Content License",
-        source_url="https://pixabay.com/photos/test-123/",
-        width=1920,
-        height=1080,
-    )
-    pre_manifest = EpisodeManifest(
+    # Pre-seed Stage 4 visuals/visuals.json to verify Stage 3 never touches it
+    # and never writes manifest.json.
+    vis_dir = ep_dir / "visuals"
+    vis_dir.mkdir(parents=True, exist_ok=True)
+    visuals_path = vis_dir / "visuals.json"
+    pre_visuals = VisualsManifest(
         run_date=date(2026, 12, 18),
         style_preset="briefing_16x9",
-        language_mode="hi_audio_en_text",
-        voice_id="Puck",
-        total_duration_sec=10.0,
-        beats=[
-            {
-                "beat_id": "beat_01",
-                "audio_path": "pending.wav",
-                "duration_sec": 3.0,
-                "visual_asset": existing_visual,
-            }
+        assets=[
+            VisualAsset(
+                beat_id="beat_01",
+                local_path=str(vis_dir / "beat_01.png"),
+                provider="pixabay",
+                license="Pixabay Content License",
+                source_url="https://pixabay.com/photos/test-123/",
+                width=1920,
+                height=1080,
+            )
         ],
     )
-    (ep_dir / "manifest.json").write_text(
-        pre_manifest.model_dump_json(indent=2), encoding="utf-8"
-    )
+    pre_visuals_raw = pre_visuals.model_dump_json(indent=2)
+    visuals_path.write_text(pre_visuals_raw, encoding="utf-8")
 
     # Mock single_batch synthesizer returning 3 tones separated by silences.
     rate = 24000
@@ -329,7 +323,7 @@ def test_generate_tts_for_episode_gate_and_manifest_preservation(
         synth_calls.append((text, voice_id, is_custom))
         return batch_wav, "gemini-3.8-flash-tts"
 
-    report, manifest, timings_path, manifest_path = generate_tts_for_episode(
+    report, timings_path = generate_tts_for_episode(
         unapproved_path,
         cfg,
         output_dir=ep_dir,
@@ -340,19 +334,16 @@ def test_generate_tts_for_episode_gate_and_manifest_preservation(
     assert len(synth_calls) == 1
     assert "<short pause>" in synth_calls[0][0]
     assert synth_calls[0][1] == "Puck"
+    assert timings_path == ep_dir / "audio" / "timings.json"
     assert timings_path.is_file()
-    assert manifest_path.is_file()
+    assert not (ep_dir / "manifest.json").exists()
+    assert visuals_path.read_text(encoding="utf-8") == pre_visuals_raw
     assert Path(report.full_audio_path).is_file()
     assert len(report.beats) == 3
-    assert len(manifest.beats) == 3
-    assert all(Path(b.audio_path).is_file() for b in manifest.beats)
-    assert all(b.duration_sec > 0.5 for b in manifest.beats)
-    # Existing Stage 4 visual metadata for beat_01 was preserved.
-    beat_01 = next(b for b in manifest.beats if b.beat_id == "beat_01")
-    assert beat_01.visual_asset.provider == "pixabay"
-    assert beat_01.visual_asset.source_url == "https://pixabay.com/photos/test-123/"
+    assert all(Path(b.audio_path).is_file() for b in report.beats)
+    assert all(b.duration_sec > 0.5 for b in report.beats)
     # Total duration includes inter-beat / inter-story silence gaps.
-    assert manifest.total_duration_sec > sum(b.duration_sec for b in manifest.beats)
+    assert report.total_duration_sec > sum(b.duration_sec for b in report.beats)
 
     # Verify trim_pcm_silence strips >2s trailing silence down to ~0.16s padding.
     from src.tts import trim_pcm_silence

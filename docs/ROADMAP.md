@@ -46,7 +46,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 ### Phase A: Documentation Consistency
 - [x] **T-A1**: Reconcile project status across docs so `docs/ROADMAP.md` is the single status source and test/file counts match reality.
 - [x] **T-A2**: Consolidate invariants into `AGENTS.md` and rename `agent.md` -> `docs/CURRENT_STATE.md` with updated links.
-- [ ] **T-A3**: Document the real Stage 3 contract (`timings.json`, `narration_full.wav`, per-story synthesis + DP silence split) in `docs/architecture.md` *(do after T-C1)*.
+- [x] **T-A3**: Document the real Stage 3 contract (`timings.json`, `narration_full.wav`, per-story synthesis + DP silence split) in `docs/architecture.md` *(do after T-C1)*.
 
 ### Phase B: Hinglish Language Mode
 - [x] **T-B1**: Add `hinglish_audio_en_text` default in `config/channel.yaml`, `src/config_loader.py`, `src/schemas.py`, and `AGENTS.md`, keeping `hi_audio_en_text` as a deprecated alias with warning.
@@ -56,7 +56,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [ ] **T-B5**: Audit and remove or justify the Devanagari/headless-Edge rendering dependency.
 
 ### Phase C: Schema & Artifact Contract Fixes
-- [ ] **T-C1**: Separate Stage 3 (`audio/timings.json`) and Stage 4 (`visuals/visuals.json`) outputs and merge them in Stage 5 (`manifest.json`), with legacy read-compat.
+- [x] **T-C1**: Separate Stage 3 (`audio/timings.json`) and Stage 4 (`visuals/visuals.json`) outputs and merge them in Stage 5 (`manifest.json`), with legacy read-compat.
 - [x] **T-C2**: Split polymorphic `visual_query` into explicit `stock_query` and `card` fields (Pydantic discriminated union + legacy loader).
 - [x] **T-C3**: Add `caption_text`, `on_screen_headline`, `schema_version=2`, document `metadata.json`, and clarify `voice_id` / `voice_style_prompt`.
 - [ ] **T-C4**: Update `docs/architecture.md` schemas and flow diagram after C1–C3.

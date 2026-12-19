@@ -187,7 +187,7 @@ def export_srt_captions(
 
     for slot in slots:
         beat = slot.beat
-        if script.language_mode == "hi_audio_en_text":
+        if script.language_mode == "hinglish_audio_en_text":
             caption_text = (beat.on_screen_text or beat.narration).strip()
         else:
             caption_text = beat.narration.strip()
@@ -224,7 +224,8 @@ def find_background_music(
     if not music_dir.is_dir():
         return None
     tracks = sorted(
-        p for p in music_dir.iterdir()
+        p
+        for p in music_dir.iterdir()
         if p.is_file() and p.suffix.lower() in _AUDIO_EXTS
     )
     return tracks[0] if tracks else None
@@ -463,9 +464,7 @@ def _render_split_left_overlay(
 
     is_stat = beat.visual_type == "stat_card" or bool(beat.stat_value)
     bg_token = "bg_stat" if is_stat else "bg_dark"
-    draw.rectangle(
-        [(0, 0), (half_w, height - bar_h)], fill=theme.rgba(bg_token, 255)
-    )
+    draw.rectangle([(0, 0), (half_w, height - bar_h)], fill=theme.rgba(bg_token, 255))
     div_w = max(2, int(round(4 * sx)))
     draw.rectangle(
         [(half_w - div_w, 0), (half_w, height - bar_h)],
@@ -504,8 +503,7 @@ def _render_split_left_overlay(
         val_size = max(64, int(round(116 * sy)))
         val_font = theme.font("display", val_size)
         while (
-            val_size > 48
-            and draw.textlength(display_stat, font=val_font) > max_text_w
+            val_size > 48 and draw.textlength(display_stat, font=val_font) > max_text_w
         ):
             val_size -= 6
             val_font = theme.font("display", val_size)
@@ -690,9 +688,7 @@ def _build_motion_filter(
     return f"{base}[{out_label}]"
 
 
-def _encoder_args(
-    encoder: VideoEncoder, template: dict[str, object]
-) -> list[str]:
+def _encoder_args(encoder: VideoEncoder, template: dict[str, object]) -> list[str]:
     enc_cfg = template.get("encoding") if isinstance(template, dict) else {}
     enc_map = enc_cfg if isinstance(enc_cfg, dict) else {}
     target_br = str(enc_map.get("target_bitrate", "2500k"))
@@ -769,9 +765,7 @@ def render_chapter_segment(
             )
 
         has_photo = slot.timing.visual_asset.provider != "local_card"
-        is_split_16x9 = (
-            is_long and has_photo and beat.section in {"story", "context"}
-        )
+        is_split_16x9 = is_long and has_photo and beat.section in {"story", "context"}
         is_stock_photo = beat.visual_type == "stock_photo" and has_photo
         if is_split_16x9:
             motion = (
@@ -856,10 +850,7 @@ def render_chapter_segment(
             ov_idx = next_in_idx
             next_in_idx += 1
             out_lbl = f"v{idx}"
-            slide_y = (
-                f"if(lt(t,{slide_sec:.2f}),"
-                f"240-240*(t/{slide_sec:.2f}),0)"
-            )
+            slide_y = f"if(lt(t,{slide_sec:.2f})," f"240-240*(t/{slide_sec:.2f}),0)"
             filters.append(
                 f"[{base_lbl}]format=rgba[br{idx}];"
                 f"[{ov_idx}:v]format=rgba[ov{idx}];"
@@ -951,9 +942,7 @@ def concat_chapters(chapter_mp4s: list[Path], output_video: Path) -> Path:
 
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     concat_list = output_video.parent / "chapters_concat.txt"
-    lines = [
-        f"file '{p.resolve().as_posix()}'" for p in chapter_mp4s
-    ]
+    lines = [f"file '{p.resolve().as_posix()}'" for p in chapter_mp4s]
     concat_list.write_text("\n".join(lines), encoding="utf-8")
 
     res = subprocess.run(
@@ -1138,11 +1127,7 @@ def main() -> None:
 
     cfg = load_config()
     tz = resolve_timezone(cfg.channel.channel.timezone)
-    run_date = (
-        date.fromisoformat(args.date)
-        if args.date
-        else datetime.now(tz).date()
-    )
+    run_date = date.fromisoformat(args.date) if args.date else datetime.now(tz).date()
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     script_path = episode_dir / "script.json"
     music = Path(args.music) if args.music else None

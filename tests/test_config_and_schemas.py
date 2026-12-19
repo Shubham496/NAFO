@@ -107,7 +107,7 @@ def test_episode_script_defaults_to_hindi_puck_and_unapproved() -> None:
     """EpisodeScript enforces unapproved default, Hindi Puck mode, and tts_text."""
     script = _sample_script()
     assert script.approved is False
-    assert script.language_mode == "hi_audio_en_text"
+    assert script.language_mode == "hinglish_audio_en_text"
     assert script.voice == "Puck"
     assert script.beats[0].tts_text == script.beats[0].narration
 
@@ -180,7 +180,7 @@ def test_visual_asset_and_episode_manifest_validate_contracts() -> None:
             )
         ],
     )
-    assert manifest.language_mode == "hi_audio_en_text"
+    assert manifest.language_mode == "hinglish_audio_en_text"
     assert manifest.voice_id == "Puck"
     assert manifest.tts_strategy == "single_batch"
 

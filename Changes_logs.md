@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 34] - 2026-12-19 (Hinglish Language Mode Default, Legacy Alias & Pronunciation Map — T-B1 & T-B3)
+- **Feature Added / Modified**:
+  - Implemented `NormalizedLanguageMode` (`normalize_language_mode`) in [`src/schemas.py`](src/schemas.py) making `hinglish_audio_en_text` the default across [`config/channel.yaml`](config/channel.yaml), [`src/config_loader.py`](src/config_loader.py), [`src/schemas.py`](src/schemas.py), [`src/tts.py`](src/tts.py), [`src/scriptwriter.py`](src/scriptwriter.py), [`src/assembler.py`](src/assembler.py), [`src/qa.py`](src/qa.py), [`src/uploader.py`](src/uploader.py), and [`AGENTS.md`](AGENTS.md), while keeping `hi_audio_en_text` as a deprecated alias that maps to `hinglish_audio_en_text` with a logged + `DeprecationWarning` alert (**T-B1**).
+  - Extended [`config/pronunciation.json`](config/pronunciation.json) (`exact_replacements`) with Hinglish-friendly expansions for acronyms (`ISRO`, `IPO`, `GST`, `EV`, `EVs`, `IT`, `US`, `UK`, `EU`, `UN`, `NDA`, `MLA`, `MLAs`, `CEO`, `CFO`, `GPU`, `LLM`, `5G`, `6G`), units/currency (`GW`, `MW`, `kW`, `km`, `Rs`, `INR`), and tech names (`OpenAI`, `GitHub`) while keeping lowercase Hindi words untouched (**T-B3**).
+  - Added tests across [`tests/test_config_loader.py`](tests/test_config_loader.py), [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py), [`tests/test_config_and_schemas.py`](tests/test_config_and_schemas.py), and [`tests/test_tts.py`](tests/test_tts.py) (73 total tests passing; `flake8` and `black --check` clean).
+  - Checked off **T-B1** and **T-B3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 19]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `AGENTS.md`, `config/channel.yaml`, `config/pronunciation.json`, `src/schemas.py`, `src/config_loader.py`, `src/tts.py`, `src/scriptwriter.py`, `src/qa.py`, `src/assembler.py`, `src/uploader.py`, `tests/test_config_and_schemas.py`, `tests/test_config_loader.py`, `tests/test_scriptwriter.py`, `tests/test_tts.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Default `language_mode` is now `hinglish_audio_en_text` (`hi_audio_en_text` remains accepted as a deprecated alias).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 33] - 2026-12-19 (Per-Story Reels/Shorts & 4:5 Instagram Carousel Exporter — Tasks 7.3 & 7.4, Phase 7 Complete)
 - **Feature Added / Modified**:
   - Implemented [`src/social_export.py`](src/social_export.py) (`export_episode_social`, `export_story_short`, `export_story_carousel`, `extract_story_groups`, `StoryShortExport`, `StoryPostExport`, `SocialExportReport`, and `python -m src.social_export` CLI) reusing existing `audio/beat_*.wav` (`0` extra Gemini TTS calls) and resolved `manifest.json` visuals.
@@ -191,20 +204,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - Checked off **Task 5.3** (completing Phase 5) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 5]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
 - **Files Affected**: `src/thumbnail.py`, `tests/test_thumbnail.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Stage 5/6 writes `output/YYYY-MM-DD/thumbnail.png` and populates `EpisodeManifest.thumbnail_path` in `manifest.json`.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 19] - 2026-12-18 (Stage 5 Per-Chapter GPU Assembler, Audio Mixing & SRT Export — Tasks 5.1 & 5.2)
-- **Feature Added / Modified**:
-  - Implemented [`src/assembler.py`](src/assembler.py) (`assemble_episode`, `render_chapter_segment`, `concat_chapters`, `mix_episode_audio`, `export_srt_captions`, `build_beat_slots`, `group_slots_into_chapters`, `select_video_encoder`, `find_background_music`, and `python -m src.assembler` CLI).
-  - Built per-chapter C-level `ffmpeg` filtergraph rendering supporting `zoompan` (`zoom_in`/`zoom_out`), animated `crop` (`pan_left`/`pan_right`), slide-in Pillow lower-third overlays on `stock_photo` beats, animated stat accent ramps on `stat_card` beats, exact-duration-preserving `xfade` transitions, `h264_amf` GPU encoding (with automatic `libx264` fallback), and zero-reencode `-f concat -c copy` chapter stitching for 10–15 min targets.
-  - Added `mix_episode_audio` ducking optional background music from `assets/music/` at `-22 dB` beneath speech via `sidechaincompress` + `-14 LUFS` `loudnorm` (`44.1 kHz` AAC mux into `final.mp4`), plus `export_srt_captions` synced to exact beat timelines and RMS speech windows.
-  - Added 3 unit & real-`ffmpeg` integration tests in [`tests/test_assembler.py`](tests/test_assembler.py) (48 total tests passing; `flake8` clean).
-  - Checked off **Tasks 5.1 & 5.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 4]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/assembler.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 5 writes `render/chapter_*.mp4`, `audio/mixed_master.wav`, `captions.srt`, and `final.mp4`, and updates `output/YYYY-MM-DD/manifest.json` (`output_video_path`, `captions_path`, `encoder`, `total_duration_sec`).
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 

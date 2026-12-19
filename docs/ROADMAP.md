@@ -49,9 +49,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [ ] **T-A3**: Document the real Stage 3 contract (`timings.json`, `narration_full.wav`, per-story synthesis + DP silence split) in `docs/architecture.md` *(do after T-C1)*.
 
 ### Phase B: Hinglish Language Mode
-- [ ] **T-B1**: Add `hinglish_audio_en_text` default in `config/channel.yaml`, `src/config_loader.py`, `src/schemas.py`, and `AGENTS.md`, keeping `hi_audio_en_text` as a deprecated alias with warning.
+- [x] **T-B1**: Add `hinglish_audio_en_text` default in `config/channel.yaml`, `src/config_loader.py`, `src/schemas.py`, and `AGENTS.md`, keeping `hi_audio_en_text` as a deprecated alias with warning.
 - [ ] **T-B2**: Update `src/scriptwriter.py` to generate Roman-script Hinglish narration + `caption_text` with English on-screen fields and Hinglish validation tests.
-- [ ] **T-B3**: Extend `config/pronunciation.json` (`exact_replacements`) for Hinglish acronyms, units, and tech terms.
+- [x] **T-B3**: Extend `config/pronunciation.json` (`exact_replacements`) for Hinglish acronyms, units, and tech terms.
 - [ ] **T-B4**: Add Hinglish news-anchor TTS style prompt in `src/tts.py` (+ one owner-approved `output/samples/sample16_hinglish.wav` sample).
 - [ ] **T-B5**: Audit and remove or justify the Devanagari/headless-Edge rendering dependency.
 

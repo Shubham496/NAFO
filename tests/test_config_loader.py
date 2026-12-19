@@ -53,7 +53,7 @@ def test_load_repo_configs_with_isolated_env(
 
     assert cfg.project_root == root
     assert cfg.channel.channel.timezone == "Asia/Kolkata"
-    assert cfg.channel.audio.language_mode == "hi_audio_en_text"
+    assert cfg.channel.audio.language_mode == "hinglish_audio_en_text"
     assert cfg.channel.audio.active_voice == "Puck"
     assert cfg.channel.visuals.allow_scraped_news_images is False
     assert len(cfg.sources.enabled_sources) >= 1
@@ -109,6 +109,19 @@ def test_audio_active_voice_switches_by_language_mode() -> None:
     raw["audio"]["language_mode"] = "en_audio_en_text"
     cfg = ChannelConfig.model_validate(raw)
     assert cfg.audio.active_voice == cfg.audio.tts_voice_en
+
+    # Deprecated alias hi_audio_en_text maps to hinglish_audio_en_text with warning.
+    legacy = yaml.safe_load(yaml.safe_dump(raw))
+    legacy["audio"]["language_mode"] = "hi_audio_en_text"
+    with pytest.warns(DeprecationWarning, match="hi_audio_en_text"):
+        legacy_cfg = ChannelConfig.model_validate(legacy)
+    assert legacy_cfg.audio.language_mode == "hinglish_audio_en_text"
+    assert legacy_cfg.audio.active_voice == legacy_cfg.audio.tts_voice_hi
+
+    bad = yaml.safe_load(yaml.safe_dump(raw))
+    bad["audio"]["language_mode"] = "fr_audio_en_text"
+    with pytest.raises(ValidationError):
+        ChannelConfig.model_validate(bad)
 
 
 def test_sources_config_filters_enabled_and_validates_bounds() -> None:

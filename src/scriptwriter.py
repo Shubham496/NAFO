@@ -2,7 +2,7 @@
 
 Reads ``output/YYYY-MM-DD/stories.json`` (``StoriesBundle``), generates a
 fact-grounded beat-by-beat script via ``google-genai`` structured JSON output
-(``gemini-3.5-flash-lite`` default), enforces mandatory ``hi_audio_en_text``
+(``gemini-3.5-flash-lite`` default), enforces mandatory ``hinglish_audio_en_text``
 narration and verified source URLs per beat, normalizes TTS text via
 ``config/pronunciation.json``, and writes ``script.json`` + ``metadata.json``
 with ``approved=False`` pending human review.
@@ -25,8 +25,8 @@ from src.config_loader import AppConfig, PronunciationConfig, load_config
 from src.gather import resolve_timezone
 from src.schemas import (
     EpisodeScript,
-    LanguageMode,
     MotionType,
+    NormalizedLanguageMode,
     ScriptBeat,
     StoriesBundle,
     StoryItem,
@@ -153,7 +153,7 @@ class EpisodeMetadata(BaseModel):
     tags: list[str] = Field(default_factory=list)
     hashtags: list[str] = Field(default_factory=list)
     cta: str
-    language_mode: LanguageMode = "hi_audio_en_text"
+    language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     privacy_status: str = "private"
 
 
@@ -244,14 +244,15 @@ def build_scriptwriter_prompt(
         )
 
     language_mode = cfg.channel.audio.language_mode
-    if language_mode == "hi_audio_en_text":
+    if language_mode == "hinglish_audio_en_text":
         narration_rule = (
-            "MANDATORY LANGUAGE MODE (hi_audio_en_text): Write `intro_narration`, "
-            "every beat's `narration`, and `outro_narration` in clear, natural "
-            "Hindi (Devanagari script, conversational broadcast tone suitable "
-            "for Gemini TTS voice Puck). Keep `on_screen_text`, `chapter_title`, "
-            "`category`, `stat_value`, `stat_label`, `visual_query`, "
-            "`episode_title`, `youtube_description`, and `tags` in crisp English."
+            "MANDATORY LANGUAGE MODE (hinglish_audio_en_text): Write "
+            "`intro_narration`, every beat's `narration`, and `outro_narration` "
+            "in clear, natural Hindi (Devanagari script, conversational broadcast "
+            "tone suitable for Gemini TTS voice Puck). Keep `on_screen_text`, "
+            "`chapter_title`, `category`, `stat_value`, `stat_label`, "
+            "`visual_query`, `episode_title`, `youtube_description`, and `tags` "
+            "in crisp English."
         )
     else:
         narration_rule = (
@@ -382,7 +383,7 @@ def _sanitize_intro_welcome(raw_intro: str, cfg: AppConfig) -> str:
     channel = cfg.channel.channel
     fallback = (
         f"नमस्कार, {channel.brand_badge} में आपका स्वागत है।"
-        if cfg.channel.audio.language_mode == "hi_audio_en_text"
+        if cfg.channel.audio.language_mode == "hinglish_audio_en_text"
         else f"Welcome to {channel.name}."
     )
     if not cleaned:
@@ -447,9 +448,7 @@ def assemble_episode_script(
 
         for idx, beat_draft in enumerate(story_draft.beats):
             section = (
-                "context"
-                if beat_draft.section == "context" and idx > 0
-                else "story"
+                "context" if beat_draft.section == "context" and idx > 0 else "story"
             )
             beat_visual_type = (
                 "stock_photo"
@@ -470,19 +469,13 @@ def assemble_episode_script(
                     visual_type=beat_visual_type,
                     visual_query=beat_draft.visual_query.strip(),
                     stat_value=(
-                        beat_draft.stat_value.strip()
-                        if beat_draft.stat_value
-                        else None
+                        beat_draft.stat_value.strip() if beat_draft.stat_value else None
                     ),
                     stat_label=(
-                        beat_draft.stat_label.strip()
-                        if beat_draft.stat_label
-                        else None
+                        beat_draft.stat_label.strip() if beat_draft.stat_label else None
                     ),
                     stat_note=(
-                        beat_draft.stat_note.strip()
-                        if beat_draft.stat_note
-                        else None
+                        beat_draft.stat_note.strip() if beat_draft.stat_note else None
                     ),
                     on_screen_source=f"Source: {story.source_name}",
                     source_url=story.url,
@@ -608,9 +601,7 @@ def generate_script_and_metadata(
     if not stories_path.is_file():
         raise FileNotFoundError(f"Stage 1 stories file not found: {stories_path}")
 
-    bundle = StoriesBundle.model_validate_json(
-        stories_path.read_text(encoding="utf-8")
-    )
+    bundle = StoriesBundle.model_validate_json(stories_path.read_text(encoding="utf-8"))
     active_mode = mode or cfg.channel.channel.default_run_mode
     default_count = (
         cfg.channel.channel.test_stories_per_episode
@@ -685,8 +676,7 @@ def verify_script_grounding(
         for text_field in (beat.narration, beat.on_screen_text or ""):
             if _META_EXCLUSION_RE.search(text_field):
                 errors.append(
-                    f"Beat {beat.beat_id!r} contains forbidden meta-exclusion "
-                    "copy"
+                    f"Beat {beat.beat_id!r} contains forbidden meta-exclusion " "copy"
                 )
     return errors
 
@@ -714,9 +704,7 @@ def format_script_review_summary(script: EpisodeScript) -> str:
         if beat.on_screen_text:
             lines.append(f"    Screen   : {beat.on_screen_text}")
         if beat.stat_value:
-            lines.append(
-                f"    Stat     : {beat.stat_value} — {beat.stat_label or ''}"
-            )
+            lines.append(f"    Stat     : {beat.stat_value} — {beat.stat_label or ''}")
         lines.append(f"    Narration: {beat.narration}")
         if beat.tts_text and beat.tts_text != beat.narration:
             lines.append(f"    TTS Text : {beat.tts_text}")
@@ -768,9 +756,7 @@ def approve_script(
     if not script_path.is_file():
         raise FileNotFoundError(f"Script file not found: {script_path}")
 
-    script = EpisodeScript.model_validate_json(
-        script_path.read_text(encoding="utf-8")
-    )
+    script = EpisodeScript.model_validate_json(script_path.read_text(encoding="utf-8"))
     resolved_stories = stories_path
     if resolved_stories is None:
         sibling = script_path.parent / "stories.json"
@@ -800,25 +786,18 @@ def approve_script(
         ).strip()
         lower = choice.lower()
         if lower in {"a", "approve"}:
-            post_errors = verify_script_grounding(
-                script, stories_path=resolved_stories
-            )
+            post_errors = verify_script_grounding(script, stories_path=resolved_stories)
             if post_errors:
                 raise ValueError(
-                    "Script failed fact-grounding check:\n- "
-                    + "\n- ".join(post_errors)
+                    "Script failed fact-grounding check:\n- " + "\n- ".join(post_errors)
                 )
             script.approved = True
-            script_path.write_text(
-                script.model_dump_json(indent=2), encoding="utf-8"
-            )
+            script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
             output_fn(f"Approved script saved -> {script_path}")
             return script
         if lower in {"r", "reject"}:
             script.approved = False
-            script_path.write_text(
-                script.model_dump_json(indent=2), encoding="utf-8"
-            )
+            script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
             output_fn(f"Rejected script (approved=False) saved -> {script_path}")
             return script
         if lower in {"q", "quit"}:
@@ -835,9 +814,7 @@ def require_approved_script(script_path: Path) -> EpisodeScript:
     """Load ``script.json`` and enforce ``approved=True`` for downstream stages."""
     if not script_path.is_file():
         raise FileNotFoundError(f"Script file not found: {script_path}")
-    script = EpisodeScript.model_validate_json(
-        script_path.read_text(encoding="utf-8")
-    )
+    script = EpisodeScript.model_validate_json(script_path.read_text(encoding="utf-8"))
     if not script.approved:
         raise PermissionError(
             f"Script {script_path} is not approved yet (approved=False). "
@@ -890,11 +867,7 @@ def main() -> None:
 
     cfg = load_config()
     tz = resolve_timezone(cfg.channel.channel.timezone)
-    run_date = (
-        date.fromisoformat(args.date)
-        if args.date
-        else datetime.now(tz).date()
-    )
+    run_date = date.fromisoformat(args.date) if args.date else datetime.now(tz).date()
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     stories_path = episode_dir / "stories.json"
     script_path = episode_dir / "script.json"

@@ -39,9 +39,10 @@ video:
 audio:
   tts_model: "gemini-3.8-flash-tts"
   tts_draft_model: "gemini-3.8-flash-lite-tts"
-  # MANDATORY HARDLINE RULE: Keep "hi_audio_en_text" (Hindi audio `Puck` + English text)
+  # MANDATORY HARDLINE RULE: Keep "hinglish_audio_en_text" (Hinglish audio `Puck` + English text)
+  # Deprecated alias "hi_audio_en_text" is still accepted with a warning for legacy files.
   # Only use "en_audio_en_text" (`Kore`) if explicitly requested by the owner.
-  language_mode: "hi_audio_en_text"
+  language_mode: "hinglish_audio_en_text"
   tts_voice_en: "Kore" # Approved English presenter voice
   tts_voice_hi: "Puck" # Tested Hindi presenter voice
   tts_retry_max: 4

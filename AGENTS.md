@@ -15,7 +15,7 @@
 > 4. **Push boundary**: **NEVER run `git push`** unless explicitly instructed by the project owner. Stage and commit locally only.
 > 5. **Changelog window**: Record each meaningful slice in `Changes_logs.md` (keep rolling 15 entries; archive older entries to `docs/Changes_logs_old.md`).
 > 6. **News & Copyright Safety**: Never scrape copyrighted news-article photos and never auto-publish unverified facts.
-> 7. **Mandatory Hindi Audio (Hardline Rule)**: Every generated video MUST use **Hindi voiceover** (`hi_audio_en_text`, `Puck`) unless the owner explicitly instructs otherwise. Never default or fall back to English TTS.
+> 7. **Mandatory Hinglish/Hindi Audio (Hardline Rule)**: Every generated video MUST use **Hinglish/Hindi voiceover** (`hinglish_audio_en_text`, `Puck`; `hi_audio_en_text` accepted as deprecated alias) unless the owner explicitly instructs otherwise. Never default or fall back to English TTS.
 
 ---
 
@@ -38,7 +38,7 @@
 15. **Maintain the 15-entry rolling window**: Whenever `Changes_logs.md` exceeds 15 entries, move the oldest entries into `docs/Changes_logs_old.md` preserving full details.
 16. **Strict News Fact-Grounding**: Scripts must only state facts present in the fetched source articles for that day's run, with explicit source attribution per beat. Never invent quotes, numbers, dates, or causal claims.
 17. **Strict Copyright-Safe Visuals**: Never download or embed photos scraped from news websites (Reuters, AP, Getty, AFP, etc.). Use only licensed stock APIs (Pexels/Pixabay/Unsplash), verified public-domain/CC assets, or locally rendered branded graphics.
-18. **Mandatory Hindi Narration (Hardline Rule)**: All generated videos MUST have **Hindi spoken audio** (`language_mode: "hi_audio_en_text"`, voice `Puck`, paired with English on-screen cards/headlines/captions). Never generate English voiceover or fall back to an English local voice unless the user explicitly asks for English audio in that request.
+18. **Mandatory Hinglish/Hindi Narration (Hardline Rule)**: All generated videos MUST have **Hinglish/Hindi spoken audio** (`language_mode: "hinglish_audio_en_text"`, voice `Puck`, paired with English on-screen cards/headlines/captions; `hi_audio_en_text` is kept as a deprecated alias with a logged warning). Never generate English voiceover or fall back to an English local voice unless the user explicitly asks for English audio in that request.
 19. **No Celebrity News & Clean On-Screen Copy**: Filter out celebrity/gossip items during gathering/selection (`config/sources.yaml`); never write meta-exclusion labels (e.g., *"no celeb news"*) in video cards or narration.
 
 ---
@@ -93,4 +93,4 @@ Step 6: Local Commit & Handoff
 2. **Audio-First Timing**: TTS audio is always generated *before* video assembly so visual clip durations lock to exact spoken durations (no guessed timers).
 3. **Minimum Visual Pacing**: Visuals (stock photo motion, branded headline cards, or stat callouts) must change every **3–6 seconds**—never hold a static image across a long paragraph.
 4. **Early Upload Buffer**: Target upload completion by **6:45 PM** (as **Scheduled for 7:00 PM**) so YouTube completes HD processing and checks before viewers click.
-5. **Mandatory Hindi Audio**: Spoken narration in every production/sample render is strictly **Hindi** (`hi_audio_en_text`, `Puck`).
+5. **Mandatory Hinglish/Hindi Audio**: Spoken narration in every production/sample render is strictly **Hinglish/Hindi** (`hinglish_audio_en_text`, `Puck`).

@@ -45,7 +45,7 @@
 
 ## Phase B — Hinglish Language Mode
 
-- [ ] **T-B1 — Config, schema and constants**
+- [x] **T-B1 — Config, schema and constants**
   - Add `hinglish_audio_en_text` as the default language mode in `config/channel.yaml`, `src/config_loader.py` (`ChannelConfig`) and `src/schemas.py`. Implement the `hi_audio_en_text` deprecated alias (see §0.4).
   - Update the mode description everywhere it appears in code docstrings and `docs/` (after T-A2 this should mostly be one place).
   - Tests: config loads with the new default; the old value loads with a warning; unknown values still fail validation.
@@ -57,7 +57,7 @@
   - Add `caption_text` per beat (see T-C3), defaulting to the Hinglish narration.
   - Tests: mocked Gemini response is validated; a validator rejects beats whose narration contains Devanagari characters (`[\u0900-\u097F]`) or is entirely English (heuristic: no common Hindi function words such as *hai, ke, ki, ka, ne, par, aur, se, mein*).
 
-- [ ] **T-B3 — Pronunciation map for Hinglish**
+- [x] **T-B3 — Pronunciation map for Hinglish**
   - Extend `config/pronunciation.json` (`exact_replacements`) for Hinglish: acronyms (RBI, ISRO, SEBI, GDP, IPO), tickers, rupee/percent/crore/lakh phrasing, and English tech terms as the voice should say them.
   - Rule: `tts_text` is derived from `narration` via these replacements; `narration`/`caption_text` stay human-readable.
   - Tests: representative sentences map to the expected `tts_text`.

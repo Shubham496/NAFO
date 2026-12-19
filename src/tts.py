@@ -1,9 +1,9 @@
 """Stage 3: Expressive Gemini TTS voiceover, DP silence splitting, and audio timing.
 
 Reads an approved ``output/YYYY-MM-DD/script.json`` (``EpisodeScript``),
-synthesizes mandatory Hindi narration (``hi_audio_en_text``, ``Puck`` or
-``GEMINI_TTS_VOICE_ID``) via ``models.generate_content`` with strict HTTP
-timeouts, ``429`` fail-fast handling, and 3-tier model fallback
+synthesizes mandatory Hinglish/Hindi narration (``hinglish_audio_en_text``,
+``Puck`` or ``GEMINI_TTS_VOICE_ID``) via ``models.generate_content`` with strict
+HTTP timeouts, ``429`` fail-fast handling, and 3-tier model fallback
 (``gemini-3.8-flash-tts`` -> ``gemini-3.8-flash-lite-tts`` ->
 ``gemini-3.1-flash-tts-preview``).
 
@@ -42,6 +42,7 @@ from src.schemas import (
     EpisodeManifest,
     EpisodeScript,
     LanguageMode,
+    NormalizedLanguageMode,
     ScriptBeat,
     TtsStrategy,
     VisualAsset,
@@ -90,7 +91,7 @@ class TtsTimingsReport(BaseModel):
 
     run_date: date
     voice_id: str
-    language_mode: LanguageMode = "hi_audio_en_text"
+    language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     tts_strategy: TtsStrategy = "single_batch"
     total_duration_sec: float = Field(gt=0.0)
     full_audio_path: str
@@ -111,10 +112,10 @@ def resolve_tts_voice(
 
     Returns ``(voice_identifier, is_custom_voice_id)``.
     """
-    if script.language_mode != "hi_audio_en_text" and not allow_english:
+    if script.language_mode != "hinglish_audio_en_text" and not allow_english:
         raise ValueError(
-            "Mandatory Hindi audio rule violated: script language_mode is "
-            f"{script.language_mode!r}; expected 'hi_audio_en_text' "
+            "Mandatory Hindi/Hinglish audio rule violated: script language_mode is "
+            f"{script.language_mode!r}; expected 'hinglish_audio_en_text' "
             "(pass allow_english=True only if explicitly requested by owner)."
         )
 
@@ -122,7 +123,7 @@ def resolve_tts_voice(
     if custom_voice_id:
         return custom_voice_id, True
 
-    if script.language_mode == "hi_audio_en_text":
+    if script.language_mode == "hinglish_audio_en_text":
         candidate = script.voice.strip()
         en_voice = cfg.channel.audio.tts_voice_en.strip()
         if not candidate or candidate == en_voice:

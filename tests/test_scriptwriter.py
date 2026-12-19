@@ -203,6 +203,25 @@ def test_normalize_pronunciation_respects_boundaries() -> None:
     )
 
 
+def test_hinglish_pronunciation_config_maps_acronyms_units_and_keeps_hindi_words() -> (
+    None
+):
+    """Repo pronunciation.json expands Hinglish acronyms/units safely."""
+    pron_path = default_project_root() / "config" / "pronunciation.json"
+    pron = PronunciationConfig.model_validate_json(
+        pron_path.read_text(encoding="utf-8")
+    )
+    sentence = (
+        "ISRO aur RBI ne Rs 500 Cr ke AI aur EV project par US ke saath "
+        "deal sign ki, aur us waqt 28 GW capacity add hui."
+    )
+    spoken = normalize_pronunciation(sentence, pron)
+    assert spoken == (
+        "Isro aur R B I ne rupees 500 crore ke A I aur E V project par U S "
+        "ke saath deal sign ki, aur us waqt 28 gigawatt capacity add hui."
+    )
+
+
 def test_select_stories_balances_categories_and_prompt_enforces_hindi(
     tmp_path: Path,
 ) -> None:
@@ -219,7 +238,7 @@ def test_select_stories_balances_categories_and_prompt_enforces_hindi(
 
     prompt = build_scriptwriter_prompt(chosen, cfg)
     assert "NAFO - NewsAndFactsOnly" in prompt
-    assert "hi_audio_en_text" in prompt
+    assert "hinglish_audio_en_text" in prompt
     assert "Welcome-Only Intro" in prompt
     assert "st_india_01" in prompt
     assert "st_tech_01" in prompt
@@ -267,7 +286,7 @@ def test_generate_script_and_metadata_with_mock_client(tmp_path: Path) -> None:
     )
 
     assert loaded_script.approved is False
-    assert loaded_script.language_mode == "hi_audio_en_text"
+    assert loaded_script.language_mode == "hinglish_audio_en_text"
     assert loaded_script.voice == "Puck"
     assert len(loaded_script.stories_used) == 2
     assert len(loaded_script.beats) == 6
@@ -285,7 +304,7 @@ def test_generate_script_and_metadata_with_mock_client(tmp_path: Path) -> None:
     assert str(loaded_script.beats[3].source_url) == "https://example.com/ai-lawsuit"
 
     assert loaded_meta.privacy_status == "private"
-    assert loaded_meta.language_mode == "hi_audio_en_text"
+    assert loaded_meta.language_mode == "hinglish_audio_en_text"
     assert "NAFO:" in loaded_meta.title
     assert "https://example.com/india-eu-fta" in loaded_meta.description
     assert "https://example.com/ai-lawsuit" in loaded_meta.description

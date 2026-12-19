@@ -39,16 +39,13 @@ _VIDEO_RE = re.compile(
     re.DOTALL,
 )
 _AUDIO_RE = re.compile(
-    r"Stream\s+#\d+:\d+[^:]*:\s*Audio:\s*([A-Za-z0-9_]+).*?"
-    r"(\d+)\s*Hz,\s*([^,\n]+)",
+    r"Stream\s+#\d+:\d+[^:]*:\s*Audio:\s*([A-Za-z0-9_]+).*?" r"(\d+)\s*Hz,\s*([^,\n]+)",
     re.DOTALL,
 )
 _EBUR_I_RE = re.compile(r"Integrated loudness:\s*I:\s*(-?\d+(?:\.\d+)?)\s*LUFS")
 _EBUR_LRA_RE = re.compile(r"Loudness range:\s*LRA:\s*(-?\d+(?:\.\d+)?)\s*LU")
 _EBUR_PEAK_RE = re.compile(r"True peak:\s*Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS")
-_SRT_ARROW_RE = re.compile(
-    r"\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}"
-)
+_SRT_ARROW_RE = re.compile(r"\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}")
 _PLACEHOLDER_SOURCES = {"unknown", "n/a", "na", "none", "todo", "tbd", "-"}
 
 
@@ -229,9 +226,7 @@ def measure_audio_loudness(
     )
 
 
-def _expected_dimensions(
-    cfg: AppConfig, preset: StylePreset
-) -> tuple[int, int]:
+def _expected_dimensions(cfg: AppConfig, preset: StylePreset) -> tuple[int, int]:
     video = cfg.channel.video
     if preset == "briefing_16x9":
         return video.long_form_width, video.long_form_height
@@ -348,15 +343,11 @@ def check_stream_integrity(
         if not probe_info.audio_codec:
             errors.append("final.mp4 has no audio stream")
         elif probe_info.sample_rate < 44100:
-            errors.append(
-                f"Audio sample rate below 44100 Hz: {probe_info.sample_rate}"
-            )
+            errors.append(f"Audio sample rate below 44100 Hz: {probe_info.sample_rate}")
         if probe_info.duration_sec <= 0.0:
             errors.append("final.mp4 reports zero duration")
         if probe_info.decode_errors:
-            errors.append(
-                f"Decode errors in final.mp4: {probe_info.decode_errors[0]}"
-            )
+            errors.append(f"Decode errors in final.mp4: {probe_info.decode_errors[0]}")
 
     _check_companion_artifacts(episode_dir, errors, warnings, details)
     return (
@@ -484,9 +475,9 @@ def check_duration_sanity(
             errors=[f"Invalid manifest.json: {exc}"],
         )
 
-    if manifest.language_mode != "hi_audio_en_text" and not allow_english:
+    if manifest.language_mode != "hinglish_audio_en_text" and not allow_english:
         errors.append(
-            f"Mandatory Hindi audio rule violated in manifest: "
+            f"Mandatory Hindi/Hinglish audio rule violated in manifest: "
             f"{manifest.language_mode!r}"
         )
 
@@ -633,9 +624,7 @@ def check_source_citations(
             manifest_ids = {t.beat_id for t in manifest.beats}
             for beat in script.beats:
                 if beat.beat_id not in manifest_ids:
-                    errors.append(
-                        f"Beat {beat.beat_id!r} missing from manifest.json"
-                    )
+                    errors.append(f"Beat {beat.beat_id!r} missing from manifest.json")
             for timing in manifest.beats:
                 va = timing.visual_asset
                 if not Path(va.local_path).is_file():
@@ -754,9 +743,7 @@ def run_prepublish_qa(
     report_path = episode_dir / "qa_report.json"
     if write_report:
         episode_dir.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(
-            report.model_dump_json(indent=2), encoding="utf-8"
-        )
+        report_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
     return report, report_path
 
 

@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 19] - 2026-12-18 (Stage 5 Per-Chapter GPU Assembler, Audio Mixing & SRT Export — Tasks 5.1 & 5.2)
+- **Feature Added / Modified**:
+  - Implemented [`src/assembler.py`](src/assembler.py) (`assemble_episode`, `render_chapter_segment`, `concat_chapters`, `mix_episode_audio`, `export_srt_captions`, `build_beat_slots`, `group_slots_into_chapters`, `select_video_encoder`, `find_background_music`, and `python -m src.assembler` CLI).
+  - Built per-chapter C-level `ffmpeg` filtergraph rendering supporting `zoompan` (`zoom_in`/`zoom_out`), animated `crop` (`pan_left`/`pan_right`), slide-in Pillow lower-third overlays on `stock_photo` beats, animated stat accent ramps on `stat_card` beats, exact-duration-preserving `xfade` transitions, `h264_amf` GPU encoding (with automatic `libx264` fallback), and zero-reencode `-f concat -c copy` chapter stitching for 10–15 min targets.
+  - Added `mix_episode_audio` ducking optional background music from `assets/music/` at `-22 dB` beneath speech via `sidechaincompress` + `-14 LUFS` `loudnorm` (`44.1 kHz` AAC mux into `final.mp4`), plus `export_srt_captions` synced to exact beat timelines and RMS speech windows.
+  - Added 3 unit & real-`ffmpeg` integration tests in [`tests/test_assembler.py`](tests/test_assembler.py) (48 total tests passing; `flake8` clean).
+  - Checked off **Tasks 5.1 & 5.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 4]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/assembler.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 5 writes `render/chapter_*.mp4`, `audio/mixed_master.wav`, `captions.srt`, and `final.mp4`, and updates `output/YYYY-MM-DD/manifest.json` (`output_video_path`, `captions_path`, `encoder`, `total_duration_sec`).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 18] - 2026-12-18 (Stage 4 Branded Card Renderer & Automated Visual QA Filter — Tasks 4.2 & 4.3, Phase 4 Complete)
 - **Feature Added / Modified**:
   - Implemented [`src/cards.py`](src/cards.py) (`render_beat_card`, `render_timeline_split_card`, `load_template_spec`, `ensure_brand_frame`) generating Pillow PNG cards for both `briefing_16x9` (`1920x1080`) and `mews_9x16` (`1080x1920`) using [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml), `assets/brand/frames/`, and [`src/theme.py`](src/theme.py) (`nafo_crimson_wire`), supporting `chapter_card`, white highlight-strip `headline_card`, dark maroon `stat_card`, `quote_card`, and `A -> B` / `A vs B` timeline split cards.

@@ -9,11 +9,14 @@ under ``output/YYYY-MM-DD/``:
 
 from __future__ import annotations
 
+import logging
+import warnings
 from datetime import date, datetime
-from typing import Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     HttpUrl,
@@ -22,7 +25,26 @@ from pydantic import (
 )
 
 StylePreset = Literal["mews_9x16", "briefing_16x9"]
-LanguageMode = Literal["hi_audio_en_text", "en_audio_en_text"]
+LanguageMode = Literal["hinglish_audio_en_text", "en_audio_en_text"]
+_LANGUAGE_MODE_LOGGER = logging.getLogger(__name__)
+
+
+def normalize_language_mode(value: Any) -> Any:
+    """Map deprecated ``hi_audio_en_text`` to ``hinglish_audio_en_text``."""
+    if value == "hi_audio_en_text":
+        msg = (
+            "language_mode='hi_audio_en_text' is deprecated; "
+            "mapping to 'hinglish_audio_en_text'"
+        )
+        _LANGUAGE_MODE_LOGGER.warning(msg)
+        warnings.warn(msg, DeprecationWarning, stacklevel=2)
+        return "hinglish_audio_en_text"
+    return value
+
+
+NormalizedLanguageMode = Annotated[
+    LanguageMode, BeforeValidator(normalize_language_mode)
+]
 BeatSection = Literal["hook", "intro", "story", "context", "outro"]
 VisualType = Literal[
     "stock_photo",
@@ -172,7 +194,7 @@ class EpisodeScript(BaseModel):
     run_date: date
     approved: bool = False
     style_preset: StylePreset = "briefing_16x9"
-    language_mode: LanguageMode = "hi_audio_en_text"
+    language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     voice: str = "Puck"
     episode_title: str
     stories_used: list[StorySourceRef] = Field(min_length=1)
@@ -251,7 +273,7 @@ class EpisodeManifest(BaseModel):
 
     run_date: date
     style_preset: StylePreset = "briefing_16x9"
-    language_mode: LanguageMode = "hi_audio_en_text"
+    language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     voice_id: str = "Puck"
     tts_strategy: TtsStrategy = "single_batch"
     encoder: VideoEncoder = "h264_amf"

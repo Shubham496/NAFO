@@ -24,6 +24,7 @@ from pydantic import (
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from src.schemas import NormalizedLanguageMode
 from src.theme import ThemeConfig, load_theme_config
 
 _HHMM_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
@@ -225,7 +226,7 @@ class AudioConfig(BaseModel):
 
     tts_model: str = Field(min_length=1)
     tts_draft_model: str = Field(min_length=1)
-    language_mode: Literal["en_audio_en_text", "hi_audio_en_text"]
+    language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     tts_voice_en: str = Field(min_length=1)
     tts_voice_hi: str = Field(min_length=1)
     tts_retry_max: int = Field(ge=0, le=20)
@@ -239,7 +240,7 @@ class AudioConfig(BaseModel):
     @property
     def active_voice(self) -> str:
         """Return the active TTS speaker for the configured language mode."""
-        if self.language_mode == "hi_audio_en_text":
+        if self.language_mode == "hinglish_audio_en_text":
             return self.tts_voice_hi
         return self.tts_voice_en
 

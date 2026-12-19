@@ -58,9 +58,7 @@ def resolve_client_secrets_path(cfg: AppConfig) -> Path:
     """Resolve and verify ``YOUTUBE_CLIENT_SECRETS_PATH`` from ``.env``."""
     raw = cfg.env.get_secret("YOUTUBE_CLIENT_SECRETS_PATH")
     if not raw:
-        raise ValueError(
-            "YOUTUBE_CLIENT_SECRETS_PATH is not configured in .env"
-        )
+        raise ValueError("YOUTUBE_CLIENT_SECRETS_PATH is not configured in .env")
     candidate = Path(raw)
     if not candidate.is_absolute():
         candidate = cfg.project_root / candidate
@@ -136,9 +134,7 @@ def resolve_publish_at(
 
     tz = resolve_timezone(cfg.channel.channel.timezone)
     hh_str, mm_str = cfg.channel.channel.publish_time.split(":")
-    target_dt = datetime.combine(
-        run_date, time(int(hh_str), int(mm_str), 0), tzinfo=tz
-    )
+    target_dt = datetime.combine(run_date, time(int(hh_str), int(mm_str), 0), tzinfo=tz)
     now_dt = now_provider(tz) if now_provider else datetime.now(tz)
     if target_dt <= now_dt:
         raise ValueError(
@@ -159,7 +155,7 @@ def build_video_insert_body(
     """Build a YouTube ``videos.insert`` body enforcing ``privacyStatus=private``."""
     clean_title = metadata.title.strip()[:100]
     tags = [t.strip() for t in metadata.tags if t.strip()][:25]
-    default_lang = "hi" if script.language_mode == "hi_audio_en_text" else "en"
+    default_lang = "hi" if script.language_mode == "hinglish_audio_en_text" else "en"
 
     status: dict[str, Any] = {
         "privacyStatus": "private",
@@ -328,9 +324,7 @@ def upload_episode_to_youtube(
 def build_arg_parser() -> argparse.ArgumentParser:
     """Construct CLI parser for ``python -m src.uploader``."""
     parser = argparse.ArgumentParser(
-        description=(
-            "Stage 6 (Task 6.3): Upload private/scheduled YouTube episodes"
-        )
+        description=("Stage 6 (Task 6.3): Upload private/scheduled YouTube episodes")
     )
     parser.add_argument(
         "--date",
@@ -401,9 +395,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.date:
         run_dt = date.fromisoformat(args.date)
     else:
-        run_dt = datetime.now(
-            resolve_timezone(cfg.channel.channel.timezone)
-        ).date()
+        run_dt = datetime.now(resolve_timezone(cfg.channel.channel.timezone)).date()
     episode_dir = (
         Path(args.output_dir)
         if args.output_dir

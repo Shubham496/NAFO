@@ -144,7 +144,7 @@ def test_resolve_tts_voice_enforces_hindi_and_custom_voice_id(tmp_path: Path) ->
 
     # Rejects English mode unless explicitly allowed.
     en_script = _make_script(language_mode="en_audio_en_text", voice="Kore")
-    with pytest.raises(ValueError, match="Mandatory Hindi audio"):
+    with pytest.raises(ValueError, match="Mandatory Hindi/Hinglish audio"):
         resolve_tts_voice(en_script, cfg)
 
     en_voice, is_custom_en = resolve_tts_voice(en_script, cfg, allow_english=True)

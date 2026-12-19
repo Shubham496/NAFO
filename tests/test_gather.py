@@ -223,3 +223,149 @@ def test_gather_news_respects_timezone_run_date(tmp_path: Path, tz_name: str) ->
 
     expected = date(2026, 12, 17) if tz_name == "Asia/Kolkata" else date(2026, 12, 16)
     assert bundle.run_date == expected
+
+
+def test_gather_news_prioritizes_clean_indian_trends_and_drops_gossip(
+    tmp_path: Path,
+) -> None:
+    """Clean Indian Twitter/Google trends boost matching stories & fetch news."""
+    cfg = _make_test_config(tmp_path)
+    cfg.sources = SourcesConfig.model_validate(
+        {
+            "sources": [
+                {
+                    "name": "Feed Alpha",
+                    "url": "https://alpha.example.com/rss.xml",
+                    "category": "india",
+                    "trust_tier": 1,
+                    "enabled": True,
+                }
+            ],
+            "filtering": {
+                "max_age_hours": 24,
+                "dedup_similarity_threshold": 0.70,
+                "blocked_keywords": ["celebrity", "bollywood", "gossip"],
+            },
+            "trends": {
+                "enabled": True,
+                "max_trends_per_source": 5,
+                "max_news_queries": 3,
+                "news_search_url_template": (
+                    "https://news.example.com/search?q={query}"
+                ),
+                "sources": [
+                    {
+                        "name": "Global Trends",
+                        "url": "https://trends.example.com/us",
+                        "kind": "trends24",
+                        "region": "US",
+                        "priority": 1,
+                        "enabled": True,
+                    },
+                    {
+                        "name": "Twitter/X Trends - India",
+                        "url": "https://trends.example.com/india",
+                        "kind": "trends24",
+                        "region": "IN",
+                        "priority": 1,
+                        "enabled": True,
+                    },
+                    {
+                        "name": "Google Trends - India",
+                        "url": "https://gtrends.example.com/rss?geo=IN",
+                        "kind": "google_trends_rss",
+                        "region": "IN",
+                        "priority": 1,
+                        "enabled": True,
+                    },
+                ],
+            },
+        }
+    )
+
+    now = datetime(2026, 12, 16, 12, 30, tzinfo=timezone.utc)
+    fresh_rfc = "Wed, 16 Dec 2026 11:00:00 +0000"
+
+    alpha_rss = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>Alpha</title>
+      <item>
+        <title>Routine port cargo update released</title>
+        <link>https://alpha.example.com/port</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Standard cargo tonnage report.</description>
+      </item>
+      <item>
+        <title>ISRO Gaganyaan heat shield test succeeds</title>
+        <link>https://alpha.example.com/gaganyaan</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>ISRO Gaganyaan module passed recovery trials.</description>
+      </item>
+    </channel></rss>"""
+
+    india_trends_html = """
+    <ol class="trend-card__list">
+      <li><a href="/t1">#BollywoodGossip</a></li>
+      <li><a href="/t2">#IsroGaganyaan</a></li>
+      <li><a href="/t3">#GoaLiberationDay</a></li>
+    </ol>
+    """
+    us_trends_html = """
+    <ol class="trend-card__list">
+      <li><a href="/u1">Routine Port Cargo</a></li>
+    </ol>
+    """
+    gtrends_rss = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0" xmlns:ht="https://trends.google.com/trending/rss">
+      <channel>
+        <item>
+          <title>Celebrity Wedding</title>
+          <pubDate>{fresh_rfc}</pubDate>
+        </item>
+        <item>
+          <title>RBI Digital Rupee</title>
+          <pubDate>{fresh_rfc}</pubDate>
+          <ht:news_item_title>RBI expands digital rupee pilot</ht:news_item_title>
+          <ht:news_item_url>https://alpha.example.com/rbi-erupee</ht:news_item_url>
+          <ht:news_item_source>Livemint</ht:news_item_source>
+        </item>
+      </channel>
+    </rss>"""
+
+    goa_search_rss = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>President pays tribute on Goa Liberation Day - ThePrint</title>
+        <link>https://theprint.example.com/goa-liberation-day</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Official Goa Liberation Day commemoration details.</description>
+      </item>
+    </channel></rss>"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://alpha.example.com/rss.xml":
+            return httpx.Response(200, text=alpha_rss)
+        if url == "https://trends.example.com/india":
+            return httpx.Response(200, text=india_trends_html)
+        if url == "https://trends.example.com/us":
+            return httpx.Response(200, text=us_trends_html)
+        if url == "https://gtrends.example.com/rss?geo=IN":
+            return httpx.Response(200, text=gtrends_rss)
+        if "news.example.com/search" in url:
+            return httpx.Response(200, text=goa_search_rss)
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        bundle, _ = gather_news(cfg, now_utc=now, http_client=client)
+
+    titles = [s.title for s in bundle.stories]
+    assert all("Bollywood" not in t and "Celebrity" not in t for t in titles)
+    # Indian trending ISRO Gaganyaan story outranks US-trending port cargo story.
+    gaganyaan = next(s for s in bundle.stories if "Gaganyaan" in s.title)
+    port = next(s for s in bundle.stories if "port cargo" in s.title)
+    assert gaganyaan.trending_region == "IN"
+    assert port.trending_region == "US"
+    assert bundle.stories.index(gaganyaan) < bundle.stories.index(port)
+    # Uncovered Indian trends also brought in fact-grounded news stories.
+    assert any("Goa Liberation Day" in t for t in titles)
+    assert any("digital rupee" in t.lower() for t in titles)

@@ -72,6 +72,9 @@ class StoryItem(BaseModel):
     trust_tier: int = Field(default=1, ge=1, le=5)
     summary_text: str = ""
     cluster_sources: list[HttpUrl] = Field(default_factory=list)
+    trending_topic: Optional[str] = None
+    trending_region: Optional[str] = None
+    trend_rank: Optional[int] = Field(default=None, ge=1)
 
     @field_validator("id", "title", "source_name", "category")
     @classmethod

@@ -13,9 +13,11 @@ import difflib
 import email.utils
 import hashlib
 import re
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import feedparser
@@ -23,7 +25,7 @@ import httpx
 from bs4 import BeautifulSoup
 from pydantic import HttpUrl
 
-from src.config_loader import AppConfig, load_config
+from src.config_loader import AppConfig, TrendSource, load_config
 from src.schemas import StoriesBundle, StoryItem
 
 _BUILTIN_OFFSETS: dict[str, timezone] = {
@@ -142,6 +144,257 @@ def _is_blocked(title: str, summary: str, blocked_keywords: list[str]) -> bool:
     return any(kw.lower() in blob for kw in blocked_keywords if kw.strip())
 
 
+@dataclass
+class TrendingTopic:
+    """Normalized clean trending topic from Twitter/X or Google Trends."""
+
+    topic: str
+    query: str
+    region: str
+    source_name: str
+    rank: int
+    tokens: tuple[str, ...]
+    related_items: list[tuple[str, str, str, Optional[datetime]]] = field(
+        default_factory=list
+    )
+
+
+def _normalize_trend_topic(raw: str) -> str:
+    """Strip hashtags/underscores and split CamelCase into a readable query."""
+    cleaned = raw.strip().lstrip("#").replace("_", " ")
+    cleaned = re.sub(r"([a-z])([A-Z])", r"\1 \2", cleaned)
+    cleaned = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", cleaned)
+    return " ".join(cleaned.split())
+
+
+def _build_trending_topic(
+    raw_topic: str,
+    src: TrendSource,
+    rank: int,
+    blocked: list[str],
+    related_items: Optional[list[tuple[str, str, str, Optional[datetime]]]] = None,
+) -> Optional[TrendingTopic]:
+    query = _normalize_trend_topic(raw_topic)
+    if not query:
+        return None
+    rel_blob = " ".join(item[0] for item in (related_items or []))
+    if _is_blocked(f"{raw_topic} {query}", rel_blob, blocked):
+        return None
+    tokens = tuple(dict.fromkeys(_normalize_tokens(query)))
+    return TrendingTopic(
+        topic=raw_topic.strip(),
+        query=query,
+        region=src.region.upper(),
+        source_name=src.name,
+        rank=rank,
+        tokens=tokens,
+        related_items=related_items or [],
+    )
+
+
+def _parse_trends24_html(
+    html: str, src: TrendSource, blocked: list[str], limit: int
+) -> list[TrendingTopic]:
+    soup = BeautifulSoup(html, "html.parser")
+    links = soup.select("ol.trend-card__list li a")
+    if not links:
+        links = soup.select(".trend-card__list a")
+    topics: list[TrendingTopic] = []
+    seen: set[str] = set()
+    for link in links:
+        raw = link.get_text(" ", strip=True)
+        key = raw.lower()
+        if not raw or key in seen:
+            continue
+        seen.add(key)
+        item = _build_trending_topic(raw, src, len(topics) + 1, blocked)
+        if item is not None:
+            topics.append(item)
+            if len(topics) >= limit:
+                break
+    return topics
+
+
+def _parse_google_trends_rss(
+    xml_text: str, src: TrendSource, blocked: list[str], limit: int
+) -> list[TrendingTopic]:
+    feed = feedparser.parse(xml_text)
+    topics: list[TrendingTopic] = []
+    for entry in getattr(feed, "entries", []):
+        raw = strip_html_text(str(entry.get("title") or ""))
+        if not raw:
+            continue
+        pub_dt = parse_entry_timestamp(entry)
+        rel_title = strip_html_text(str(entry.get("ht_news_item_title") or ""))
+        rel_url = str(entry.get("ht_news_item_url") or "").strip()
+        rel_source = str(entry.get("ht_news_item_source") or src.name).strip()
+        related = (
+            [(rel_title, rel_url, rel_source, pub_dt)] if rel_title and rel_url else []
+        )
+        item = _build_trending_topic(
+            raw, src, len(topics) + 1, blocked, related_items=related
+        )
+        if item is not None:
+            topics.append(item)
+            if len(topics) >= limit:
+                break
+    return topics
+
+
+def fetch_trending_topics(cfg: AppConfig, client: httpx.Client) -> list[TrendingTopic]:
+    """Fetch and filter trending topics (India prioritized, no celeb/gossip)."""
+    trends_cfg = cfg.sources.trends
+    blocked = cfg.sources.filtering.blocked_keywords
+    limit = trends_cfg.max_trends_per_source
+    collected: list[TrendingTopic] = []
+    seen_queries: set[str] = set()
+
+    for src in cfg.sources.enabled_trend_sources:
+        try:
+            resp = client.get(str(src.url))
+            resp.raise_for_status()
+        except Exception:
+            continue
+        if src.kind == "trends24":
+            parsed = _parse_trends24_html(resp.text, src, blocked, limit)
+        elif src.kind == "google_trends_rss":
+            parsed = _parse_google_trends_rss(resp.text, src, blocked, limit)
+        else:
+            parsed = _parse_google_trends_rss(resp.text, src, blocked, limit)
+
+        for topic in parsed:
+            key = topic.query.lower()
+            if key not in seen_queries:
+                seen_queries.add(key)
+                collected.append(topic)
+
+    return sorted(
+        collected,
+        key=lambda t: (0 if t.region == "IN" else 1, t.rank),
+    )
+
+
+def _match_trend_to_story(
+    title: str, summary: str, trends: list[TrendingTopic]
+) -> Optional[TrendingTopic]:
+    blob = f"{title} {summary}".lower()
+    story_tokens = set(_normalize_tokens(blob))
+    for trend in trends:
+        q_lower = trend.query.lower()
+        if len(q_lower) >= 4 and q_lower in blob:
+            return trend
+        if not trend.tokens:
+            continue
+        overlap = story_tokens & set(trend.tokens)
+        if len(overlap) >= 2 or (
+            len(trend.tokens) == 1
+            and len(trend.tokens[0]) >= 5
+            and trend.tokens[0] in story_tokens
+        ):
+            return trend
+    return None
+
+
+def _fetch_trend_news_items(
+    trend: TrendingTopic,
+    cfg: AppConfig,
+    client: httpx.Client,
+    cutoff_utc: datetime,
+    fetch_full_text: bool,
+) -> list[StoryItem]:
+    """Resolve fact-grounded 24h news articles matching a clean trending topic."""
+    blocked = cfg.sources.filtering.blocked_keywords
+    category = "india" if trend.region == "IN" else "general"
+    results: list[StoryItem] = []
+    seen_urls: set[str] = set()
+
+    for rel_title, rel_url, rel_source, pub_dt in trend.related_items:
+        if pub_dt is None or pub_dt < cutoff_utc or rel_url in seen_urls:
+            continue
+        if _is_blocked(rel_title, "", blocked):
+            continue
+        summary = extract_article_plain_text(rel_url, client) if fetch_full_text else ""
+        if _is_blocked(rel_title, summary, blocked):
+            continue
+        try:
+            results.append(
+                StoryItem(
+                    id=story_id_from_url(rel_url),
+                    title=rel_title,
+                    source_name=rel_source or trend.source_name,
+                    url=rel_url,  # type: ignore[arg-type]
+                    published_at=pub_dt,
+                    category=category,
+                    trust_tier=2,
+                    summary_text=summary,
+                    trending_topic=trend.topic,
+                    trending_region=trend.region,
+                    trend_rank=trend.rank,
+                )
+            )
+            seen_urls.add(rel_url)
+        except Exception:
+            continue
+        if len(results) >= 1:
+            return results
+
+    tmpl = cfg.sources.trends.news_search_url_template
+    if not tmpl:
+        return results
+    search_url = tmpl.format(query=quote_plus(trend.query))
+    try:
+        resp = client.get(search_url)
+        resp.raise_for_status()
+    except Exception:
+        return results
+
+    feed = feedparser.parse(resp.text)
+    for entry in getattr(feed, "entries", []):
+        pub_dt = parse_entry_timestamp(entry)
+        if pub_dt is None or pub_dt < cutoff_utc:
+            continue
+        title = strip_html_text(str(entry.get("title") or ""))
+        link = str(entry.get("link") or "").strip()
+        if not title or not link or link in seen_urls:
+            continue
+        raw_sum = str(entry.get("summary") or entry.get("description") or "")
+        summary = strip_html_text(raw_sum)
+        if _is_blocked(title, summary, blocked):
+            continue
+        source_obj = entry.get("source")
+        src_title = (
+            str(source_obj.get("title") or "").strip()
+            if isinstance(source_obj, dict)
+            else ""
+        )
+        if fetch_full_text and len(summary) < 400:
+            body = extract_article_plain_text(link, client)
+            if body:
+                summary = body
+        try:
+            results.append(
+                StoryItem(
+                    id=story_id_from_url(link),
+                    title=title,
+                    source_name=src_title or f"{trend.source_name} News",
+                    url=link,  # type: ignore[arg-type]
+                    published_at=pub_dt,
+                    category=category,
+                    trust_tier=2,
+                    summary_text=summary,
+                    trending_topic=trend.topic,
+                    trending_region=trend.region,
+                    trend_rank=trend.rank,
+                )
+            )
+            seen_urls.add(link)
+        except Exception:
+            continue
+        if len(results) >= 1:
+            break
+    return results
+
+
 def cluster_and_rank_stories(
     items: list[StoryItem],
     similarity_threshold: float,
@@ -179,13 +432,26 @@ def cluster_and_rank_stories(
             matched_head.cluster_sources = updated_sources
         if len(candidate.summary_text) > len(matched_head.summary_text):
             matched_head.summary_text = candidate.summary_text
+        if candidate.trending_topic and (
+            not matched_head.trending_topic
+            or (
+                (candidate.trending_region or "").upper() == "IN"
+                and (matched_head.trending_region or "").upper() != "IN"
+            )
+        ):
+            matched_head.trending_topic = candidate.trending_topic
+            matched_head.trending_region = candidate.trending_region
+            matched_head.trend_rank = candidate.trend_rank
 
     def _rank_key(item: StoryItem) -> tuple[float, float]:
         age_hours = max(0.0, (now_utc - item.published_at).total_seconds() / 3600.0)
         corroboration_score = min(len(item.cluster_sources), 3) * 1.5
         trust_score = (6 - item.trust_tier) * 2.0
         recency_score = max(0.0, 24.0 - age_hours) * 0.25
-        total_score = corroboration_score + trust_score + recency_score
+        trend_boost = 0.0
+        if item.trending_topic:
+            trend_boost = 6.0 if (item.trending_region or "").upper() == "IN" else 3.0
+        total_score = corroboration_score + trust_score + recency_score + trend_boost
         return (-total_score, -item.published_at.timestamp())
 
     return sorted(clusters, key=_rank_key)
@@ -263,6 +529,31 @@ def gather_news(
                 except Exception:
                     continue
                 raw_items.append(item)
+
+        if cfg.sources.enabled_trend_sources:
+            trends = fetch_trending_topics(cfg, client)
+            covered_queries: set[str] = set()
+            for item in raw_items:
+                matched = _match_trend_to_story(item.title, item.summary_text, trends)
+                if matched is not None:
+                    item.trending_topic = matched.topic
+                    item.trending_region = matched.region
+                    item.trend_rank = matched.rank
+                    covered_queries.add(matched.query.lower())
+
+            queried = 0
+            max_queries = cfg.sources.trends.max_news_queries
+            for trend in trends:
+                if queried >= max_queries:
+                    break
+                if trend.query.lower() in covered_queries:
+                    continue
+                queried += 1
+                raw_items.extend(
+                    _fetch_trend_news_items(
+                        trend, cfg, client, cutoff_utc, fetch_full_text
+                    )
+                )
     finally:
         if own_client:
             client.close()

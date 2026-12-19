@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 32] - 2026-12-19 (Trending India Twitter/X & Google Trends Priority Gathering — Task 7.2)
+- **Feature Added / Modified**:
+  - Added `TrendSource` and `TrendsConfig` to [`src/config_loader.py`](src/config_loader.py) (`SourcesConfig.trends`, `enabled_trend_sources`) and configured `Twitter/X Trends - India` (`trends24.in/india/`) and `Google Trends - India` (`trends.google.com/trending/rss?geo=IN`) plus expanded celebrity/gossip `blocked_keywords` in [`config/sources.yaml`](config/sources.yaml).
+  - Added optional `trending_topic`, `trending_region`, and `trend_rank` fields to `StoryItem` in [`src/schemas.py`](src/schemas.py).
+  - Implemented `TrendingTopic`, `fetch_trending_topics`, `_parse_trends24_html`, `_parse_google_trends_rss`, `_match_trend_to_story`, and `_fetch_trend_news_items` in [`src/gather.py`](src/gather.py) to fetch public Indian trends, silently drop celebrity/gossip topics, cross-match curated RSS stories, resolve fact-grounded 24h news articles for uncovered clean Indian trends, and apply an Indian priority boost (`+6.0` for `IN` vs `+3.0` global) in `cluster_and_rank_stories`.
+  - Added unit test `test_gather_news_prioritizes_clean_indian_trends_and_drops_gossip` in [`tests/test_gather.py`](tests/test_gather.py) (69 total tests passing; `flake8` and `black --check` clean).
+  - Checked off **Task 7.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 17]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/schemas.py`, `src/config_loader.py`, `config/sources.yaml`, `src/gather.py`, `tests/test_gather.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `StoryItem` adds optional `trending_topic`, `trending_region`, and `trend_rank` fields; `SourcesConfig` adds optional `trends` configuration.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 31] - 2026-12-19 (Per-Beat TTS Audio Cache & Script Reuse on Video Regeneration — Task 7.1)
 - **Feature Added / Modified**:
   - Added Phase 7 (**Tasks 7.1–7.4**) to [`docs/ROADMAP.md`](docs/ROADMAP.md) covering TTS audio reuse, trending India topic gathering, per-story Reels/Shorts export, and per-story Instagram carousel generation.
@@ -191,20 +205,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/cards.py`, `src/visual_qa.py`, `src/visuals.py`, `tests/test_cards_and_qa.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Stage 4 now renders PNG cards into `output/YYYY-MM-DD/visuals/` and runs automated pixel + vision QA before updating `manifest.json`.
 - **Bugs Fixed**: Replaced deprecated Pillow `Image.getdata()` call with `get_flattened_data()` fallback to eliminate Pillow 14 deprecation warnings.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 17] - 2026-12-18 (Stage 4 Diversity & Subtype-Aware Visual Resolver — Task 4.1)
-- **Feature Added / Modified**:
-  - Implemented [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode`, `resolve_stock_image_for_beat`, `evaluate_candidate_relevance`, `fetch_remote_candidates`, `should_try_public_domain`, `infer_stock_category`, and `python -m src.visuals` CLI).
-  - Enforced **stock pool diversity & rotation prevention**: added `min_local_pool_size` (`5`), `reuse_cooldown_days` (`7`), and `enable_public_domain_search` (`true`) to [`config/channel.yaml`](config/channel.yaml) and [`src/config_loader.py`](src/config_loader.py) (`VisualsConfig`), plus `exclude_ids`, `cooldown_days`, `has_provider_asset`, and `get_by_provider_asset` to [`src/stock_catalog.py`](src/stock_catalog.py). When eligible local matches fall below `min_local_pool_size` (and no `use_count=0` unused asset exists), `src/visuals.py` fetches fresh assets from remote APIs to grow the pool instead of rotating 1–2 images.
-  - Enforced **structural/subject subtype compatibility & copyright-safe original subject lookups**: added table-driven subtype conflict rules (e.g., rejecting `suspension`/`cable-stayed`/`wooden` bridge images when `concrete`/`viaduct`/`arch`/`railway` is requested, and similar rules for rail, energy, aviation, and shipping), anti-mockup/watermark filtering, Wikimedia Commons lookup strictly filtered to commercial-safe PD/CC-BY/CC-BY-SA licenses for named landmarks/bridges, and updated [`src/scriptwriter.py`](src/scriptwriter.py) prompt guidance for structural specificity in `visual_query`.
-  - Added 5 unit tests in [`tests/test_visuals.py`](tests/test_visuals.py) covering concrete-vs-suspension subtype filtering, pool-diversity fresh fetching, local LRU reuse + Stage 3 audio preservation, Wikimedia Commons PD/CC license filtering, and approval gating (42 total tests passing; `flake8` clean).
-  - Checked off **Task 4.1** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 2]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/visuals.py`, `tests/test_visuals.py`, `src/stock_catalog.py`, `src/config_loader.py`, `src/scriptwriter.py`, `config/channel.yaml`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Added optional `min_local_pool_size`, `reuse_cooldown_days`, and `enable_public_domain_search` fields to `VisualsConfig` / `config/channel.yaml`.
-- **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 
 ---

@@ -44,3 +44,30 @@ filtering:
     - "bollywood"
     - "hollywood"
     - "gossip"
+    - "bigg boss"
+    - "paparazzi"
+    - "box office"
+    - "trailer"
+    - "actor"
+    - "actress"
+    - "rumour"
+
+trends:
+  enabled: true
+  max_trends_per_source: 10
+  max_news_queries: 5
+  news_search_url_template: "https://news.google.com/rss/search?q={query}+India&hl=en-IN&gl=IN&ceid=IN:en"
+  sources:
+    - name: "Twitter/X Trends - India"
+      url: "https://trends24.in/india/"
+      kind: "trends24"
+      region: "IN"
+      priority: 1
+      enabled: true
+
+    - name: "Google Trends - India"
+      url: "https://trends.google.com/trending/rss?geo=IN"
+      kind: "google_trends_rss"
+      region: "IN"
+      priority: 1
+      enabled: true

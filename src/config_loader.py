@@ -293,6 +293,34 @@ class SourceFiltering(BaseModel):
     blocked_keywords: list[str] = Field(default_factory=list)
 
 
+class TrendSource(BaseModel):
+    """Public trending-topics source (Twitter/X aggregator or Google Trends)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1)
+    url: HttpUrl
+    kind: Literal["trends24", "google_trends_rss", "rss"] = "trends24"
+    region: str = Field(default="IN", min_length=2, max_length=8)
+    priority: int = Field(default=1, ge=1, le=5)
+    enabled: bool = True
+
+
+class TrendsConfig(BaseModel):
+    """Trending topic discovery and Indian priority boost configuration."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    max_trends_per_source: int = Field(default=10, ge=1, le=50)
+    max_news_queries: int = Field(default=5, ge=0, le=20)
+    news_search_url_template: str = (
+        "https://news.google.com/rss/search"
+        "?q={query}+India&hl=en-IN&gl=IN&ceid=IN:en"
+    )
+    sources: list[TrendSource] = Field(default_factory=list)
+
+
 class SourcesConfig(BaseModel):
     """Validated schema for `config/sources.yaml`."""
 
@@ -300,11 +328,23 @@ class SourcesConfig(BaseModel):
 
     sources: list[NewsSource] = Field(min_length=1)
     filtering: SourceFiltering
+    trends: TrendsConfig = Field(default_factory=TrendsConfig)
 
     @property
     def enabled_sources(self) -> list[NewsSource]:
         """Return only enabled news sources."""
         return [source for source in self.sources if source.enabled]
+
+    @property
+    def enabled_trend_sources(self) -> list[TrendSource]:
+        """Return enabled trend feeds ordered by priority (India first)."""
+        if not self.trends.enabled:
+            return []
+        enabled = [src for src in self.trends.sources if src.enabled]
+        return sorted(
+            enabled,
+            key=lambda s: (0 if s.region.upper() == "IN" else 1, s.priority),
+        )
 
 
 class PronunciationConfig(BaseModel):

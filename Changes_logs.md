@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 31] - 2026-12-19 (Per-Beat TTS Audio Cache & Script Reuse on Video Regeneration — Task 7.1)
+- **Feature Added / Modified**:
+  - Added Phase 7 (**Tasks 7.1–7.4**) to [`docs/ROADMAP.md`](docs/ROADMAP.md) covering TTS audio reuse, trending India topic gathering, per-story Reels/Shorts export, and per-story Instagram carousel generation.
+  - Added per-beat SHA-256 TTS fingerprint caching (`audio/tts_cache.json` via `_beat_tts_fingerprint`, `_load_tts_cache`, `_save_tts_cache`, `_try_reuse_cached_beat`) and `force: bool = False` (`--force` CLI flag) in [`src/tts.py`](src/tts.py) (`generate_tts_for_episode`), saving cache progress after every batch so unchanged beats reuse existing `Puck` WAVs (`0` extra TTS calls) and only edited or missing beats are synthesized.
+  - Added `reuse_script` (`--reuse-script`) and `force_tts` (`--force-tts`) options to [`src/pipeline.py`](src/pipeline.py) (`run_pipeline`, `_run_tts`) so video-only regenerations skip `gather`/`script` when `script.json` exists, honor the human approval gate, and reuse cached TTS audio.
+  - Added unit tests `test_generate_tts_reuses_cached_beats_and_resynthesizes_only_edits` in [`tests/test_tts.py`](tests/test_tts.py) and `test_pipeline_reuse_script_skips_gather_and_forwards_force_tts` in [`tests/test_pipeline.py`](tests/test_pipeline.py) (68 total tests passing; `flake8` and `black --check` clean).
+  - Checked off **Task 7.1** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 16]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/tts.py`, `src/pipeline.py`, `tests/test_tts.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 3 writes `output/YYYY-MM-DD/audio/tts_cache.json` alongside `timings.json`; `pipeline.py` supports `--reuse-script` and `--force-tts`.
+- **Bugs Fixed**: Prevented redundant Gemini TTS (`Puck`) quota consumption when regenerating visuals/video for an unchanged script or retrying after partial batch synthesis.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 30] - 2026-12-19 (Documentation Consistency & Invariant Consolidation — T-A1 & T-A2)
 - **Feature Added / Modified**:
   - Reconciled project status across documentation (**T-A1**): verified real repository state (`15` modules + `__init__.py` in `src/`, `14` test files in `tests/`, `66` passing `pytest` tests, Phases 0–6 checked `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md)), made [`docs/ROADMAP.md`](docs/ROADMAP.md) the single canonical phase/task status source, replaced stale status claims in [`GUIDE.md`](GUIDE.md) and [`README.md`](README.md) with pointers to `docs/ROADMAP.md`, and removed stale `"to be implemented"` comments in [`GUIDE.md`](GUIDE.md).
@@ -190,20 +204,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - Checked off **Task 4.1** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 2]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
 - **Files Affected**: `src/visuals.py`, `tests/test_visuals.py`, `src/stock_catalog.py`, `src/config_loader.py`, `src/scriptwriter.py`, `config/channel.yaml`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Added optional `min_local_pool_size`, `reuse_cooldown_days`, and `enable_public_domain_search` fields to `VisualsConfig` / `config/channel.yaml`.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 16] - 2026-12-18 (Stage 3 Expressive TTS Voiceover, DP Silence Splitting & Manifest Timing — Tasks 3.1 & 3.2, Phase 3 Complete)
-- **Feature Added / Modified**:
-  - Implemented [`src/tts.py`](src/tts.py) (`generate_tts_for_episode`, `synthesize_speech_bytes`, `resolve_tts_voice`, `build_tts_model_chain`, `create_gemini_tts_client`, `ensure_wav_bytes`, `split_pcm_by_dp_silences`, `detect_speech_windows`, `measure_wav_duration`, `probe_audio_duration`, `concat_beat_wavs`, and `python -m src.tts` CLI).
-  - Enforced the mandatory Hindi voiceover rule (`hi_audio_en_text`, `Puck` default or `GEMINI_TTS_VOICE_ID`, rejecting `en_audio_en_text` unless explicitly overridden), strict `30s` `httpx.Client` timeouts with `HttpRetryOptions(attempts=1)` for `429` fail-fast, 3-tier model fallback (`gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview`), raw `audio/l16` PCM RIFF WAV wrapping, `single_batch` `<short pause>` synthesis with `O(K * M)` smoothed DP silence splitting, and `require_approved_script` gate enforcement.
-  - Added RMS speech-window detection (`audio/timings.json` via `TtsTimingsReport`) and `manifest.json` updates (`EpisodeManifest`, preserving any existing Stage 4 `VisualAsset` records).
-  - Added 4 unit tests in [`tests/test_tts.py`](tests/test_tts.py) covering Hindi/custom voice enforcement, 3-tier `429` fallback + raw PCM wrapping, DP silence splitting + speech window detection, and approval gating + manifest preservation (37 total tests passing; `flake8` clean).
-  - Checked off **Tasks 3.1 & 3.2** (completing Phase 3) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 1]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) to preserve the 15-entry rolling window, and synced [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/tts.py`, `tests/test_tts.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 3 writes per-beat WAVs, `audio/narration_full.wav`, `audio/timings.json` (`TtsTimingsReport`), and updates `output/YYYY-MM-DD/manifest.json` (`EpisodeManifest`).
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 

@@ -75,3 +75,11 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ### Phase G: Optional Layout Refactor
 - [ ] **T-G1**: Group Stage 4 modules into `src/visuals/` package with re-exports *(only if owner confirms)*.
+
+---
+
+## Phase 7: Trends, Audio Reuse & Per-Story Social Formats
+- [x] **Task 7.1**: Add per-beat TTS audio fingerprint caching (`audio/tts_cache.json`) in `src/tts.py` and `--reuse-script` / `--force-tts` flags in `src/pipeline.py` so video regenerations reuse existing `Puck` WAVs unless script narration/voice changed.
+- [ ] **Task 7.2**: Fetch public Indian trending topics (Google Trends India RSS + trend feeds) in `src/gather.py` / `config/sources.yaml`, silently filter celebrity/gossip keywords, and boost matching fact-grounded stories.
+- [ ] **Task 7.3**: Add per-story `mews_9x16` (`1080x1920`, `<= 60s`) Reels/Shorts exporter in `src/social_export.py` + `src/pipeline.py` reusing existing beat WAVs and visuals.
+- [ ] **Task 7.4**: Add per-story `1080x1350` (4:5) Instagram carousel PNG generator (cover headline + stat/context + source slides) in `src/social_export.py` + `src/pipeline.py`.

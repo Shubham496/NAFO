@@ -33,9 +33,7 @@ from src.tts import generate_tts_for_episode
 from src.uploader import upload_episode_to_youtube
 from src.visuals import resolve_visuals_for_episode
 
-StageName = Literal[
-    "gather", "script", "tts", "visuals", "render", "qa", "upload"
-]
+StageName = Literal["gather", "script", "tts", "visuals", "render", "qa", "upload"]
 PipelineTarget = Literal[
     "gather", "script", "tts", "visuals", "render", "qa", "upload", "all"
 ]
@@ -172,16 +170,20 @@ def _run_tts(
     *,
     allow_unapproved: bool,
     allow_english: bool,
+    force_tts: bool = False,
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
     script_path = episode_dir / "script.json"
-    report, _, timings_path, manifest_path = runners.tts_fn(
-        script_path=script_path,
-        cfg=cfg,
-        output_dir=episode_dir,
-        allow_unapproved=allow_unapproved,
-        allow_english=allow_english,
-    )
+    tts_kwargs: dict[str, Any] = {
+        "script_path": script_path,
+        "cfg": cfg,
+        "output_dir": episode_dir,
+        "allow_unapproved": allow_unapproved,
+        "allow_english": allow_english,
+    }
+    if force_tts:
+        tts_kwargs["force"] = True
+    report, _, timings_path, manifest_path = runners.tts_fn(**tts_kwargs)
     print(
         f"[tts] {len(report.beats)} beats ({report.total_duration_sec:.2f}s, "
         f"voice={report.voice_id}) -> {timings_path}"
@@ -309,6 +311,8 @@ def run_pipeline(
     approve: bool = False,
     allow_unapproved: bool = False,
     allow_english: bool = False,
+    reuse_script: bool = False,
+    force_tts: bool = False,
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     thumbnail_layout: ThumbnailLayout = "auto",
@@ -338,10 +342,7 @@ def run_pipeline(
     base_dir = active_cfg.project_root / "output" / resolved_date.isoformat()
     if output_dir is not None:
         episode_dir = output_dir
-    elif (
-        style_preset == "mews_9x16"
-        and cfg.channel.video.style_preset != "mews_9x16"
-    ):
+    elif style_preset == "mews_9x16" and cfg.channel.video.style_preset != "mews_9x16":
         episode_dir = base_dir / "instagram"
     else:
         episode_dir = base_dir
@@ -353,11 +354,32 @@ def run_pipeline(
         episode_dir=str(episode_dir),
     )
 
-    stages_to_run: list[StageName] = (
-        ["gather", "script", "tts", "visuals", "render"]
-        if target == "all"
-        else [target]
+    existing_script_path = episode_dir / "script.json"
+    skip_to_tts = target == "all" and reuse_script and existing_script_path.is_file()
+    if skip_to_tts:
+        existing_script = EpisodeScript.model_validate_json(
+            existing_script_path.read_text(encoding="utf-8")
+        )
+        result.artifacts["script"] = str(existing_script_path)
+        meta_path = episode_dir / "metadata.json"
+        if meta_path.is_file():
+            result.artifacts["metadata"] = str(meta_path)
+        if not existing_script.approved and not allow_unapproved:
+            result.halted_for_approval = True
+            print(
+                "[pipeline] Halted at Stage 2 human review gate "
+                "(approved=False). Review with:\n"
+                f"  python -m src.scriptwriter --review "
+                f"--date {resolved_date.isoformat()}"
+            )
+            return result
+
+    all_stages: list[StageName] = (
+        ["tts", "visuals", "render"]
+        if skip_to_tts
+        else ["gather", "script", "tts", "visuals", "render"]
     )
+    stages_to_run: list[StageName] = all_stages if target == "all" else [target]
     if run_qa and "qa" not in stages_to_run:
         stages_to_run.append("qa")
 
@@ -398,6 +420,7 @@ def run_pipeline(
                 episode_dir,
                 allow_unapproved=allow_unapproved,
                 allow_english=allow_english,
+                force_tts=force_tts,
                 runners=active_runners,
             )
         elif stage == "visuals":
@@ -503,6 +526,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Explicitly allow non-Hindi audio if configured (owner override)",
     )
     parser.add_argument(
+        "--reuse-script",
+        action="store_true",
+        help="Skip gather/script if script.json exists and reuse cached TTS audio",
+    )
+    parser.add_argument(
+        "--force-tts",
+        action="store_true",
+        help="Force fresh TTS synthesis even if cached beat WAVs match script.json",
+    )
+    parser.add_argument(
         "--encoder",
         choices=("h264_amf", "libx264", "h264_nvenc", "h264_qsv"),
         default="h264_amf",
@@ -588,6 +621,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         approve=args.approve,
         allow_unapproved=args.allow_unapproved,
         allow_english=args.allow_english,
+        reuse_script=args.reuse_script,
+        force_tts=args.force_tts,
         music_path=music,
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         thumbnail_layout=args.thumbnail_layout,  # type: ignore[arg-type]

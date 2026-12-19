@@ -372,3 +372,75 @@ def test_pipeline_cli_mode_production_vs_test(
 
     assert main(["gather", "--date", "2026-12-18", "--mode", "production"]) == 0
     assert calls[-1] == "gather:2026-12-18:True"
+
+
+def test_pipeline_reuse_script_skips_gather_and_forwards_force_tts(
+    tmp_path: Path,
+) -> None:
+    """--reuse-script skips gather/script when script.json exists."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+
+    def _tts_capture(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        calls.append(f"tts:force={kwargs.get('force', False)}")
+        return (
+            SimpleNamespace(
+                beats=[SimpleNamespace(beat_id="beat_00")],
+                total_duration_sec=4.2,
+                voice_id="Puck",
+            ),
+            None,
+            output_dir / "audio" / "timings.json",
+            output_dir / "manifest.json",
+        )
+
+    runners.tts_fn = _tts_capture
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    ep_dir.mkdir(parents=True)
+    approved_script = EpisodeScript(
+        run_date=date(2026, 12, 18),
+        approved=True,
+        episode_title="Cached Script",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1_story",
+                title="Headline",
+                source_name="The Hindu",
+                url="https://example.com/1",
+            )
+        ],
+        beats=[
+            ScriptBeat(
+                beat_id="beat_00",
+                story_id="s1_story",
+                section="story",
+                chapter_title="Story 1",
+                narration="मुख्य खबर अपडेट।",
+                on_screen_text="Headline Update",
+                visual_type="stock_photo",
+                visual_query="cargo port",
+                on_screen_source="Source: The Hindu",
+                source_url="https://example.com/1",
+            )
+        ],
+    )
+    (ep_dir / "script.json").write_text(
+        approved_script.model_dump_json(), encoding="utf-8"
+    )
+
+    res = run_pipeline(
+        cfg,
+        target="all",
+        run_date=date(2026, 12, 18),
+        reuse_script=True,
+        force_tts=True,
+        runners=runners,
+    )
+    assert res.executed_stages == ["tts", "visuals", "render"]
+    assert calls == [
+        "tts:force=True",
+        "visuals:False",
+        "assemble:h264_amf",
+        "thumbnail:auto",
+    ]

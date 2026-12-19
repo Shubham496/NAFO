@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import io
+import json
 import math
 import re
 import shutil
@@ -25,7 +27,7 @@ import wave
 from array import array
 from datetime import date, datetime
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import httpx
 import imageio_ffmpeg
@@ -578,9 +580,7 @@ def split_pcm_by_dp_silences(
             cut_frames[layer] = curr
             curr = back[layer][curr]
 
-    sample_cuts = [
-        max(1, min(len(samples) - 1, cf * hop_len)) for cf in cut_frames
-    ]
+    sample_cuts = [max(1, min(len(samples) - 1, cf * hop_len)) for cf in cut_frames]
     return _slice_pcm_at_indices(samples, sample_cuts)
 
 
@@ -776,6 +776,71 @@ def _update_episode_manifest(
     return manifest
 
 
+def _beat_tts_fingerprint(
+    beat: ScriptBeat, voice_id: str, language_mode: LanguageMode
+) -> str:
+    """Compute a deterministic SHA-256 hash for a beat's spoken text and voice."""
+    payload = {
+        "beat_id": beat.beat_id,
+        "text": (beat.tts_text or beat.narration).strip(),
+        "voice_id": voice_id,
+        "language_mode": language_mode,
+    }
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _load_tts_cache(cache_path: Path) -> dict[str, dict[str, Any]]:
+    """Load cached beat fingerprints from ``audio/tts_cache.json`` if valid."""
+    if not cache_path.is_file():
+        return {}
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+    except (OSError, ValueError):
+        return {}
+    return {}
+
+
+def _save_tts_cache(cache_path: Path, cache: dict[str, dict[str, Any]]) -> None:
+    """Persist per-beat TTS fingerprint cache safely."""
+    cache_path.write_text(
+        json.dumps(cache, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def _try_reuse_cached_beat(
+    beat: ScriptBeat,
+    audio_dir: Path,
+    fingerprint: str,
+    cache_entry: Optional[dict[str, Any]],
+) -> Optional[tuple[Path, BeatAudioTiming]]:
+    """Return cached WAV path and timing when fingerprint and WAV match."""
+    if not cache_entry or cache_entry.get("fingerprint") != fingerprint:
+        return None
+    beat_wav = audio_dir / f"{beat.beat_id}.wav"
+    if not beat_wav.is_file():
+        return None
+    try:
+        _, sample_rate, channels = read_wav_pcm(beat_wav)
+        duration_sec = measure_wav_duration(beat_wav)
+        windows = detect_speech_windows(beat_wav)
+    except (OSError, ValueError, wave.Error):
+        return None
+    timing = BeatAudioTiming(
+        beat_id=beat.beat_id,
+        story_id=beat.story_id,
+        audio_path=str(beat_wav),
+        duration_sec=duration_sec,
+        sample_rate=sample_rate,
+        channels=channels,
+        tts_model=str(cache_entry.get("tts_model") or "cached"),
+        speech_windows=windows,
+    )
+    return beat_wav, timing
+
+
 def generate_tts_for_episode(
     script_path: Path,
     cfg: AppConfig,
@@ -784,6 +849,7 @@ def generate_tts_for_episode(
     strategy: TtsStrategy = "single_batch",
     allow_unapproved: bool = False,
     allow_english: bool = False,
+    force: bool = False,
     client: Optional[genai.Client] = None,
     synthesizer: Optional[TtsSynthesizer] = None,
 ) -> tuple[TtsTimingsReport, EpisodeManifest, Path, Path]:
@@ -808,6 +874,7 @@ def generate_tts_for_episode(
     if synthesizer is not None:
         synth_fn = synthesizer
     else:
+
         def _default_synth(
             text: str, v_id: str, is_custom: bool, app_cfg: AppConfig
         ) -> tuple[bytes, str]:
@@ -817,9 +884,32 @@ def generate_tts_for_episode(
 
         synth_fn = _default_synth
 
-    batches = group_beats_into_batches(script.beats, strategy=strategy)
-    beat_wav_paths: list[tuple[ScriptBeat, Path]] = []
-    beat_timings: list[BeatAudioTiming] = []
+    cache_path = audio_dir / "tts_cache.json"
+    cache = {} if force else _load_tts_cache(cache_path)
+    fingerprints = {
+        b.beat_id: _beat_tts_fingerprint(b, voice_id, script.language_mode)
+        for b in script.beats
+    }
+    resolved: dict[str, tuple[Path, BeatAudioTiming]] = {}
+    uncached_beats: list[ScriptBeat] = []
+
+    for beat in script.beats:
+        reused = (
+            None
+            if force
+            else _try_reuse_cached_beat(
+                beat,
+                audio_dir,
+                fingerprints[beat.beat_id],
+                cache.get(beat.beat_id),
+            )
+        )
+        if reused is not None:
+            resolved[beat.beat_id] = reused
+        else:
+            uncached_beats.append(beat)
+
+    batches = group_beats_into_batches(uncached_beats, strategy=strategy)
 
     for batch_idx, batch in enumerate(batches):
         texts = [(b.tts_text or b.narration).strip() for b in batch]
@@ -843,19 +933,32 @@ def generate_tts_for_episode(
             write_wav_pcm(beat_wav, trimmed_samples, sample_rate)
             duration_sec = measure_wav_duration(beat_wav)
             windows = detect_speech_windows(beat_wav)
-            beat_wav_paths.append((beat, beat_wav))
-            beat_timings.append(
-                BeatAudioTiming(
-                    beat_id=beat.beat_id,
-                    story_id=beat.story_id,
-                    audio_path=str(beat_wav),
-                    duration_sec=duration_sec,
-                    sample_rate=sample_rate,
-                    channels=1,
-                    tts_model=used_model,
-                    speech_windows=windows,
-                )
+            timing = BeatAudioTiming(
+                beat_id=beat.beat_id,
+                story_id=beat.story_id,
+                audio_path=str(beat_wav),
+                duration_sec=duration_sec,
+                sample_rate=sample_rate,
+                channels=1,
+                tts_model=used_model,
+                speech_windows=windows,
             )
+            resolved[beat.beat_id] = (beat_wav, timing)
+            cache[beat.beat_id] = {
+                "fingerprint": fingerprints[beat.beat_id],
+                "tts_model": used_model,
+            }
+        _save_tts_cache(cache_path, cache)
+
+    if len(resolved) == len(script.beats) and not cache_path.is_file():
+        _save_tts_cache(cache_path, cache)
+
+    beat_wav_paths: list[tuple[ScriptBeat, Path]] = []
+    beat_timings: list[BeatAudioTiming] = []
+    for beat in script.beats:
+        beat_wav, timing = resolved[beat.beat_id]
+        beat_wav_paths.append((beat, beat_wav))
+        beat_timings.append(timing)
 
     full_audio_path = audio_dir / "narration_full.wav"
     total_duration_sec = concat_beat_wavs(
@@ -911,15 +1014,16 @@ def main() -> None:
         action="store_true",
         help="Allow running on script.json before human approval (dev testing only)",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force re-synthesis even when cached beat WAVs match script.json",
+    )
     args = parser.parse_args()
 
     cfg = load_config()
     tz = resolve_timezone(cfg.channel.channel.timezone)
-    run_date = (
-        date.fromisoformat(args.date)
-        if args.date
-        else datetime.now(tz).date()
-    )
+    run_date = date.fromisoformat(args.date) if args.date else datetime.now(tz).date()
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     script_path = episode_dir / "script.json"
 
@@ -929,6 +1033,7 @@ def main() -> None:
         output_dir=episode_dir,
         strategy=args.strategy,
         allow_unapproved=args.allow_unapproved,
+        force=args.force,
     )
     print(
         f"Generated {len(report.beats)} beat WAVs "

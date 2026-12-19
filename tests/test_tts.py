@@ -93,12 +93,10 @@ def _make_script(
                 section="story",
                 chapter_title="RBI Policy Update",
                 narration=(
-                    "भारतीय रिजर्व बैंक ने आज प्रमुख नीतिगत दरों को "
-                    "स्थिर रखा है।"
+                    "भारतीय रिजर्व बैंक ने आज प्रमुख नीतिगत दरों को " "स्थिर रखा है।"
                 ),
                 tts_text=(
-                    "भारतीय रिज़र्व बैंक ने आज प्रमुख नीतिगत दरों को "
-                    "स्थिर रखा है।"
+                    "भारतीय रिज़र्व बैंक ने आज प्रमुख नीतिगत दरों को " "स्थिर रखा है।"
                 ),
                 on_screen_text="RBI Holds Key Policy Rate",
                 visual_type="headline_card",
@@ -367,3 +365,66 @@ def test_generate_tts_for_episode_gate_and_manifest_preservation(
     trimmed = trim_pcm_silence(padded, sr, lead_sec=0.06, tail_sec=0.10)
     trimmed_sec = len(trimmed) / float(sr)
     assert 0.70 <= trimmed_sec <= 0.85
+
+
+def test_generate_tts_reuses_cached_beats_and_resynthesizes_only_edits(
+    tmp_path: Path,
+) -> None:
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-19"
+    ep_dir.mkdir(parents=True)
+    script_path = ep_dir / "script.json"
+    script = _make_script(approved=True)
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    rate = 24000
+    batch_pcm = array("h")
+    batch_pcm.extend(_tone_samples(0.8, rate=rate))
+    batch_pcm.extend(_silence_samples(0.3, rate=rate))
+    batch_pcm.extend(_tone_samples(0.9, rate=rate))
+    batch_pcm.extend(_silence_samples(0.3, rate=rate))
+    batch_pcm.extend(_tone_samples(0.8, rate=rate))
+    batch_wav = _pcm_to_wav_bytes(batch_pcm, rate)
+    single_wav = _pcm_to_wav_bytes(_tone_samples(0.9, rate=rate), rate)
+
+    synth_texts: list[str] = []
+
+    def _fake_synth(
+        text: str, _voice_id: str, _is_custom: bool, _cfg: AppConfig
+    ) -> tuple[bytes, str]:
+        synth_texts.append(text)
+        if "<short pause>" in text:
+            return batch_wav, "gemini-3.8-flash-tts"
+        return single_wav, "gemini-3.8-flash-tts"
+
+    # First run: synthesizes once in single_batch and creates tts_cache.json.
+    generate_tts_for_episode(
+        script_path, cfg, output_dir=ep_dir, synthesizer=_fake_synth
+    )
+    assert len(synth_texts) == 1
+    assert (ep_dir / "audio" / "tts_cache.json").is_file()
+
+    # Second run with identical script: 0 TTS calls made.
+    generate_tts_for_episode(
+        script_path, cfg, output_dir=ep_dir, synthesizer=_fake_synth
+    )
+    assert len(synth_texts) == 1
+
+    # Edit only beat_02 text: only beat_02 is re-synthesized.
+    script.beats[2].tts_text = "नई अपडेटेड महंगाई रिपोर्ट।"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+    generate_tts_for_episode(
+        script_path, cfg, output_dir=ep_dir, synthesizer=_fake_synth
+    )
+    assert len(synth_texts) == 2
+    assert synth_texts[-1] == "नई अपडेटेड महंगाई रिपोर्ट।"
+
+    # force=True bypasses cache and re-synthesizes full batch.
+    generate_tts_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        force=True,
+        synthesizer=_fake_synth,
+    )
+    assert len(synth_texts) == 3

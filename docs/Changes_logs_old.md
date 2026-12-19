@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 16] - 2026-12-18 (Stage 3 Expressive TTS Voiceover, DP Silence Splitting & Manifest Timing — Tasks 3.1 & 3.2, Phase 3 Complete)
+- **Feature Added / Modified**:
+  - Implemented [`src/tts.py`](src/tts.py) (`generate_tts_for_episode`, `synthesize_speech_bytes`, `resolve_tts_voice`, `build_tts_model_chain`, `create_gemini_tts_client`, `ensure_wav_bytes`, `split_pcm_by_dp_silences`, `detect_speech_windows`, `measure_wav_duration`, `probe_audio_duration`, `concat_beat_wavs`, and `python -m src.tts` CLI).
+  - Enforced the mandatory Hindi voiceover rule (`hi_audio_en_text`, `Puck` default or `GEMINI_TTS_VOICE_ID`, rejecting `en_audio_en_text` unless explicitly overridden), strict `30s` `httpx.Client` timeouts with `HttpRetryOptions(attempts=1)` for `429` fail-fast, 3-tier model fallback (`gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview`), raw `audio/l16` PCM RIFF WAV wrapping, `single_batch` `<short pause>` synthesis with `O(K * M)` smoothed DP silence splitting, and `require_approved_script` gate enforcement.
+  - Added RMS speech-window detection (`audio/timings.json` via `TtsTimingsReport`) and `manifest.json` updates (`EpisodeManifest`, preserving any existing Stage 4 `VisualAsset` records).
+  - Added 4 unit tests in [`tests/test_tts.py`](tests/test_tts.py) covering Hindi/custom voice enforcement, 3-tier `429` fallback + raw PCM wrapping, DP silence splitting + speech window detection, and approval gating + manifest preservation (37 total tests passing; `flake8` clean).
+  - Checked off **Tasks 3.1 & 3.2** (completing Phase 3) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 1]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) to preserve the 15-entry rolling window, and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/tts.py`, `tests/test_tts.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 3 writes per-beat WAVs, `audio/narration_full.wav`, `audio/timings.json` (`TtsTimingsReport`), and updates `output/YYYY-MM-DD/manifest.json` (`EpisodeManifest`).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 15] - 2026-12-17 (Stage 2 Human Review Gate `approve_script` — Task 2.3, Phase 2 Complete)
 - **Feature Added / Modified**:
   - Added [`approve_script`](src/scriptwriter.py), `verify_script_grounding`, `format_script_review_summary`, and `require_approved_script` to [`src/scriptwriter.py`](src/scriptwriter.py), plus `--review` / `--approve` / `--reject` CLI flags on `python -m src.scriptwriter`.

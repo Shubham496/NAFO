@@ -16,6 +16,7 @@
 > 5. **Changelog window**: Record each meaningful slice in `Changes_logs.md` (keep rolling 15 entries; archive older entries to `docs/Changes_logs_old.md`).
 > 6. **News & Copyright Safety**: Never scrape copyrighted news-article photos and never auto-publish unverified facts.
 > 7. **Mandatory Hinglish/Hindi Audio (Hardline Rule)**: Every generated video MUST use **Hinglish/Hindi voiceover** (`hinglish_audio_en_text`, `Puck`; `hi_audio_en_text` accepted as deprecated alias) unless the owner explicitly instructs otherwise. Never default or fall back to English TTS.
+> 8. **Context Window Alert**: Inform the user once the conversation's context window is ~60–70% full and recommend starting a new chat so quality never degrades.
 
 ---
 
@@ -40,6 +41,7 @@
 17. **Strict Copyright-Safe Visuals**: Never download or embed photos scraped from news websites (Reuters, AP, Getty, AFP, etc.). Use only licensed stock APIs (Pexels/Pixabay/Unsplash), verified public-domain/CC assets, or locally rendered branded graphics.
 18. **Mandatory Hinglish/Hindi Narration (Hardline Rule)**: All generated videos MUST have **Hinglish/Hindi spoken audio** (`language_mode: "hinglish_audio_en_text"`, voice `Puck`, paired with English on-screen cards/headlines/captions; `hi_audio_en_text` is kept as a deprecated alias with a logged warning). Never generate English voiceover or fall back to an English local voice unless the user explicitly asks for English audio in that request.
 19. **No Celebrity News & Clean On-Screen Copy**: Filter out celebrity/gossip items during gathering/selection (`config/sources.yaml`); never write meta-exclusion labels (e.g., *"no celeb news"*) in video cards or narration.
+20. **Proactive Context Window Warning (60–70% Threshold)**: Monitor session length and proactively inform the user when your context window reaches ~60–70% capacity, advising them to start a new chat (or compact) before continuing long multi-slice work.
 
 ---
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import warnings
 from datetime import date, datetime
-from typing import Annotated, Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional, Union
 
 from pydantic import (
     BaseModel,
@@ -20,6 +20,7 @@ from pydantic import (
     ConfigDict,
     Field,
     HttpUrl,
+    TypeAdapter,
     field_validator,
     model_validator,
 )
@@ -115,6 +116,7 @@ class StoriesBundle(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    schema_version: int = Field(default=2, ge=1)
     run_date: date
     cutoff_utc: datetime
     stories: list[StoryItem] = Field(default_factory=list)
@@ -142,6 +144,53 @@ class StorySourceRef(BaseModel):
         return _require_non_blank(value, str(field_name))
 
 
+class CardSpec(BaseModel):
+    """Explicit card payload for non-stock branded card beats (T-C2)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    headline: str
+    stat_value: Optional[str] = None
+    stat_label: Optional[str] = None
+    stat_note: Optional[str] = None
+    source_label: str = ""
+
+    @field_validator("headline")
+    @classmethod
+    def _non_blank_headline(cls, value: str) -> str:
+        return _require_non_blank(value, "card.headline")
+
+
+class StockPhotoVisual(BaseModel):
+    """Discriminated union branch for stock-photo beats."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    visual_type: Literal["stock_photo"]
+    stock_query: str
+
+    @field_validator("stock_query")
+    @classmethod
+    def _non_blank_query(cls, value: str) -> str:
+        return _require_non_blank(value, "stock_query")
+
+
+class BrandedCardVisual(BaseModel):
+    """Discriminated union branch for locally rendered card beats."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    visual_type: Literal["headline_card", "chapter_card", "stat_card", "quote_card"]
+    card: CardSpec
+
+
+BeatVisualSpec = Annotated[
+    Union[StockPhotoVisual, BrandedCardVisual],
+    Field(discriminator="visual_type"),
+]
+_VISUAL_SPEC_ADAPTER: TypeAdapter[BeatVisualSpec] = TypeAdapter(BeatVisualSpec)
+
+
 class ScriptBeat(BaseModel):
     """Single ordered narration and visual segment inside ``script.json``."""
 
@@ -154,9 +203,11 @@ class ScriptBeat(BaseModel):
     category: Optional[str] = None
     narration: str
     tts_text: Optional[str] = None
-    on_screen_text: Optional[str] = None
+    caption_text: Optional[str] = None
+    on_screen_headline: Optional[str] = None
     visual_type: VisualType
-    visual_query: str
+    stock_query: Optional[str] = None
+    card: Optional[CardSpec] = None
     stat_value: Optional[str] = None
     stat_label: Optional[str] = None
     stat_note: Optional[str] = None
@@ -164,7 +215,78 @@ class ScriptBeat(BaseModel):
     source_url: Optional[HttpUrl] = None
     motion: MotionType = "zoom_in"
 
-    @field_validator("beat_id", "narration", "visual_query", "on_screen_source")
+    @model_validator(mode="before")
+    @classmethod
+    def _upgrade_legacy_beat(cls, data: Any) -> Any:
+        """Accept legacy v1 ``visual_query`` / ``on_screen_text`` shapes."""
+        if not isinstance(data, dict):
+            return data
+        raw = dict(data)
+        legacy_screen = raw.pop("on_screen_text", None)
+        if (
+            not raw.get("on_screen_headline")
+            and isinstance(legacy_screen, str)
+            and legacy_screen.strip()
+        ):
+            raw["on_screen_headline"] = legacy_screen.strip()
+
+        legacy_vq = raw.pop("visual_query", None)
+        vtype = raw.get("visual_type")
+        if vtype == "stock_photo":
+            if raw.get("stock_query") is None and legacy_vq is not None:
+                if isinstance(legacy_vq, dict):
+                    raw["stock_query"] = str(
+                        legacy_vq.get("query")
+                        or legacy_vq.get("stock_query")
+                        or legacy_vq.get("headline")
+                        or ""
+                    )
+                else:
+                    raw["stock_query"] = str(legacy_vq)
+        elif vtype in {"headline_card", "chapter_card", "stat_card", "quote_card"}:
+            if raw.get("card") is None:
+                if isinstance(legacy_vq, dict):
+                    headline = str(
+                        legacy_vq.get("headline")
+                        or raw.get("on_screen_headline")
+                        or raw.get("chapter_title")
+                        or ""
+                    ).strip()
+                    raw["card"] = {
+                        "headline": headline,
+                        "stat_value": legacy_vq.get("stat_value")
+                        or raw.get("stat_value"),
+                        "stat_label": legacy_vq.get("stat_label")
+                        or raw.get("stat_label"),
+                        "stat_note": legacy_vq.get("stat_note") or raw.get("stat_note"),
+                        "source_label": str(
+                            legacy_vq.get("source_label")
+                            or raw.get("on_screen_source")
+                            or ""
+                        ),
+                    }
+                else:
+                    vq_str = str(legacy_vq).strip() if legacy_vq is not None else ""
+                    if legacy_vq is not None and not vq_str:
+                        headline = ""
+                    else:
+                        headline = (
+                            raw.get("on_screen_headline")
+                            or raw.get("chapter_title")
+                            or vq_str
+                            or ""
+                        ).strip()
+                    if headline:
+                        raw["card"] = {
+                            "headline": headline,
+                            "stat_value": raw.get("stat_value"),
+                            "stat_label": raw.get("stat_label"),
+                            "stat_note": raw.get("stat_note"),
+                            "source_label": str(raw.get("on_screen_source") or ""),
+                        }
+        return raw
+
+    @field_validator("beat_id", "narration", "on_screen_source")
     @classmethod
     def _non_blank(cls, value: str, info: object) -> str:
         field_name = getattr(info, "field_name", "field")
@@ -174,6 +296,34 @@ class ScriptBeat(BaseModel):
     def _validate_grounding_and_tts(self) -> ScriptBeat:
         if self.tts_text is None or not self.tts_text.strip():
             self.tts_text = self.narration
+        if self.caption_text is None or not self.caption_text.strip():
+            self.caption_text = self.narration
+        if (
+            self.on_screen_headline is None or not self.on_screen_headline.strip()
+        ) and self.card is not None:
+            self.on_screen_headline = self.card.headline
+
+        if self.visual_type == "stock_photo":
+            if self.card is not None:
+                raise ValueError("stock_photo beat must not define card payload")
+            _VISUAL_SPEC_ADAPTER.validate_python(
+                {"visual_type": "stock_photo", "stock_query": self.stock_query}
+            )
+        else:
+            if self.stock_query is not None and self.stock_query.strip():
+                raise ValueError(f"{self.visual_type} beat must not define stock_query")
+            self.stock_query = None
+            _VISUAL_SPEC_ADAPTER.validate_python(
+                {"visual_type": self.visual_type, "card": self.card}
+            )
+            assert self.card is not None
+            if self.stat_value is None and self.card.stat_value is not None:
+                self.stat_value = self.card.stat_value
+            if self.stat_label is None and self.card.stat_label is not None:
+                self.stat_label = self.card.stat_label
+            if self.stat_note is None and self.card.stat_note is not None:
+                self.stat_note = self.card.stat_note
+
         if self.section in {"story", "context"}:
             if not self.story_id or not self.story_id.strip():
                 raise ValueError(
@@ -185,17 +335,48 @@ class ScriptBeat(BaseModel):
                 )
         return self
 
+    @property
+    def visual_query(self) -> str:
+        """Legacy read accessor returning ``stock_query`` or ``card.headline``."""
+        if self.visual_type == "stock_photo":
+            return self.stock_query or ""
+        return self.card.headline if self.card is not None else ""
+
+    @property
+    def on_screen_text(self) -> Optional[str]:
+        """Legacy read accessor mapped to ``on_screen_headline``."""
+        return self.on_screen_headline
+
+    @on_screen_text.setter
+    def on_screen_text(self, value: Optional[str]) -> None:
+        self.on_screen_headline = value
+        if value and self.card is not None:
+            self.card.headline = value.strip()
+
+    @property
+    def visual_spec(self) -> BeatVisualSpec:
+        """Return validated Pydantic discriminated union for this beat's visual."""
+        if self.visual_type == "stock_photo":
+            return StockPhotoVisual(
+                visual_type="stock_photo",
+                stock_query=self.stock_query or "",
+            )
+        assert self.card is not None
+        return BrandedCardVisual(visual_type=self.visual_type, card=self.card)
+
 
 class EpisodeScript(BaseModel):
     """Stage 2 output schema written to ``output/YYYY-MM-DD/script.json``."""
 
     model_config = ConfigDict(extra="forbid")
 
+    schema_version: int = Field(default=2, ge=1)
     run_date: date
     approved: bool = False
     style_preset: StylePreset = "briefing_16x9"
     language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     voice: str = "Puck"
+    voice_style_prompt: Optional[str] = None
     episode_title: str
     stories_used: list[StorySourceRef] = Field(min_length=1)
     beats: list[ScriptBeat] = Field(min_length=1)
@@ -271,10 +452,12 @@ class EpisodeManifest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    schema_version: int = Field(default=2, ge=1)
     run_date: date
     style_preset: StylePreset = "briefing_16x9"
     language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     voice_id: str = "Puck"
+    voice_style_prompt: Optional[str] = None
     tts_strategy: TtsStrategy = "single_batch"
     encoder: VideoEncoder = "h264_amf"
     total_duration_sec: float = Field(gt=0.0)

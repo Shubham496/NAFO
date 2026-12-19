@@ -50,30 +50,47 @@ Contains ranked, deduplicated news clusters from the last 24 hours:
 
 ### `script.json` (Stage 2 Output)
 Fact-grounded episode blueprint reviewed before audio/video generation:
+- `schema_version`: integer (`2` for current schema; `1`/omitted accepted as legacy)
 - `approved`: boolean (`false` until human verification)
+- `language_mode`: `"hinglish_audio_en_text"` (deprecated alias `"hi_audio_en_text"` mapped with warning) or `"en_audio_en_text"`
+- `voice`: prebuilt Gemini TTS speaker name (default `"Puck"`)
+- `voice_style_prompt`: optional natural-language style instruction for TTS
 - `episode_title`: working title
 - `stories_used[]`: list of story IDs & source URLs
-- `beats[]`: ordered 3–6 second narration/visual segments:
+- `beats[]`: ordered 3–6 second narration/visual segments (discriminated union on `visual_type`):
   - `beat_id`: e.g., `"beat_01"`
   - `story_id`: linked story ID
-  - `section`: `"hook"` | `"story"` | `"context"` | `"outro"`
+  - `section`: `"hook"` | `"intro"` | `"story"` | `"context"` | `"outro"`
   - `narration`: raw spoken text
   - `tts_text`: pronunciation-normalized text (from `config/pronunciation.json`)
-  - `visual_type`: `"stock_photo"` | `"headline_card"` | `"stat_card"` | `"quote_card"`
-  - `visual_query`: topic search query (for stock) or card payload (`headline`, `stat_value`, `source_label`)
-  - `on_screen_source`: short citation string (e.g., `"Source: Reuters"`)
-  - `motion`: `"zoom_in"` | `"zoom_out"` | `"pan_left"` | `"pan_right"`
+  - `caption_text`: spoken caption text for karaoke/subtitles (defaults to `narration`)
+  - `on_screen_headline`: concise English headline shown in lower-thirds and cards
+  - `visual_type`: `"stock_photo"` | `"headline_card"` | `"chapter_card"` | `"stat_card"` | `"quote_card"`
+  - `stock_query`: topic search string (set only when `visual_type == "stock_photo"`)
+  - `card`: structured object (`headline`, `stat_value`, `stat_label`, `stat_note`, `source_label`; set only for card types)
+  - `on_screen_source`: short citation string (e.g., `"Source: The Hindu"`)
+  - `motion`: `"zoom_in"` | `"zoom_out"` | `"pan_left"` | `"pan_right"` | `"static"`
+
+### `metadata.json` (Stage 2 YouTube Metadata)
+Upload-ready YouTube metadata generated alongside `script.json`:
+- `schema_version`: integer (`2` current; `1`/omitted legacy)
+- `title`: channel-branded episode title (`<= 100` chars)
+- `description`: episode summary, chapter timestamps, and full verified source links
+- `chapters[]`: list of `{"time": "HH:MM:SS", "title": "..."}` entries
+- `tags[]` & `hashtags[]`: topic keywords and channel hashtags
+- `cta`: channel call-to-action line
+- `language_mode`: `"hinglish_audio_en_text"` | `"en_audio_en_text"`
+- `privacy_status`: enforced `"private"` (scheduled at `19:00` IST after human QA)
 
 ### `manifest.json` (Stages 3–5 Output)
 Audit log & exact timeline used by `ffmpeg`:
-- `voice_id`: Gemini TTS Voice Design ID
+- `schema_version`: integer (`2` current; `1`/omitted legacy)
+- `voice_id`: prebuilt Gemini TTS speaker name (e.g., `"Puck"`, or custom `GEMINI_TTS_VOICE_ID` when configured)
+- `voice_style_prompt`: optional TTS style instruction if applied
 - `beats[]`:
   - `beat_id`
-  - `audio_path` & `duration_sec` (measured by `ffprobe`)
-  - `visual_path`
-  - `provider`: `"pexels"` | `"pixabay"` | `"local_card"`
-  - `license`: e.g., `"Pexels License"` | `"Original Branded Card"`
-  - `source_url`: stock asset URL for auditability
+  - `audio_path` & `duration_sec` (measured by `wave`/`ffprobe`)
+  - `visual_asset`: `local_path`, `provider` (`"pixabay"` | `"unsplash"` | `"pexels"` | `"public_domain"` | `"local_card"`), `license`, `source_url`, `width`, `height`
 
 ---
 

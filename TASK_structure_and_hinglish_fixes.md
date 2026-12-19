@@ -79,11 +79,11 @@
   - Provide a read-compat path so existing `output/YYYY-MM-DD/manifest.json` runs still render.
   - Tests: running Stage 3 and Stage 4 in either order yields identical merged manifests; no stage writes another stage's file.
 
-- [ ] **T-C2 — Split polymorphic `visual_query`**
+- [x] **T-C2 — Split polymorphic `visual_query`**
   - Replace the string-or-object `visual_query` with two explicit fields: `stock_query` (str, only for `visual_type="stock_photo"`) and `card` (object with `headline`, `stat_value`, `source_label`, only for card types). Use a Pydantic discriminated union on `visual_type`.
   - Loader accepts the old shape and converts it.
 
-- [ ] **T-C3 — Caption and on-screen text fields; schema versions**
+- [x] **T-C3 — Caption and on-screen text fields; schema versions**
   - Add to each beat: `caption_text` (spoken Hinglish, what karaoke captions display) and `on_screen_headline` (English, for lower-third / cards).
   - Add `schema_version` (int, start at 2) to `stories.json`, `script.json`, `timings.json`, `visuals.json`, `manifest.json`, `metadata.json`. Loaders handle version 1 (missing field) as legacy.
   - Document the `metadata.json` schema in `docs/architecture.md` (title, description, chapters, tags, language mode) — it is currently undocumented.

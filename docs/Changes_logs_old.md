@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 20] - 2026-12-18 (High-Contrast 1280x720 Episode Thumbnail Generator — Task 5.3, Phase 5 Complete)
+- **Feature Added / Modified**:
+  - Implemented [`src/thumbnail.py`](src/thumbnail.py) (`generate_episode_thumbnail`, `render_collage_thumbnail`, `render_hero_thumbnail`, `select_thumbnail_visuals`, `build_thumbnail_kicker`, `build_hero_headline`, and `python -m src.thumbnail` CLI) generating `1280x720` RGB PNG thumbnails (`output/YYYY-MM-DD/thumbnail.png`) using only verified local episode visuals from `manifest.json` (or `visuals/` fallback) and the active NAFO theme.
+  - Added automatic layout selection (`auto`): renders a `2x2` 4-panel collage with `accent_primary` grid dividers, top-left `[NAFO]` badge, centered dark banner box, and bottom gradient accent for `briefing_16x9` episodes with `>= 4` distinct visuals; falls back to a darkened full-bleed single-hero layout with per-line white highlight-strip headline for `mews_9x16` or `< 4` visuals.
+  - Enforced `require_approved_script` gating (with explicit `--allow-unapproved` dev flag) and persisted `thumbnail_path` back into `output/YYYY-MM-DD/manifest.json`.
+  - Added 3 unit tests in [`tests/test_thumbnail.py`](tests/test_thumbnail.py) (51 total tests passing; `flake8` clean).
+  - Checked off **Task 5.3** (completing Phase 5) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 5]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/thumbnail.py`, `tests/test_thumbnail.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 5/6 writes `output/YYYY-MM-DD/thumbnail.png` and populates `EpisodeManifest.thumbnail_path` in `manifest.json`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 19] - 2026-12-18 (Stage 5 Per-Chapter GPU Assembler, Audio Mixing & SRT Export — Tasks 5.1 & 5.2)
 - **Feature Added / Modified**:
   - Implemented [`src/assembler.py`](src/assembler.py) (`assemble_episode`, `render_chapter_segment`, `concat_chapters`, `mix_episode_audio`, `export_srt_captions`, `build_beat_slots`, `group_slots_into_chapters`, `select_video_encoder`, `find_background_music`, and `python -m src.assembler` CLI).

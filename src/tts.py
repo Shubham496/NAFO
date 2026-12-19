@@ -89,8 +89,10 @@ class TtsTimingsReport(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    schema_version: int = Field(default=2, ge=1)
     run_date: date
     voice_id: str
+    voice_style_prompt: Optional[str] = None
     language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     tts_strategy: TtsStrategy = "single_batch"
     total_duration_sec: float = Field(gt=0.0)

@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 35] - 2026-12-19 (Schema v2: Discriminated Visual Spec, Caption/Headline Split & Context-Window Rule — T-C2 & T-C3)
+- **Feature Added / Modified**:
+  - Split polymorphic `visual_query` into explicit `stock_query` and `card` (`CardSpec`) validated by `BeatVisualSpec` (`StockPhotoVisual | BrandedCardVisual`, Pydantic discriminated union on `visual_type`) in [`src/schemas.py`](src/schemas.py) (`ScriptBeat`) with backward-compatible `_upgrade_legacy_beat` loader and `visual_query` / `on_screen_text` accessors (**T-C2**).
+  - Added `caption_text`, `on_screen_headline`, `schema_version=2` across [`src/schemas.py`](src/schemas.py) (`StoriesBundle`, `EpisodeScript`, `EpisodeManifest`), [`src/scriptwriter.py`](src/scriptwriter.py) (`EpisodeMetadata`, `assemble_episode_script`), and [`src/tts.py`](src/tts.py) (`TtsTimingsReport`), added `voice_style_prompt`, and documented `metadata.json` + clarified `voice_id` vs `voice_style_prompt` in [`docs/architecture.md`](docs/architecture.md) (**T-C3**).
+  - Added the proactive 60–70% context-window alert rule to [`AGENTS.md`](AGENTS.md) (`TL;DR #8` & `Golden Rule #20`).
+  - Added `test_v2_discriminated_visuals_schema_version_and_legacy_loader` in [`tests/test_config_and_schemas.py`](tests/test_config_and_schemas.py) (74 total tests passing; `flake8` and `black` clean).
+  - Checked off **T-C2** and **T-C3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 20]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `AGENTS.md`, `src/schemas.py`, `src/scriptwriter.py`, `src/tts.py`, `docs/architecture.md`, `tests/test_config_and_schemas.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Episode JSON contracts default to `schema_version=2` with explicit `stock_query`/`card`, `caption_text`, `on_screen_headline`, and `voice_style_prompt` while remaining legacy-compatible with v1 JSONs.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None (legacy v1 shapes upgrade via `ScriptBeat._upgrade_legacy_beat`).
+
+---
+
 ## [Entry 34] - 2026-12-19 (Hinglish Language Mode Default, Legacy Alias & Pronunciation Map — T-B1 & T-B3)
 - **Feature Added / Modified**:
   - Implemented `NormalizedLanguageMode` (`normalize_language_mode`) in [`src/schemas.py`](src/schemas.py) making `hinglish_audio_en_text` the default across [`config/channel.yaml`](config/channel.yaml), [`src/config_loader.py`](src/config_loader.py), [`src/schemas.py`](src/schemas.py), [`src/tts.py`](src/tts.py), [`src/scriptwriter.py`](src/scriptwriter.py), [`src/assembler.py`](src/assembler.py), [`src/qa.py`](src/qa.py), [`src/uploader.py`](src/uploader.py), and [`AGENTS.md`](AGENTS.md), while keeping `hi_audio_en_text` as a deprecated alias that maps to `hinglish_audio_en_text` with a logged + `DeprecationWarning` alert (**T-B1**).
@@ -191,20 +205,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/pipeline.py`, `src/scriptwriter.py`, `tests/test_pipeline.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Stage 2 `script.json` now starts directly with Story 1 (`beat_00` in section `story`) rather than a spoken `intro` preview beat, and `metadata.json` chapters start at `00:00:00` with Story 1's chapter title.
 - **Bugs Fixed**: Removed unwanted opening narration previewing what today's news covers.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 20] - 2026-12-18 (High-Contrast 1280x720 Episode Thumbnail Generator — Task 5.3, Phase 5 Complete)
-- **Feature Added / Modified**:
-  - Implemented [`src/thumbnail.py`](src/thumbnail.py) (`generate_episode_thumbnail`, `render_collage_thumbnail`, `render_hero_thumbnail`, `select_thumbnail_visuals`, `build_thumbnail_kicker`, `build_hero_headline`, and `python -m src.thumbnail` CLI) generating `1280x720` RGB PNG thumbnails (`output/YYYY-MM-DD/thumbnail.png`) using only verified local episode visuals from `manifest.json` (or `visuals/` fallback) and the active NAFO theme.
-  - Added automatic layout selection (`auto`): renders a `2x2` 4-panel collage with `accent_primary` grid dividers, top-left `[NAFO]` badge, centered dark banner box, and bottom gradient accent for `briefing_16x9` episodes with `>= 4` distinct visuals; falls back to a darkened full-bleed single-hero layout with per-line white highlight-strip headline for `mews_9x16` or `< 4` visuals.
-  - Enforced `require_approved_script` gating (with explicit `--allow-unapproved` dev flag) and persisted `thumbnail_path` back into `output/YYYY-MM-DD/manifest.json`.
-  - Added 3 unit tests in [`tests/test_thumbnail.py`](tests/test_thumbnail.py) (51 total tests passing; `flake8` clean).
-  - Checked off **Task 5.3** (completing Phase 5) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 5]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/thumbnail.py`, `tests/test_thumbnail.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 5/6 writes `output/YYYY-MM-DD/thumbnail.png` and populates `EpisodeManifest.thumbnail_path` in `manifest.json`.
-- **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 
 ---

@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.config_loader import AppConfig, PronunciationConfig, load_config
 from src.gather import resolve_timezone
 from src.schemas import (
+    CardSpec,
     EpisodeScript,
     MotionType,
     NormalizedLanguageMode,
@@ -147,6 +148,7 @@ class EpisodeMetadata(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    schema_version: int = Field(default=2, ge=1)
     title: str
     description: str
     chapters: list[dict[str, str]] = Field(default_factory=list)
@@ -413,6 +415,7 @@ def assemble_episode_script(
 
     intro_spoken = _sanitize_intro_welcome(draft.intro_narration, cfg)
     intro_screen = draft.intro_on_screen.strip() or channel.name
+    intro_source = f"{channel.name} | Verified Sources"
     beats.append(
         ScriptBeat(
             beat_id=_next_beat_id(),
@@ -421,10 +424,14 @@ def assemble_episode_script(
             category=channel.brand_badge,
             narration=intro_spoken,
             tts_text=normalize_pronunciation(intro_spoken, pron),
-            on_screen_text=intro_screen,
+            caption_text=intro_spoken,
+            on_screen_headline=intro_screen,
             visual_type="chapter_card",
-            visual_query=f"{channel.brand_badge} Logo Welcome Screen",
-            on_screen_source=f"{channel.name} | Verified Sources",
+            card=CardSpec(
+                headline=intro_screen,
+                source_label=intro_source,
+            ),
+            on_screen_source=intro_source,
             motion="static",
         )
     )
@@ -456,6 +463,13 @@ def assemble_episode_script(
                 and beat_draft.visual_type in {"headline_card", "chapter_card"}
                 else beat_draft.visual_type
             )
+            beat_narration = beat_draft.narration.strip()
+            beat_screen = beat_draft.on_screen_text.strip()
+            beat_source = f"Source: {story.source_name}"
+            stat_val = beat_draft.stat_value.strip() if beat_draft.stat_value else None
+            stat_lbl = beat_draft.stat_label.strip() if beat_draft.stat_label else None
+            stat_nt = beat_draft.stat_note.strip() if beat_draft.stat_note else None
+            is_photo = beat_visual_type == "stock_photo"
             beats.append(
                 ScriptBeat(
                     beat_id=_next_beat_id(),
@@ -463,38 +477,48 @@ def assemble_episode_script(
                     section=section,
                     chapter_title=story_draft.chapter_title.strip(),
                     category=story_draft.category.strip(),
-                    narration=beat_draft.narration.strip(),
-                    tts_text=normalize_pronunciation(beat_draft.narration, pron),
-                    on_screen_text=beat_draft.on_screen_text.strip(),
+                    narration=beat_narration,
+                    tts_text=normalize_pronunciation(beat_narration, pron),
+                    caption_text=beat_narration,
+                    on_screen_headline=beat_screen,
                     visual_type=beat_visual_type,
-                    visual_query=beat_draft.visual_query.strip(),
-                    stat_value=(
-                        beat_draft.stat_value.strip() if beat_draft.stat_value else None
+                    stock_query=beat_draft.visual_query.strip() if is_photo else None,
+                    card=(
+                        None
+                        if is_photo
+                        else CardSpec(
+                            headline=beat_screen or story_draft.chapter_title.strip(),
+                            stat_value=stat_val,
+                            stat_label=stat_lbl,
+                            stat_note=stat_nt,
+                            source_label=beat_source,
+                        )
                     ),
-                    stat_label=(
-                        beat_draft.stat_label.strip() if beat_draft.stat_label else None
-                    ),
-                    stat_note=(
-                        beat_draft.stat_note.strip() if beat_draft.stat_note else None
-                    ),
-                    on_screen_source=f"Source: {story.source_name}",
+                    stat_value=stat_val if is_photo else None,
+                    stat_label=stat_lbl if is_photo else None,
+                    stat_note=stat_nt if is_photo else None,
+                    on_screen_source=beat_source,
                     source_url=story.url,
                     motion=beat_draft.motion,
                 )
             )
 
+    outro_spoken = draft.outro_narration.strip()
+    outro_screen = draft.outro_on_screen.strip()
+    outro_source = "Verified Sources Listed in Description"
     beats.append(
         ScriptBeat(
             beat_id=_next_beat_id(),
             section="outro",
             chapter_title="Outro & Sources",
             category=channel.brand_badge,
-            narration=draft.outro_narration.strip(),
-            tts_text=normalize_pronunciation(draft.outro_narration, pron),
-            on_screen_text=draft.outro_on_screen.strip(),
+            narration=outro_spoken,
+            tts_text=normalize_pronunciation(outro_spoken, pron),
+            caption_text=outro_spoken,
+            on_screen_headline=outro_screen,
             visual_type="chapter_card",
-            visual_query=f"{channel.name} Verified Sources",
-            on_screen_source="Verified Sources Listed in Description",
+            card=CardSpec(headline=outro_screen, source_label=outro_source),
+            on_screen_source=outro_source,
             motion="static",
         )
     )

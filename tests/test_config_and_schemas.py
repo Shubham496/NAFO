@@ -11,9 +11,12 @@ from pydantic import ValidationError
 from src.config_loader import default_project_root, load_config
 from src.schemas import (
     BeatTiming,
+    BrandedCardVisual,
+    CardSpec,
     EpisodeManifest,
     EpisodeScript,
     ScriptBeat,
+    StockPhotoVisual,
     StoriesBundle,
     StoryItem,
     StorySourceRef,
@@ -230,3 +233,108 @@ def test_repo_config_aligns_with_schema_defaults(
     script = _sample_script()
     assert cfg.channel.audio.language_mode == script.language_mode
     assert cfg.channel.audio.active_voice == script.voice
+
+
+def test_v2_discriminated_visuals_schema_version_and_legacy_loader() -> None:
+    """Explicit stock_query/card union, v2 fields, and v1 legacy upgrade."""
+    photo_beat = ScriptBeat(
+        beat_id="beat_01",
+        story_id="story_01",
+        section="story",
+        narration="Aaj RBI ne repo rate stable rakha hai.",
+        caption_text="Aaj RBI ne repo rate stable rakha hai.",
+        on_screen_headline="RBI Holds Repo Rate",
+        visual_type="stock_photo",
+        stock_query="central bank building india",
+        on_screen_source="Source: Livemint",
+        source_url="https://example.com/rbi",  # type: ignore[arg-type]
+    )
+    assert isinstance(photo_beat.visual_spec, StockPhotoVisual)
+    assert photo_beat.visual_query == "central bank building india"
+
+    card_beat = ScriptBeat(
+        beat_id="beat_02",
+        story_id="story_01",
+        section="context",
+        narration="Repo rate abhi 6.5 percent par hai.",
+        visual_type="stat_card",
+        card=CardSpec(
+            headline="Repo Rate Unchanged",
+            stat_value="6.5%",
+            stat_label="Policy Rate",
+            source_label="Source: Livemint",
+        ),
+        on_screen_source="Source: Livemint",
+        source_url="https://example.com/rbi",  # type: ignore[arg-type]
+    )
+    assert isinstance(card_beat.visual_spec, BrandedCardVisual)
+    assert card_beat.caption_text == card_beat.narration
+    assert card_beat.on_screen_headline == "Repo Rate Unchanged"
+    assert card_beat.stat_value == "6.5%"
+
+    # Conflicting stock_query on card or card on stock_photo fails validation.
+    with pytest.raises(ValidationError):
+        ScriptBeat(
+            beat_id="bad_1",
+            section="intro",
+            narration="Welcome",
+            visual_type="stock_photo",
+            stock_query="office",
+            card=CardSpec(headline="Bad"),
+            on_screen_source="NAFO",
+        )
+    with pytest.raises(ValidationError):
+        ScriptBeat(
+            beat_id="bad_2",
+            section="intro",
+            narration="Welcome",
+            visual_type="stat_card",
+            stock_query="office",
+            card=CardSpec(headline="Bad"),
+            on_screen_source="NAFO",
+        )
+
+    # Legacy dict visual_query + missing schema_version upgrades cleanly.
+    legacy_beat = ScriptBeat.model_validate(
+        {
+            "beat_id": "beat_old",
+            "story_id": "story_01",
+            "section": "context",
+            "narration": "Purani news summary.",
+            "on_screen_text": "Legacy Stat Headline",
+            "visual_type": "stat_card",
+            "visual_query": {
+                "headline": "Legacy Stat Headline",
+                "stat_value": "28 GW",
+                "source_label": "Source: ET",
+            },
+            "on_screen_source": "Source: ET",
+            "source_url": "https://example.com/et",
+        }
+    )
+    assert legacy_beat.card is not None
+    assert legacy_beat.card.stat_value == "28 GW"
+    assert legacy_beat.on_screen_headline == "Legacy Stat Headline"
+
+    script = EpisodeScript(
+        run_date=date(2026, 12, 19),
+        voice_style_prompt="Clear Hinglish news anchor",
+        episode_title="Briefing",
+        stories_used=[
+            StorySourceRef(
+                story_id="story_01",
+                title="RBI",
+                source_name="Livemint",
+                url="https://example.com/rbi",  # type: ignore[arg-type]
+            )
+        ],
+        beats=[photo_beat, card_beat],
+    )
+    assert script.schema_version == 2
+    assert script.voice_style_prompt == "Clear Hinglish news anchor"
+    bundle = StoriesBundle(
+        run_date=date(2026, 12, 19),
+        cutoff_utc=datetime(2026, 12, 18, 6, 0, tzinfo=timezone.utc),
+        stories=[],
+    )
+    assert bundle.schema_version == 2

@@ -1,0 +1,382 @@
+"""Unit and integration tests for per-story Reels/Shorts & IG carousel export."""
+
+from __future__ import annotations
+
+import math
+from array import array
+from datetime import date
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from src.config_loader import AppConfig, load_config
+from src.qa import probe_video_streams
+from src.schemas import (
+    BeatTiming,
+    EpisodeManifest,
+    EpisodeScript,
+    ScriptBeat,
+    StorySourceRef,
+    VisualAsset,
+)
+from src.social_export import (
+    _select_beats_for_shorts_cap,
+    export_episode_social,
+    extract_story_groups,
+)
+from src.tts import BeatAudioTiming, TtsTimingsReport, _pcm_to_wav_bytes
+
+
+def _tone_wav(path: Path, duration_sec: float, freq_hz: float = 440.0) -> None:
+    rate = 24000
+    count = int(round(duration_sec * rate))
+    buf = array(
+        "h",
+        [
+            int(10000 * math.sin(2.0 * math.pi * freq_hz * i / rate))
+            for i in range(count)
+        ],
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_pcm_to_wav_bytes(buf, rate))
+
+
+def _photo_jpg(path: Path, width: int = 1280, height: int = 720) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (width, height), (38, 92, 148)).save(path, format="JPEG")
+
+
+def _isolated_cfg(tmp_path: Path) -> AppConfig:
+    env_file = tmp_path / ".env"
+    env_file.write_text("GEMINI_API_KEY=test-key\n", encoding="utf-8")
+    cfg = load_config(env_file=env_file)
+    return cfg.model_copy(update={"project_root": tmp_path})
+
+
+def test_extract_story_groups_and_shorts_60s_cap() -> None:
+    """Intro/outro are excluded and stories longer than 59s are capped cleanly."""
+    script = EpisodeScript(
+        run_date=date(2026, 12, 19),
+        approved=True,
+        episode_title="Test Briefing",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="RBI Updates Policy",
+                source_name="Livemint",
+                url="https://example.com/rbi",
+            )
+        ],
+        beats=[
+            ScriptBeat(
+                beat_id="beat_00",
+                section="intro",
+                chapter_title="Intro",
+                narration="नमस्कार",
+                on_screen_text="Welcome",
+                visual_type="chapter_card",
+                visual_query="NAFO",
+                on_screen_source="NAFO",
+            ),
+            ScriptBeat(
+                beat_id="beat_01",
+                story_id="s1",
+                section="story",
+                chapter_title="RBI Policy",
+                narration="आरबीआई अपडेट।",
+                on_screen_text="RBI Policy Update",
+                visual_type="stock_photo",
+                visual_query="rbi building",
+                on_screen_source="Source: Livemint",
+                source_url="https://example.com/rbi",
+            ),
+            ScriptBeat(
+                beat_id="beat_02",
+                story_id="s1",
+                section="context",
+                chapter_title="RBI Policy",
+                narration="दर स्थिर रही।",
+                on_screen_text="Repo Rate Steady",
+                visual_type="stat_card",
+                visual_query="rate card",
+                stat_value="6.5%",
+                stat_label="Repo Rate",
+                on_screen_source="Source: Livemint",
+                source_url="https://example.com/rbi",
+            ),
+            ScriptBeat(
+                beat_id="beat_03",
+                section="outro",
+                chapter_title="Outro",
+                narration="धन्यवाद",
+                on_screen_text="Thank You",
+                visual_type="chapter_card",
+                visual_query="Outro",
+                on_screen_source="NAFO",
+            ),
+        ],
+    )
+    groups = extract_story_groups(script)
+    assert len(groups) == 1
+    assert groups[0][0].story_id == "s1"
+    assert [b.beat_id for b in groups[0][1]] == ["beat_01", "beat_02"]
+
+    timing_map = {
+        "beat_01": BeatTiming(
+            beat_id="beat_01",
+            audio_path="a.wav",
+            duration_sec=35.0,
+            visual_asset=VisualAsset(
+                beat_id="beat_01",
+                local_path="a.jpg",
+                provider="unsplash",
+                license="Unsplash",
+                source_url="https://unsplash.com/a",
+                width=1080,
+                height=720,
+            ),
+        ),
+        "beat_02": BeatTiming(
+            beat_id="beat_02",
+            audio_path="b.wav",
+            duration_sec=30.0,
+            visual_asset=VisualAsset(
+                beat_id="beat_02",
+                local_path="b.png",
+                provider="local_card",
+                license="Original",
+                source_url="local",
+                width=1920,
+                height=1080,
+            ),
+        ),
+    }
+    capped = _select_beats_for_shorts_cap(groups[0][1], timing_map, 0.15)
+    assert [b.beat_id for b in capped] == ["beat_01"]
+
+
+def test_export_episode_social_carousels_and_shorts_end_to_end(
+    tmp_path: Path,
+) -> None:
+    """Exports 1080x1920 Shorts MP4s and 1080x1350 IG carousels per story."""
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-19"
+    audio_dir = ep_dir / "audio"
+    vis_dir = ep_dir / "visuals"
+    ep_dir.mkdir(parents=True)
+
+    wav1 = audio_dir / "beat_01.wav"
+    wav2 = audio_dir / "beat_02.wav"
+    wav3 = audio_dir / "beat_03.wav"
+    _tone_wav(wav1, 1.0, 440.0)
+    _tone_wav(wav2, 1.0, 520.0)
+    _tone_wav(wav3, 1.0, 600.0)
+
+    photo1 = vis_dir / "beat_01.jpg"
+    card2 = vis_dir / "beat_02.png"
+    photo3 = vis_dir / "beat_03.jpg"
+    _photo_jpg(photo1)
+    Image.new("RGB", (1920, 1080), (44, 6, 14)).save(card2, format="PNG")
+    _photo_jpg(photo3)
+
+    script = EpisodeScript(
+        run_date=date(2026, 12, 19),
+        approved=False,
+        style_preset="briefing_16x9",
+        episode_title="Daily Briefing",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="ISRO Completes Gaganyaan Test",
+                source_name="The Hindu",
+                url="https://example.com/isro",
+            ),
+            StorySourceRef(
+                story_id="s2",
+                title="Data Center Capacity Expands",
+                source_name="Economic Times",
+                url="https://example.com/dc",
+            ),
+        ],
+        beats=[
+            ScriptBeat(
+                beat_id="beat_00",
+                section="intro",
+                chapter_title="Welcome",
+                narration="नमस्कार",
+                on_screen_text="Welcome",
+                visual_type="chapter_card",
+                visual_query="NAFO",
+                on_screen_source="NAFO",
+            ),
+            ScriptBeat(
+                beat_id="beat_01",
+                story_id="s1",
+                section="story",
+                chapter_title="ISRO Test",
+                category="TECH",
+                narration="इसरो ने परीक्षण पूरा किया।",
+                on_screen_text="ISRO Completes Module Trial",
+                visual_type="stock_photo",
+                visual_query="space launch pad",
+                on_screen_source="Source: The Hindu",
+                source_url="https://example.com/isro",
+            ),
+            ScriptBeat(
+                beat_id="beat_02",
+                story_id="s1",
+                section="context",
+                chapter_title="ISRO Test",
+                category="TECH",
+                narration="कुल क्षमता अट्ठाईस गीगावाट है।",
+                on_screen_text="Key Milestone Reached",
+                visual_type="stat_card",
+                visual_query="milestone",
+                stat_value="28 GW",
+                stat_label="Capacity Added",
+                on_screen_source="Source: The Hindu",
+                source_url="https://example.com/isro",
+            ),
+            ScriptBeat(
+                beat_id="beat_03",
+                story_id="s2",
+                section="story",
+                chapter_title="Data Centers",
+                category="BUSINESS",
+                narration="डेटा सेंटर निवेश बढ़ा।",
+                on_screen_text="New Power Capacity Added",
+                visual_type="stock_photo",
+                visual_query="server room",
+                on_screen_source="Source: Economic Times",
+                source_url="https://example.com/dc",
+            ),
+        ],
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    manifest = EpisodeManifest(
+        run_date=date(2026, 12, 19),
+        style_preset="briefing_16x9",
+        total_duration_sec=3.5,
+        beats=[
+            BeatTiming(
+                beat_id="beat_01",
+                audio_path=str(wav1),
+                duration_sec=1.0,
+                visual_asset=VisualAsset(
+                    beat_id="beat_01",
+                    local_path=str(photo1),
+                    provider="unsplash",
+                    license="Unsplash",
+                    source_url="https://unsplash.com/1",
+                    width=1280,
+                    height=720,
+                ),
+            ),
+            BeatTiming(
+                beat_id="beat_02",
+                audio_path=str(wav2),
+                duration_sec=1.0,
+                visual_asset=VisualAsset(
+                    beat_id="beat_02",
+                    local_path=str(card2),
+                    provider="local_card",
+                    license="Original Branded Card",
+                    source_url="local",
+                    width=1920,
+                    height=1080,
+                ),
+            ),
+            BeatTiming(
+                beat_id="beat_03",
+                audio_path=str(wav3),
+                duration_sec=1.0,
+                visual_asset=VisualAsset(
+                    beat_id="beat_03",
+                    local_path=str(photo3),
+                    provider="unsplash",
+                    license="Unsplash",
+                    source_url="https://unsplash.com/3",
+                    width=1280,
+                    height=720,
+                ),
+            ),
+        ],
+    )
+    (ep_dir / "manifest.json").write_text(
+        manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+    timings = TtsTimingsReport(
+        run_date=date(2026, 12, 19),
+        voice_id="Puck",
+        total_duration_sec=3.5,
+        full_audio_path=str(wav1),
+        beats=[
+            BeatAudioTiming(
+                beat_id="beat_01",
+                story_id="s1",
+                audio_path=str(wav1),
+                duration_sec=1.0,
+                sample_rate=24000,
+                channels=1,
+                tts_model="gemini-3.8-flash-tts",
+            ),
+            BeatAudioTiming(
+                beat_id="beat_02",
+                story_id="s1",
+                audio_path=str(wav2),
+                duration_sec=1.0,
+                sample_rate=24000,
+                channels=1,
+                tts_model="gemini-3.8-flash-tts",
+            ),
+            BeatAudioTiming(
+                beat_id="beat_03",
+                story_id="s2",
+                audio_path=str(wav3),
+                duration_sec=1.0,
+                sample_rate=24000,
+                channels=1,
+                tts_model="gemini-3.8-flash-tts",
+            ),
+        ],
+    )
+    (audio_dir / "timings.json").write_text(
+        timings.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    with pytest.raises(PermissionError, match="not approved"):
+        export_episode_social(script_path, cfg, output_dir=ep_dir)
+
+    script.approved = True
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    report, report_path = export_episode_social(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        preferred_encoder="libx264",
+    )
+    assert report_path.is_file()
+    assert len(report.shorts) == 2
+    assert len(report.posts) == 2
+
+    # Check 9:16 Reels/Shorts MP4 geometry & native 9:16 card re-render.
+    short1 = report.shorts[0]
+    info = probe_video_streams(Path(short1.video_path))
+    assert (info.width, info.height) == (1080, 1920)
+    assert Path(short1.captions_path).is_file()
+    assert Path(short1.caption_text_path).is_file()
+    native_card = Path(short1.output_dir) / "visuals" / "beat_02.png"
+    with Image.open(native_card) as card_img:
+        assert card_img.size == (1080, 1920)
+
+    # Check 1080x1350 (4:5) IG carousel slides.
+    post1 = report.posts[0]
+    assert len(post1.slide_paths) == 4  # cover + 2 beats + sources
+    for slide in post1.slide_paths:
+        with Image.open(slide) as img:
+            assert img.size == (1080, 1350)
+    assert Path(post1.caption_text_path).is_file()

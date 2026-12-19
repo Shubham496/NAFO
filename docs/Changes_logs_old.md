@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 18] - 2026-12-18 (Stage 4 Branded Card Renderer & Automated Visual QA Filter — Tasks 4.2 & 4.3, Phase 4 Complete)
+- **Feature Added / Modified**:
+  - Implemented [`src/cards.py`](src/cards.py) (`render_beat_card`, `render_timeline_split_card`, `load_template_spec`, `ensure_brand_frame`) generating Pillow PNG cards for both `briefing_16x9` (`1920x1080`) and `mews_9x16` (`1080x1920`) using [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml), `assets/brand/frames/`, and [`src/theme.py`](src/theme.py) (`nafo_crimson_wire`), supporting `chapter_card`, white highlight-strip `headline_card`, dark maroon `stat_card`, `quote_card`, and `A -> B` / `A vs B` timeline split cards.
+  - Implemented [`src/visual_qa.py`](src/visual_qa.py) (`inspect_image_heuristics`, `check_visual_with_gemini`, `run_visual_qa`, `audit_stock_catalog`, and `python -m src.visual_qa` CLI) rejecting chroma green-screen mockups, flat cartoons/vectors, blank placeholders, watermarks, and off-topic/mismatched structural subtypes via pixel heuristics + optional `gemini-3.5-flash-lite` structured vision verification (`30s` timeout, single retry), marking failures `visual_ok=0` in `assets/stock/catalog.db`.
+  - Wired `render_beat_card` and `run_visual_qa` directly into [`src/visuals.py`](src/visuals.py) (`resolve_stock_image_for_beat` and `resolve_visuals_for_episode`) so rejected candidates are flagged in `catalog.db` and skipped while non-photo/fallback beats emit rendered PNGs on disk.
+  - Added 3 unit tests in [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py) (45 total tests passing; `flake8` clean).
+  - Checked off **Tasks 4.2 & 4.3** (completing Phase 4) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 3]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/cards.py`, `src/visual_qa.py`, `src/visuals.py`, `tests/test_cards_and_qa.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 4 now renders PNG cards into `output/YYYY-MM-DD/visuals/` and runs automated pixel + vision QA before updating `manifest.json`.
+- **Bugs Fixed**: Replaced deprecated Pillow `Image.getdata()` call with `get_flattened_data()` fallback to eliminate Pillow 14 deprecation warnings.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 17] - 2026-12-18 (Stage 4 Diversity & Subtype-Aware Visual Resolver — Task 4.1)
 - **Feature Added / Modified**:
   - Implemented [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode`, `resolve_stock_image_for_beat`, `evaluate_candidate_relevance`, `fetch_remote_candidates`, `should_try_public_domain`, `infer_stock_category`, and `python -m src.visuals` CLI).

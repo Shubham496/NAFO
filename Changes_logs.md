@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 33] - 2026-12-19 (Per-Story Reels/Shorts & 4:5 Instagram Carousel Exporter — Tasks 7.3 & 7.4, Phase 7 Complete)
+- **Feature Added / Modified**:
+  - Implemented [`src/social_export.py`](src/social_export.py) (`export_episode_social`, `export_story_short`, `export_story_carousel`, `extract_story_groups`, `StoryShortExport`, `StoryPostExport`, `SocialExportReport`, and `python -m src.social_export` CLI) reusing existing `audio/beat_*.wav` (`0` extra Gemini TTS calls) and resolved `manifest.json` visuals.
+  - **Per-story Reels / YouTube Shorts (`Task 7.3`)**: exports `output/YYYY-MM-DD/social/shorts/<idx>_<story_id>/final.mp4` (`1080x1920`, `mews_9x16`, capped `<= 59s` for the 60s Shorts limit), re-rendering `local_card` beats natively at `1080x1920` and writing `captions.srt` + `caption.txt`.
+  - **Per-story Instagram Carousel Posts (`Task 7.4`)**: exports `output/YYYY-MM-DD/social/posts/<idx>_<story_id>/slide_*.png` (`1080x1350` 4:5 cover headline slide + beat/stat slides + branded verified-source slide + `caption.txt`) and writes `social/social_export.json`.
+  - Wired `"social"` stage and `--social` hook into [`src/pipeline.py`](src/pipeline.py) (`_run_social`, `PipelineStageRunners.social_fn`).
+  - Added tests across [`tests/test_social_export.py`](tests/test_social_export.py) and [`tests/test_pipeline.py`](tests/test_pipeline.py) (72 total tests passing; `flake8` and `black --check` clean).
+  - Checked off **Tasks 7.3 & 7.4** (completing Phase 7) in [`docs/ROADMAP.md`](docs/ROADMAP.md), synced [`GUIDE.md`](GUIDE.md), and archived `[Entry 18]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/social_export.py`, `src/pipeline.py`, `tests/test_social_export.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 6 adds `social` stage / `--social` writing `output/YYYY-MM-DD/social/social_export.json`, `shorts/`, and `posts/`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 32] - 2026-12-19 (Trending India Twitter/X & Google Trends Priority Gathering — Task 7.2)
 - **Feature Added / Modified**:
   - Added `TrendSource` and `TrendsConfig` to [`src/config_loader.py`](src/config_loader.py) (`SourcesConfig.trends`, `enabled_trend_sources`) and configured `Twitter/X Trends - India` (`trends24.in/india/`) and `Google Trends - India` (`trends.google.com/trending/rss?geo=IN`) plus expanded celebrity/gossip `blocked_keywords` in [`config/sources.yaml`](config/sources.yaml).
@@ -191,20 +206,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/assembler.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Stage 5 writes `render/chapter_*.mp4`, `audio/mixed_master.wav`, `captions.srt`, and `final.mp4`, and updates `output/YYYY-MM-DD/manifest.json` (`output_video_path`, `captions_path`, `encoder`, `total_duration_sec`).
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 18] - 2026-12-18 (Stage 4 Branded Card Renderer & Automated Visual QA Filter — Tasks 4.2 & 4.3, Phase 4 Complete)
-- **Feature Added / Modified**:
-  - Implemented [`src/cards.py`](src/cards.py) (`render_beat_card`, `render_timeline_split_card`, `load_template_spec`, `ensure_brand_frame`) generating Pillow PNG cards for both `briefing_16x9` (`1920x1080`) and `mews_9x16` (`1080x1920`) using [`assets/templates/briefing_16x9.yaml`](assets/templates/briefing_16x9.yaml), `assets/brand/frames/`, and [`src/theme.py`](src/theme.py) (`nafo_crimson_wire`), supporting `chapter_card`, white highlight-strip `headline_card`, dark maroon `stat_card`, `quote_card`, and `A -> B` / `A vs B` timeline split cards.
-  - Implemented [`src/visual_qa.py`](src/visual_qa.py) (`inspect_image_heuristics`, `check_visual_with_gemini`, `run_visual_qa`, `audit_stock_catalog`, and `python -m src.visual_qa` CLI) rejecting chroma green-screen mockups, flat cartoons/vectors, blank placeholders, watermarks, and off-topic/mismatched structural subtypes via pixel heuristics + optional `gemini-3.5-flash-lite` structured vision verification (`30s` timeout, single retry), marking failures `visual_ok=0` in `assets/stock/catalog.db`.
-  - Wired `render_beat_card` and `run_visual_qa` directly into [`src/visuals.py`](src/visuals.py) (`resolve_stock_image_for_beat` and `resolve_visuals_for_episode`) so rejected candidates are flagged in `catalog.db` and skipped while non-photo/fallback beats emit rendered PNGs on disk.
-  - Added 3 unit tests in [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py) (45 total tests passing; `flake8` clean).
-  - Checked off **Tasks 4.2 & 4.3** (completing Phase 4) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 3]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/cards.py`, `src/visual_qa.py`, `src/visuals.py`, `tests/test_cards_and_qa.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 4 now renders PNG cards into `output/YYYY-MM-DD/visuals/` and runs automated pixel + vision QA before updating `manifest.json`.
-- **Bugs Fixed**: Replaced deprecated Pillow `Image.getdata()` call with `get_flattened_data()` fallback to eliminate Pillow 14 deprecation warnings.
 - **Breaking Changes**: None.
 
 ---

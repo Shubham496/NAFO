@@ -444,3 +444,51 @@ def test_pipeline_reuse_script_skips_gather_and_forwards_force_tts(
         "assemble:h264_amf",
         "thumbnail:auto",
     ]
+
+
+def test_pipeline_dispatches_social_stage_and_flag(tmp_path: Path) -> None:
+    """Pipeline runs 'social' standalone or via --social after render."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+
+    def _social(script_path: Path, _cfg: AppConfig, **kwargs):
+        calls.append(
+            f"social:{script_path.parent.name}:{kwargs.get('allow_unapproved')}"
+        )
+        rp = script_path.parent / "social" / "social_export.json"
+        return SimpleNamespace(shorts=[1], posts=[1]), rp
+
+    runners.social_fn = _social
+    runners.qa_fn = lambda ep_dir, _cfg, **kwargs: (
+        SimpleNamespace(
+            passed=True,
+            episode_dir=str(ep_dir),
+            checks=[],
+            errors=[],
+            warnings=[],
+        ),
+        ep_dir / "qa_report.json",
+    )
+
+    res_only = run_pipeline(
+        cfg,
+        target="social",
+        run_date=date(2026, 12, 18),
+        allow_unapproved=True,
+        runners=runners,
+    )
+    assert res_only.executed_stages == ["social"]
+    assert "social_export" in res_only.artifacts
+    assert calls[-1] == "social:2026-12-18:True"
+
+    res_combo = run_pipeline(
+        cfg,
+        target="render",
+        run_date=date(2026, 12, 18),
+        allow_unapproved=True,
+        run_social=True,
+        run_qa=True,
+        runners=runners,
+    )
+    assert res_combo.executed_stages == ["render", "social", "qa"]

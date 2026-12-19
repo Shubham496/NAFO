@@ -28,14 +28,25 @@ from src.gather import gather_news, resolve_timezone
 from src.qa import format_qa_report, run_prepublish_qa
 from src.schemas import EpisodeScript, StylePreset, VideoEncoder
 from src.scriptwriter import approve_script, generate_script_and_metadata
+from src.social_export import export_episode_social
 from src.thumbnail import ThumbnailLayout, generate_episode_thumbnail
 from src.tts import generate_tts_for_episode
 from src.uploader import upload_episode_to_youtube
 from src.visuals import resolve_visuals_for_episode
 
-StageName = Literal["gather", "script", "tts", "visuals", "render", "qa", "upload"]
+StageName = Literal[
+    "gather", "script", "tts", "visuals", "render", "social", "qa", "upload"
+]
 PipelineTarget = Literal[
-    "gather", "script", "tts", "visuals", "render", "qa", "upload", "all"
+    "gather",
+    "script",
+    "tts",
+    "visuals",
+    "render",
+    "social",
+    "qa",
+    "upload",
+    "all",
 ]
 VALID_TARGETS: tuple[str, ...] = (
     "gather",
@@ -43,6 +54,7 @@ VALID_TARGETS: tuple[str, ...] = (
     "tts",
     "visuals",
     "render",
+    "social",
     "qa",
     "upload",
     "all",
@@ -74,6 +86,7 @@ class PipelineStageRunners:
     visuals_fn: Callable[..., Any] = resolve_visuals_for_episode
     assemble_fn: Callable[..., Any] = assemble_episode
     thumbnail_fn: Callable[..., Any] = generate_episode_thumbnail
+    social_fn: Callable[..., Any] = export_episode_social
     qa_fn: Callable[..., Any] = run_prepublish_qa
     upload_fn: Callable[..., Any] = upload_episode_to_youtube
 
@@ -104,6 +117,7 @@ def _normalize_target(
         "tts",
         "visuals",
         "render",
+        "social",
         "qa",
         "upload",
         "all",
@@ -270,6 +284,31 @@ def _run_qa(
     return {"qa_report": str(report_path)}
 
 
+def _run_social(
+    cfg: AppConfig,
+    episode_dir: Path,
+    *,
+    music_path: Optional[Path],
+    preferred_encoder: VideoEncoder,
+    allow_unapproved: bool,
+    runners: PipelineStageRunners,
+) -> dict[str, str]:
+    script_path = episode_dir / "script.json"
+    report, report_path = runners.social_fn(
+        script_path,
+        cfg,
+        output_dir=episode_dir,
+        music_path=music_path,
+        preferred_encoder=preferred_encoder,
+        allow_unapproved=allow_unapproved,
+    )
+    print(
+        f"[social] {len(report.shorts)} shorts, "
+        f"{len(report.posts)} carousels -> {report_path}"
+    )
+    return {"social_export": str(report_path)}
+
+
 def _run_upload(
     cfg: AppConfig,
     episode_dir: Path,
@@ -316,6 +355,7 @@ def run_pipeline(
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     thumbnail_layout: ThumbnailLayout = "auto",
+    run_social: bool = False,
     run_qa: bool = False,
     schedule_upload: bool = False,
     publish_at: Optional[str] = None,
@@ -380,6 +420,8 @@ def run_pipeline(
         else ["gather", "script", "tts", "visuals", "render"]
     )
     stages_to_run: list[StageName] = all_stages if target == "all" else [target]
+    if run_social and "social" not in stages_to_run:
+        stages_to_run.append("social")
     if run_qa and "qa" not in stages_to_run:
         stages_to_run.append("qa")
 
@@ -437,6 +479,15 @@ def run_pipeline(
                 music_path=music_path,
                 preferred_encoder=preferred_encoder,
                 thumbnail_layout=thumbnail_layout,
+                allow_unapproved=allow_unapproved,
+                runners=active_runners,
+            )
+        elif stage == "social":
+            arts = _run_social(
+                active_cfg,
+                episode_dir,
+                music_path=music_path,
+                preferred_encoder=preferred_encoder,
                 allow_unapproved=allow_unapproved,
                 runners=active_runners,
             )
@@ -564,6 +615,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Optional explicit episode output directory",
     )
     parser.add_argument(
+        "--social",
+        action="store_true",
+        help="Export per-story Reels/Shorts MP4s and 4:5 Instagram carousels",
+    )
+    parser.add_argument(
         "--qa",
         action="store_true",
         help="Run pre-publish QA checks after render/all completes",
@@ -626,6 +682,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         music_path=music,
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         thumbnail_layout=args.thumbnail_layout,  # type: ignore[arg-type]
+        run_social=args.social,
         run_qa=args.qa,
         schedule_upload=args.schedule_upload,
         publish_at=args.publish_at,

@@ -85,7 +85,7 @@ TubeProject/
 │   ├── ROADMAP.md                   # Phased implementation checklist (canonical task status)
 │   └── Changes_logs_old.md          # Archived changelog entries (Entry 16+ oldest records)
 │
-├── src/                             # Application source code (15 pipeline & helper modules)
+├── src/                             # Application source code (16 pipeline & helper modules)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── theme.py                     # Theme palettes, font stack resolver & NAFO brand asset generator
@@ -99,6 +99,7 @@ TubeProject/
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
 │   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, ducked audio, captions & final.mp4
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
+│   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
 │   ├── uploader.py                  # Stage 6: YouTube Data API v3 private/scheduled uploader
 │   └── pipeline.py                  # CLI orchestrator & stage runner
@@ -114,15 +115,17 @@ TubeProject/
 │       ├── captions.srt             # Synced subtitles
 │       ├── thumbnail.png            # 1280x720 thumbnail
 │       ├── metadata.json            # YouTube title, description, chapters & tags
+│       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (14 test files)
+└── tests/                           # Automated pytest suite (15 test files)
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
     ├── test_pipeline.py             # Unit tests for Stage 6 CLI orchestrator & human gate
     ├── test_qa.py                   # Unit & ffmpeg tests for Stage 6 pre-publish QA checks
     ├── test_scriptwriter.py         # Unit tests for Stage 2 scriptwriter, pronunciation & metadata
+    ├── test_social_export.py        # Unit & ffmpeg tests for per-story Shorts & IG carousels
     ├── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
     ├── test_theme.py                # Unit tests for NAFO themes, fonts, contrast & brand assets
     ├── test_thumbnail.py            # Unit tests for 1280x720 collage/hero thumbnails & gating

@@ -14,6 +14,11 @@ channel:
 
 scripting:
   model: "gemini-3.5-flash-lite" # Verified fast structured JSON script generation
+  fallback_models:
+    - "gemini-3.8-flash"
+    - "gemini-3.5-flash"
+    - "gemini-3.1-flash-lite"
+    - "gemini-2.5-flash-lite"
   max_beats_per_short: 4
   min_beats_per_story: 4
   max_beats_per_story: 6
@@ -39,6 +44,10 @@ video:
 audio:
   tts_model: "gemini-3.8-flash-tts"
   tts_draft_model: "gemini-3.8-flash-lite-tts"
+  tts_fallback_models:
+    - "gemini-3.8-flash-tts"
+    - "gemini-3.8-flash-lite-tts"
+    - "gemini-3.1-flash-tts-preview"
   # MANDATORY HARDLINE RULE: Keep "hinglish_audio_en_text" (Hinglish audio `Puck` + English text)
   # Deprecated alias "hi_audio_en_text" is still accepted with a warning for legacy files.
   # Only use "en_audio_en_text" (`Kore`) if explicitly requested by the owner.

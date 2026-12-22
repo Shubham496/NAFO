@@ -165,7 +165,7 @@ def check_visual_with_gemini(
     client: Optional[genai.Client] = None,
     timeout_sec: float = 30.0,
 ) -> VisualQaVerdict:
-    """Verify image quality & topic/subtype match via ``gemini-3.5-flash-lite``."""
+    """Verify image quality & topic/subtype match via configured Gemini model."""
     active_client = client
     if active_client is None:
         api_key = cfg.env.require_gemini_key()

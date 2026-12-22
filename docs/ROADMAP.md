@@ -59,13 +59,13 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **T-C1**: Separate Stage 3 (`audio/timings.json`) and Stage 4 (`visuals/visuals.json`) outputs and merge them in Stage 5 (`manifest.json`), with legacy read-compat.
 - [x] **T-C2**: Split polymorphic `visual_query` into explicit `stock_query` and `card` fields (Pydantic discriminated union + legacy loader).
 - [x] **T-C3**: Add `caption_text`, `on_screen_headline`, `schema_version=2`, document `metadata.json`, and clarify `voice_id` / `voice_style_prompt`.
-- [ ] **T-C4**: Update `docs/architecture.md` schemas and flow diagram after C1–C3.
+- [x] **T-C4**: Update `docs/architecture.md` schemas and flow diagram after C1–C3.
 
 ### Phase D: Caption Sync
 - [ ] **T-D1**: Implement `faster-whisper` word-timestamp alignment (with proportional speech-window fallback) for Hinglish karaoke captions.
 
 ### Phase E: Config & Test Infrastructure
-- [ ] **T-E1**: Move model names into config (`config/channel.yaml` or `config/models.yaml`) and replace hardcoded strings.
+- [x] **T-E1**: Move model names into config (`config/channel.yaml` or `config/models.yaml`) and replace hardcoded strings.
 - [ ] **T-E2**: Add committed `tests/fixtures/` (<200 KB) and switch `test_assembler.py`, `test_qa.py`, and `test_pipeline.py` to use them.
 
 ### Phase F: Operations

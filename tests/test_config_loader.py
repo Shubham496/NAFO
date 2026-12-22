@@ -205,3 +205,16 @@ def test_config_loaders_reject_missing_or_malformed_files(
     bad_json.write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
     with pytest.raises(ValueError, match="JSON object"):
         load_pronunciation_config(bad_json)
+
+
+def test_model_fallback_lists_loaded_from_channel_yaml() -> None:
+    """Scripting and TTS fallback model chains come from config/channel.yaml."""
+    cfg = load_config()
+    assert len(cfg.channel.scripting.fallback_models) >= 1
+    assert len(cfg.channel.audio.tts_fallback_models) >= 1
+    from src.tts import build_tts_model_chain
+
+    chain = build_tts_model_chain(cfg)
+    assert chain[0] == cfg.channel.audio.tts_model
+    for model_name in cfg.channel.audio.tts_fallback_models:
+        assert model_name in chain

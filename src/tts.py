@@ -46,11 +46,6 @@ from src.schemas import (
 )
 from src.scriptwriter import require_approved_script
 
-DEFAULT_TTS_FALLBACK_MODELS: tuple[str, ...] = (
-    "gemini-3.8-flash-tts",
-    "gemini-3.8-flash-lite-tts",
-    "gemini-3.1-flash-tts-preview",
-)
 _BATCH_PAUSE_MARKER = " <short pause> <short pause> "
 _RATE_RE = re.compile(r"rate=(\d+)", re.IGNORECASE)
 _FFMPEG_DUR_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
@@ -136,11 +131,11 @@ def resolve_tts_voice(
 
 
 def build_tts_model_chain(cfg: AppConfig) -> list[str]:
-    """Build ordered, deduplicated 3-tier Gemini TTS fallback model list."""
+    """Build ordered, deduplicated Gemini TTS fallback model list from config."""
     candidates = [
         cfg.channel.audio.tts_model.strip(),
         cfg.channel.audio.tts_draft_model.strip(),
-        *DEFAULT_TTS_FALLBACK_MODELS,
+        *(m.strip() for m in cfg.channel.audio.tts_fallback_models),
     ]
     chain: list[str] = []
     for model_name in candidates:

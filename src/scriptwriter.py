@@ -408,15 +408,6 @@ def build_scriptwriter_prompt(
     )
 
 
-_DEFAULT_SCRIPT_FALLBACK_MODELS: tuple[str, ...] = (
-    "gemini-3.5-flash-lite",
-    "gemini-3.8-flash",
-    "gemini-3.5-flash",
-    "gemini-3.1-flash-lite",
-    "gemini-2.5-flash-lite",
-)
-
-
 def _is_transient_gemini_error(exc: Exception) -> bool:
     """Identify transient 429/503/unavailable API errors eligible for fallback."""
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
@@ -446,7 +437,10 @@ def _call_gemini_structured(
             ),
         )
 
-    candidates = [cfg.channel.scripting.model, *_DEFAULT_SCRIPT_FALLBACK_MODELS]
+    candidates = [
+        cfg.channel.scripting.model.strip(),
+        *(m.strip() for m in cfg.channel.scripting.fallback_models),
+    ]
     model_chain = list(dict.fromkeys(m for m in candidates if m))
     last_exc: Optional[Exception] = None
 

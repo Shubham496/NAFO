@@ -178,6 +178,14 @@ class ScriptingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     model: str = Field(min_length=1)
+    fallback_models: list[str] = Field(
+        default_factory=lambda: [
+            "gemini-3.8-flash",
+            "gemini-3.5-flash",
+            "gemini-3.1-flash-lite",
+            "gemini-2.5-flash-lite",
+        ]
+    )
     max_beats_per_short: int = Field(ge=1, le=20)
     min_beats_per_story: int = Field(default=4, ge=1, le=10)
     max_beats_per_story: int = Field(default=6, ge=2, le=12)
@@ -226,6 +234,13 @@ class AudioConfig(BaseModel):
 
     tts_model: str = Field(min_length=1)
     tts_draft_model: str = Field(min_length=1)
+    tts_fallback_models: list[str] = Field(
+        default_factory=lambda: [
+            "gemini-3.8-flash-tts",
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.1-flash-tts-preview",
+        ]
+    )
     language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     tts_voice_en: str = Field(min_length=1)
     tts_voice_hi: str = Field(min_length=1)

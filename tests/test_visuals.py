@@ -314,6 +314,11 @@ def test_local_pool_used_without_api_when_diverse_and_preserves_audio(
     b1 = next(a for a in assets if a.beat_id == "beat_01")
     b2 = next(a for a in assets if a.beat_id == "beat_02")
     assert b1.source_url != b2.source_url
+    assert b1.catalog_asset_id is not None
+    assert b2.catalog_asset_id is not None
+    assert Path(b1.local_path).resolve().is_relative_to(stock_root.resolve())
+    assert Path(b2.local_path).resolve().is_relative_to(stock_root.resolve())
+    assert list((ep_dir / "visuals").glob("*.jpg")) == []
     assert visuals_path.is_file()
     assert len(visuals_manifest.assets) == 3
     assert timings_path.read_text(encoding="utf-8") == pre_timings_raw
@@ -424,7 +429,10 @@ def test_public_domain_commons_named_bridge_and_license_filter(
     assert assets[0].provider == "public_domain"
     assert "CC BY-SA 4.0" in assets[0].license
     assert assets[0].source_url == "https://commons.wikimedia.org/wiki/File:Chenab_Arch"
+    assert assets[0].catalog_asset_id is not None
     assert Path(assets[0].local_path).is_file()
+    assert Path(assets[0].local_path).resolve().is_relative_to(stock_root.resolve())
+    assert list((ep_dir / "visuals").glob("*.jpg")) == []
 
 
 def test_resolve_visuals_enforces_approval_gate(tmp_path: Path) -> None:

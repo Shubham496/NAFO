@@ -465,6 +465,14 @@ class StockCatalog:
         ).fetchone()
         return row is not None
 
+    def get_by_id(self, asset_id: int) -> Optional[StockRecord]:
+        """Fetch an indexed asset by its SQLite primary key if present."""
+        row = self._conn.execute(
+            "SELECT * FROM stock_assets WHERE id = ?",
+            (int(asset_id),),
+        ).fetchone()
+        return _row_to_record(row) if row is not None else None
+
     def get_by_provider_asset(
         self, provider: str, provider_asset_id: str
     ) -> Optional[StockRecord]:

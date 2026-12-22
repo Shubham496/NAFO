@@ -412,6 +412,7 @@ class VisualAsset(BaseModel):
     source_url: str
     width: int = Field(gt=0)
     height: int = Field(gt=0)
+    catalog_asset_id: Optional[int] = Field(default=None, ge=1)
     story_source_url: Optional[HttpUrl] = None
 
     @field_validator("beat_id", "local_path", "license", "source_url")

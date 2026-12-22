@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 41] - 2026-12-22 (Direct Stock Catalog References Without Copying Images Into Episode Folders)
+- **Feature Added / Modified**:
+  - Added optional `catalog_asset_id: Optional[int]` to `VisualAsset` in [`src/schemas.py`](src/schemas.py) and `StockCatalog.get_by_id` in [`src/stock_catalog.py`](src/stock_catalog.py) so every resolved stock/PD visual references its canonical SQLite row in `assets/stock/catalog.db`.
+  - Removed `_stage_episode_visual` (`shutil.copy2`) from [`src/visuals.py`](src/visuals.py) (`resolve_stock_image_for_beat`) so stock/PD images stay solely inside `assets/stock/<category>/` instead of being duplicated into each day's `output/YYYY-MM-DD/visuals/` folder (`output/2026-12-22/visuals/` previously duplicated `81` stock JPEGs / `17.47 MB`); only episode-specific rendered branded cards (`local_card`) and `visuals.json` are written per episode.
+  - Updated [`docs/architecture.md`](docs/architecture.md) and [`GUIDE.md`](GUIDE.md) to document `catalog_asset_id` and direct `assets/stock/` referencing.
+  - Added assertions in [`tests/test_stock_catalog.py`](tests/test_stock_catalog.py) and [`tests/test_visuals.py`](tests/test_visuals.py) verifying `get_by_id`, `catalog_asset_id`, paths inside `stock_root`, and zero `.jpg` copies in `output/YYYY-MM-DD/visuals/` (`78` total tests passing; `flake8` and `black --check` clean).
+  - Archived `[Entry 26]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/schemas.py`, `src/stock_catalog.py`, `src/visuals.py`, `tests/test_stock_catalog.py`, `tests/test_visuals.py`, `docs/architecture.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `VisualAsset` adds optional `catalog_asset_id`; Stage 4 no longer copies stock/PD files into `output/YYYY-MM-DD/visuals/`.
+- **Bugs Fixed**: Eliminated duplicate per-episode stock image copies across daily output folders.
+- **Breaking Changes**: None (existing episodes and manifests remain readable; `catalog_asset_id` defaults to `None`).
+
+---
+
 ## [Entry 40] - 2026-12-22 (Stock Catalog `description` Column & Relevance-First Visual Reuse)
 - **Feature Added / Modified**:
   - Added `description` column and FTS5 indexing (`tags, description, category, filename, query_history`) plus automatic idempotent legacy migration (`_migrate_description_column`) and `update_description` to [`src/stock_catalog.py`](src/stock_catalog.py) (`StockCatalog`, `StockRecord`, `register_asset`).
@@ -188,19 +202,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - Checked off **Task 6.3** (completing Phase 6) in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 12]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
 - **Files Affected**: `requirements.txt`, `src/uploader.py`, `src/pipeline.py`, `tests/test_uploader.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Stage 6 adds `upload` stage writing `output/YYYY-MM-DD/upload_result.json` (`UploadResult`).
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 26] - 2026-12-18 (Stage 6 Automated Pre-Publish QA Checks — Task 6.2)
-- **Feature Added / Modified**:
-  - Implemented [`src/qa.py`](src/qa.py) (`run_prepublish_qa`, `check_stream_integrity`, `check_loudness_range`, `check_duration_sanity`, `check_source_citations`, `probe_video_streams`, `measure_audio_loudness`, `PrePublishQaReport`, and `python -m src.qa` CLI) verifying MP4 video/audio streams & null-mux decode integrity, `ffmpeg` `ebur128` integrated LUFS / LRA / true-peak bounds, `1280x720` `thumbnail.png`, `captions.srt` cues, `metadata.json` `privacy_status: "private"`, manifest-vs-stream duration parity, mandatory `hi_audio_en_text` Hindi audio, `script.approved` gating, per-beat citations, and YouTube description source URLs, writing `output/YYYY-MM-DD/qa_report.json`.
-  - Wired `"qa"` stage and `--qa` post-render hook into [`src/pipeline.py`](src/pipeline.py) (`_run_qa`, `PipelineStageRunners.qa_fn`).
-  - Added 4 unit and real-`ffmpeg` integration tests across [`tests/test_qa.py`](tests/test_qa.py) and [`tests/test_pipeline.py`](tests/test_pipeline.py) (58 total tests passing; `flake8` clean), and verified live execution on `output/2026-12-18` (`--allow-unapproved` passes with `approved=False` warning; strict mode exits `1`).
-  - Checked off **Task 6.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 11]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
-- **Files Affected**: `src/qa.py`, `src/pipeline.py`, `tests/test_qa.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 6 QA writes `output/YYYY-MM-DD/qa_report.json` (`PrePublishQaReport`) and supports `python -m src.pipeline qa` or `--qa`.
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 

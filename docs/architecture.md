@@ -98,7 +98,7 @@ Stage 3 synthesizes uncached beats cleanly in batches (`strategy="single_batch"`
 Isolated Stage 4 visual resolution artifact (`VisualsManifest`, never touches `audio/timings.json` or `manifest.json`):
 - `schema_version`: integer (`2` current)
 - `run_date`, `style_preset`
-- `assets[]` (`VisualAsset`): `beat_id`, `local_path`, `provider` (`"pixabay"` | `"unsplash"` | `"pexels"` | `"public_domain"` | `"local_card"`), `license`, `source_url`, `width`, `height`, `story_source_url`
+- `assets[]` (`VisualAsset`): `beat_id`, `local_path` (points directly to `assets/stock/<category>/...` for stock/PD assets or `output/YYYY-MM-DD/visuals/` for rendered branded cards), `provider` (`"pixabay"` | `"unsplash"` | `"pexels"` | `"public_domain"` | `"local_card"`), `license`, `source_url`, `width`, `height`, `catalog_asset_id` (SQLite primary key in `assets/stock/catalog.db` when reused/indexed), `story_source_url`
 
 ### `manifest.json` (Stage 5 Merged Output)
 Merged by Stage 5 (`assembler.py`: `merge_stage_manifests`) from `audio/timings.json` + `visuals/visuals.json` (with read-compat fallback to pre-existing `manifest.json` when either per-stage artifact is absent):

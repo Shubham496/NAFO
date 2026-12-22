@@ -10,9 +10,11 @@ Resolves ``stock_photo`` beats in an approved ``script.json`` by:
 3. Querying Pixabay / Unsplash / Pexels stock APIs with orientation, resolution,
    anti-mockup, and structural subtype filtering (e.g., rejecting suspension
    bridge images when a concrete/viaduct/arch bridge is discussed).
-4. Registering downloaded assets in ``assets/stock/`` + ``catalog.db``, staging
-   episode copies in ``output/YYYY-MM-DD/visuals/``, and writing
-   ``output/YYYY-MM-DD/visuals/visuals.json``.
+4. Registering downloaded assets in ``assets/stock/`` + ``catalog.db``,
+   referencing those canonical paths directly via SQLite ``catalog_asset_id``
+   (without copying stock photos into episode folders), rendering only
+   episode-specific branded cards into ``output/YYYY-MM-DD/visuals/``, and
+   writing ``output/YYYY-MM-DD/visuals/visuals.json``.
 """
 
 from __future__ import annotations
@@ -20,7 +22,6 @@ from __future__ import annotations
 import argparse
 import io
 import re
-import shutil
 from datetime import date, datetime
 from pathlib import Path
 from typing import Iterable, Optional
@@ -868,18 +869,6 @@ def _verify_and_save_image(
     return width, height
 
 
-def _stage_episode_visual(
-    src_path: Path, episode_visuals_dir: Path, beat_id: str
-) -> Path:
-    """Copy a verified catalog asset into ``output/YYYY-MM-DD/visuals/``."""
-    episode_visuals_dir.mkdir(parents=True, exist_ok=True)
-    suffix = src_path.suffix.lower() or ".jpg"
-    dest = episode_visuals_dir / f"{beat_id}{suffix}"
-    if src_path.resolve() != dest.resolve():
-        shutil.copy2(src_path, dest)
-    return dest
-
-
 def _filter_local_records(
     records: Iterable[StockRecord],
     query: str,
@@ -1019,15 +1008,15 @@ def resolve_stock_image_for_beat(
             catalog.mark_used(chosen_rec.id)
             episode_used_ids.add(chosen_rec.id)
             story_seen.add(chosen_rec.id)
-            staged = _stage_episode_visual(src_file, episode_visuals_dir, beat.beat_id)
             return VisualAsset(
                 beat_id=beat.beat_id,
-                local_path=str(staged),
+                local_path=str(src_file.resolve()),
                 provider=chosen_rec.provider,  # type: ignore[arg-type]
                 license=chosen_rec.license,
                 source_url=chosen_rec.source_url,
                 width=chosen_rec.width,
                 height=chosen_rec.height,
+                catalog_asset_id=chosen_rec.id,
                 story_source_url=beat.source_url,
             )
 
@@ -1138,15 +1127,15 @@ def resolve_stock_image_for_beat(
             catalog.mark_used(rec.id)
             episode_used_ids.add(rec.id)
             story_seen.add(rec.id)
-            staged = _stage_episode_visual(target, episode_visuals_dir, beat.beat_id)
             return VisualAsset(
                 beat_id=beat.beat_id,
-                local_path=str(staged),
+                local_path=str(target.resolve()),
                 provider=rec.provider,  # type: ignore[arg-type]
                 license=rec.license,
                 source_url=rec.source_url,
                 width=rec.width,
                 height=rec.height,
+                catalog_asset_id=rec.id,
                 story_source_url=beat.source_url,
             )
         except (httpx.HTTPError, ValueError):
@@ -1205,15 +1194,15 @@ def resolve_stock_image_for_beat(
         catalog.mark_used(chosen_rec.id)
         episode_used_ids.add(chosen_rec.id)
         story_seen.add(chosen_rec.id)
-        staged = _stage_episode_visual(src_file, episode_visuals_dir, beat.beat_id)
         return VisualAsset(
             beat_id=beat.beat_id,
-            local_path=str(staged),
+            local_path=str(src_file.resolve()),
             provider=chosen_rec.provider,  # type: ignore[arg-type]
             license=chosen_rec.license,
             source_url=chosen_rec.source_url,
             width=chosen_rec.width,
             height=chosen_rec.height,
+            catalog_asset_id=chosen_rec.id,
             story_source_url=beat.source_url,
         )
 

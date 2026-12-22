@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 26] - 2026-12-18 (Stage 6 Automated Pre-Publish QA Checks — Task 6.2)
+- **Feature Added / Modified**:
+  - Implemented [`src/qa.py`](src/qa.py) (`run_prepublish_qa`, `check_stream_integrity`, `check_loudness_range`, `check_duration_sanity`, `check_source_citations`, `probe_video_streams`, `measure_audio_loudness`, `PrePublishQaReport`, and `python -m src.qa` CLI) verifying MP4 video/audio streams & null-mux decode integrity, `ffmpeg` `ebur128` integrated LUFS / LRA / true-peak bounds, `1280x720` `thumbnail.png`, `captions.srt` cues, `metadata.json` `privacy_status: "private"`, manifest-vs-stream duration parity, mandatory `hi_audio_en_text` Hindi audio, `script.approved` gating, per-beat citations, and YouTube description source URLs, writing `output/YYYY-MM-DD/qa_report.json`.
+  - Wired `"qa"` stage and `--qa` post-render hook into [`src/pipeline.py`](src/pipeline.py) (`_run_qa`, `PipelineStageRunners.qa_fn`).
+  - Added 4 unit and real-`ffmpeg` integration tests across [`tests/test_qa.py`](tests/test_qa.py) and [`tests/test_pipeline.py`](tests/test_pipeline.py) (58 total tests passing; `flake8` clean), and verified live execution on `output/2026-12-18` (`--allow-unapproved` passes with `approved=False` warning; strict mode exits `1`).
+  - Checked off **Task 6.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md), archived `[Entry 11]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md), and synced [`GUIDE.md`](GUIDE.md).
+- **Files Affected**: `src/qa.py`, `src/pipeline.py`, `tests/test_qa.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 6 QA writes `output/YYYY-MM-DD/qa_report.json` (`PrePublishQaReport`) and supports `python -m src.pipeline qa` or `--qa`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 25] - 2026-12-18 (Wildlife Visual QA Guard, TTS Boundary Silence Trim & Stat Unit Context)
 - **Feature Added / Modified**:
   - Added `trim_pcm_silence` in [`src/tts.py`](src/tts.py) (trimming excess multi-second boundary silence after `split_pcm_by_dp_silences` down to `60ms` lead / `100ms` tail) so beats within a story flow seamlessly without dead-air gaps (`2026-12-18` `beat_05` trimmed `9.94s -> 7.49s`, `beat_06` `7.86s -> 7.19s`, total `79.36s -> 68.21s`).

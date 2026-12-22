@@ -86,6 +86,8 @@ def test_register_dedup_fts_search_and_lru_reuse(tmp_path: Path) -> None:
             source_url="https://pixabay.com/photos/101/",
         )
         assert dup.id == rec1.id
+        assert cat.get_by_id(rec1.id) == dup
+        assert cat.get_by_id(999999) is None
         assert "kerala bridge" in dup.query_history
         assert cat.stats()["total"] == 2
 

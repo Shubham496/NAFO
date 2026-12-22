@@ -299,6 +299,7 @@ class StockCandidate(BaseModel):
     height: int
     tags: str = ""
     title: str = ""
+    description: str = ""
 
 
 class RelevanceResult(BaseModel):
@@ -320,12 +321,13 @@ def evaluate_candidate_relevance(
     tags: str,
     *,
     title: str = "",
+    description: str = "",
     query_history: str = "",
     story_context: str = "",
 ) -> RelevanceResult:
     """Score candidate relevance while rejecting mockups and subtype conflicts."""
     candidate_text = " ".join(
-        part for part in (tags, title, query_history) if part
+        part for part in (tags, title, description, query_history) if part
     ).lower()
     if not candidate_text.strip():
         return RelevanceResult(eligible=False, score=0.0, reason="empty metadata")
@@ -376,6 +378,9 @@ def evaluate_candidate_relevance(
         )
 
     score = float(len(overlap)) * 2.0
+    if description:
+        desc_overlap = q_tokens & _tokenize(description)
+        score += float(len(desc_overlap)) * 1.0
     matched_qualifiers = overlap & _QUALIFIER_TOKENS
     score += float(len(matched_qualifiers)) * 3.0
 
@@ -541,6 +546,7 @@ def _search_wikimedia_commons(
                 height=height,
                 tags=f"{raw_title} {desc_clean}".strip(),
                 title=raw_title,
+                description=" ".join(desc_clean.split()).strip() or raw_title,
             )
         )
     return results
@@ -592,6 +598,7 @@ def _search_pixabay(
                 height=height,
                 tags=str(hit.get("tags") or ""),
                 title=str(hit.get("tags") or ""),
+                description=str(hit.get("tags") or ""),
             )
         )
     return candidates
@@ -636,6 +643,7 @@ def _search_unsplash(
         ):
             continue
         alt = str(item.get("alt_description") or item.get("description") or "")
+        desc_text = str(item.get("description") or item.get("alt_description") or "")
         tag_titles = " ".join(
             str(t.get("title") or "") for t in (item.get("tags") or [])
         )
@@ -651,6 +659,7 @@ def _search_unsplash(
                 height=height,
                 tags=f"{alt} {tag_titles}".strip(),
                 title=alt,
+                description=" ".join(desc_text.split()).strip(),
             )
         )
     return candidates
@@ -701,6 +710,7 @@ def _search_pexels(
                 height=height,
                 tags=alt,
                 title=alt,
+                description=alt,
             )
         )
     return candidates
@@ -739,10 +749,12 @@ def fetch_remote_candidates(
     min_height: int,
     http_client: httpx.Client,
     skip_providers: Optional[set[str]] = None,
+    query_override: Optional[str] = None,
 ) -> list[StockCandidate]:
     """Query enabled public-domain and stock APIs in configured priority order."""
     all_candidates: list[StockCandidate] = []
-    skipped = skip_providers or set()
+    skipped = skip_providers if skip_providers is not None else set()
+    search_query = (query_override or beat.visual_query).strip()
 
     if (
         cfg.channel.visuals.enable_public_domain_search
@@ -760,6 +772,9 @@ def fetch_remote_candidates(
                         http_client=http_client,
                     )
                 )
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in {403, 429}:
+                    skipped.add("public_domain")
             except httpx.HTTPError:
                 pass
 
@@ -773,7 +788,7 @@ def fetch_remote_candidates(
         "unsplash": _search_unsplash,
         "pexels": _search_pexels,
     }
-    broad_query = _broaden_stock_query(beat.visual_query)
+    broad_query = _broaden_stock_query(search_query)
 
     for provider in _provider_order(cfg):
         if provider in skipped:
@@ -783,14 +798,14 @@ def fetch_remote_candidates(
             continue
         try:
             found = searchers[provider](
-                beat.visual_query,
+                search_query,
                 api_key,
                 aspect=aspect,
                 min_width=min_width,
                 min_height=min_height,
                 http_client=http_client,
             )
-            if not found and broad_query and broad_query != beat.visual_query:
+            if not found and broad_query and broad_query != search_query:
                 found = searchers[provider](
                     broad_query,
                     api_key,
@@ -799,9 +814,9 @@ def fetch_remote_candidates(
                     min_height=min_height,
                     http_client=http_client,
                 )
-            if not found and len(beat.visual_query.split()) > 3:
-                tail_query = " ".join(beat.visual_query.split()[-2:])
-                if tail_query not in {beat.visual_query, broad_query}:
+            if not found and len(search_query.split()) > 3:
+                tail_query = " ".join(search_query.split()[-2:])
+                if tail_query not in {search_query, broad_query}:
                     found = searchers[provider](
                         tail_query,
                         api_key,
@@ -811,6 +826,12 @@ def fetch_remote_candidates(
                         http_client=http_client,
                     )
             all_candidates.extend(found)
+            if len(all_candidates) >= 6:
+                break
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 429:
+                skipped.add(provider)
+            continue
         except httpx.HTTPError:
             continue
 
@@ -866,7 +887,7 @@ def _filter_local_records(
     *,
     story_context: str = "",
 ) -> list[tuple[StockRecord, float]]:
-    """Keep existing, subtype-compatible local records ordered by score & LRU."""
+    """Keep existing, subtype-compatible local records ordered by best match first."""
     scored: list[tuple[StockRecord, float]] = []
     for rec in records:
         if not (stock_root / rec.rel_path).is_file():
@@ -875,17 +896,17 @@ def _filter_local_records(
             query,
             rec.tags,
             title=rec.filename,
+            description=rec.description,
             query_history=rec.query_history,
             story_context=story_context,
         )
         if rel.eligible:
             scored.append((rec, rel.score))
-    # Prefer unused (use_count == 0), then higher relevance, then least-used.
+    # Prioritize best story/query relevance first; break ties by least recent reuse.
     scored.sort(
         key=lambda pair: (
-            0 if pair[0].use_count == 0 else 1,
-            pair[0].use_count,
             -pair[1],
+            pair[0].use_count,
             pair[0].last_used_at or "",
         )
     )
@@ -917,9 +938,19 @@ def _passes_visual_qa(
         enable_vision=enable_vision_qa,
         vision_checker=vision_checker,
     )
+    if verdict.description:
+        catalog.update_description(record_id, verdict.description)
     if verdict.approved:
         return True
-    catalog.mark_rejected(record_id, verdict.reason)
+    # Only permanently reject intrinsic quality defects (watermark/mockup/corrupt);
+    # keep clean photos usable for future stories whose query/description matches.
+    is_intrinsic_defect = (
+        verdict.source == "heuristic"
+        or verdict.has_watermark
+        or verdict.is_mockup_or_cartoon
+    )
+    if is_intrinsic_defect:
+        catalog.mark_rejected(record_id, verdict.reason)
     episode_used_ids.add(record_id)
     return False
 
@@ -946,26 +977,29 @@ def resolve_stock_image_for_beat(
     vis_cfg = cfg.channel.visuals
     limited = rate_limited_providers if rate_limited_providers is not None else set()
     story_seen = story_used_ids if story_used_ids is not None else set()
+    effective_query = (
+        beat.visual_query
+        if beat.visual_type == "stock_photo"
+        else (beat.chapter_title or beat.visual_query)
+    )
 
-    # Step 1: Search local FTS5 pool respecting episode exclusion & cooldown.
+    # Step 1: Search local FTS5 pool for best-fitting assets (relevance > novelty).
     local_raw = catalog.search_local(
-        beat.visual_query,
+        effective_query,
         aspect=aspect,
         min_width=min_width,
         min_height=min_height,
         exclude_ids=episode_used_ids,
-        cooldown_days=vis_cfg.reuse_cooldown_days,
+        cooldown_days=None,
         limit=25,
     )
     story_ctx = f"{beat.chapter_title or ''} {beat.on_screen_text or ''}".strip()
     local_pool = _filter_local_records(
-        local_raw, beat.visual_query, catalog.stock_root, story_context=story_ctx
+        local_raw, effective_query, catalog.stock_root, story_context=story_ctx
     )
 
-    # Reuse locally immediately if we have a brand-new unused asset (use_count=0)
-    # or if the distinct eligible local pool meets min_local_pool_size.
-    has_unused_local = any(rec.use_count == 0 for rec, _ in local_pool)
-    if has_unused_local or len(local_pool) >= vis_cfg.min_local_pool_size:
+    # Reuse locally whenever enough relevant matches exist (ignoring prior use_count).
+    if len(local_pool) >= vis_cfg.min_local_pool_size:
         for chosen_rec, _ in local_pool:
             src_file = catalog.stock_root / chosen_rec.rel_path
             if not _passes_visual_qa(
@@ -976,7 +1010,9 @@ def resolve_stock_image_for_beat(
                 cfg,
                 episode_used_ids,
                 enable_qa=enable_qa,
-                enable_vision_qa=enable_vision_qa,
+                enable_vision_qa=(
+                    enable_vision_qa and not bool(chosen_rec.description.strip())
+                ),
                 vision_checker=vision_checker,
             ):
                 continue
@@ -996,21 +1032,32 @@ def resolve_stock_image_for_beat(
             )
 
     # Step 2: Local pool is below diversity threshold -> fetch fresh remote stock.
+    query_beat = (
+        beat
+        if effective_query == beat.visual_query
+        else (
+            beat.model_copy(update={"stock_query": effective_query})
+            if beat.visual_type == "stock_photo"
+            else beat
+        )
+    )
     remote_raw = fetch_remote_candidates(
-        beat,
+        query_beat,
         cfg,
         aspect=aspect,
         min_width=min_width,
         min_height=min_height,
         http_client=http_client,
         skip_providers=limited,
+        query_override=effective_query,
     )
     scored_remote: list[tuple[StockCandidate, float, bool]] = []
     for cand in remote_raw:
         rel = evaluate_candidate_relevance(
-            beat.visual_query,
+            effective_query,
             cand.tags,
             title=cand.title,
+            description=cand.description,
             story_context=story_ctx,
         )
         if not rel.eligible:
@@ -1020,16 +1067,20 @@ def resolve_stock_image_for_beat(
             continue
         if existing is not None and not existing.visual_ok:
             continue
-        is_fresh = existing is None
         # Prefer verified original public-domain / official govt / CC photos.
         pd_bonus = 4.0 if cand.provider == "public_domain" else 0.0
-        scored_remote.append((cand, rel.score + pd_bonus, is_fresh))
+        scored_remote.append((cand, rel.score + pd_bonus, existing is None))
 
-    scored_remote.sort(key=lambda item: (0 if item[2] else 1, -item[1]))
+    scored_remote.sort(key=lambda item: (-item[1], 0 if item[2] else 1))
 
+    max_remote_attempts = 5
+    remote_attempts = 0
     for cand, _, _ in scored_remote:
+        if remote_attempts >= max_remote_attempts:
+            break
         if cand.provider in limited:
             continue
+        remote_attempts += 1
         try:
             dl = http_client.get(cand.image_url)
             if dl.status_code == 429 or b"rate limit" in dl.content[:128].lower():
@@ -1067,6 +1118,7 @@ def resolve_stock_image_for_beat(
                 width=real_w,
                 height=real_h,
                 tags=cand.tags,
+                description=cand.description or cand.title or cand.tags,
                 query=beat.visual_query,
                 license_name=cand.license_name,
                 source_url=cand.source_url,
@@ -1105,8 +1157,8 @@ def resolve_stock_image_for_beat(
     fallback_pool = local_pool
     if not fallback_pool:
         fallback_queries = [
-            beat.visual_query,
-            _broaden_stock_query(beat.visual_query),
+            effective_query,
+            _broaden_stock_query(effective_query),
         ]
         if beat.chapter_title:
             fallback_queries.append(_broaden_stock_query(beat.chapter_title))
@@ -1125,7 +1177,7 @@ def resolve_stock_image_for_beat(
                 )
                 fallback_pool = _filter_local_records(
                     relaxed_raw,
-                    beat.visual_query,
+                    effective_query,
                     catalog.stock_root,
                     story_context=story_ctx,
                 )
@@ -1144,7 +1196,9 @@ def resolve_stock_image_for_beat(
             cfg,
             episode_used_ids,
             enable_qa=enable_qa,
-            enable_vision_qa=enable_vision_qa,
+            enable_vision_qa=(
+                enable_vision_qa and not bool(chosen_rec.description.strip())
+            ),
             vision_checker=vision_checker,
         ):
             continue

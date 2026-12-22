@@ -10,6 +10,7 @@ photos using deterministic Pillow pixel heuristics plus optional
 from __future__ import annotations
 
 import argparse
+import io
 import math
 from pathlib import Path
 from typing import Callable, Literal, Optional
@@ -34,6 +35,7 @@ class VisualQaVerdict(BaseModel):
     is_mockup_or_cartoon: bool = False
     matches_query: bool = True
     reason: str = "ok"
+    description: str = ""
     source: Literal["heuristic", "gemini_vision"] = "heuristic"
 
 
@@ -51,6 +53,13 @@ class _GeminiQaResponse(BaseModel):
     )
     matches_query: bool = Field(
         description="True if photo genuinely matches the requested subject/subtype."
+    )
+    image_description: str = Field(
+        default="",
+        description=(
+            "Concise factual 1-sentence description explaining what the image "
+            "contains (subjects, setting, objects, region style)."
+        ),
     )
     reason: str = Field(
         description="Concise explanation of approval or rejection reason."
@@ -170,9 +179,13 @@ def check_visual_with_gemini(
             ),
         )
 
-    suffix = image_path.suffix.lower()
-    mime = "image/png" if suffix == ".png" else "image/jpeg"
-    img_bytes = image_path.read_bytes()
+    with Image.open(image_path) as src_img:
+        rgb_img = src_img.convert("RGB")
+        rgb_img.thumbnail((512, 512), Image.Resampling.BILINEAR)
+        buf = io.BytesIO()
+        rgb_img.save(buf, format="JPEG", quality=80)
+        img_bytes = buf.getvalue()
+    mime = "image/jpeg"
     prompt = (
         "You are a strict broadcast news visual QA reviewer.\n"
         f"Requested visual query: {query!r}\n"
@@ -187,7 +200,8 @@ def check_visual_with_gemini(
         "4. Mismatched generic glass corporate skyscraper or modern glass "
         "office tower when the story headline is about wildlife, forests, "
         "rural areas, courts, or street vendors.\n"
-        "Otherwise set approved=true."
+        "Also write a concise 1-sentence factual `image_description` explaining "
+        "what the photo actually contains. Otherwise set approved=true."
     )
 
     response = active_client.models.generate_content(
@@ -218,6 +232,7 @@ def check_visual_with_gemini(
         is_mockup_or_cartoon=parsed.is_mockup_or_cartoon,
         matches_query=parsed.matches_query,
         reason=parsed.reason.strip() or ("ok" if approved else "rejected by vision QA"),
+        description=" ".join(parsed.image_description.split()).strip(),
         source="gemini_vision",
     )
 
@@ -287,6 +302,8 @@ def audit_stock_catalog(
             if not verdict.approved:
                 catalog.mark_rejected(asset_id, verdict.reason)
                 rejected += 1
+            elif verdict.description:
+                catalog.update_description(asset_id, verdict.description)
     return {"checked": checked, "rejected": rejected, "passed": checked - rejected}
 
 

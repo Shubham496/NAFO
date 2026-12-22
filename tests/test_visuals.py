@@ -135,6 +135,17 @@ def test_subtype_relevance_rejects_suspension_for_concrete_and_mockups() -> None
 def test_pool_diversity_fetches_fresh_when_local_pool_too_small(tmp_path: Path) -> None:
     """When < min_local_pool_size eligible local photos exist, fetch fresh stock."""
     cfg = _isolated_cfg(tmp_path)
+    cfg = cfg.model_copy(
+        update={
+            "channel": cfg.channel.model_copy(
+                update={
+                    "visuals": cfg.channel.visuals.model_copy(
+                        update={"min_local_pool_size": 3}
+                    )
+                }
+            )
+        }
+    )
     stock_root = tmp_path / "stock"
     ep_dir = tmp_path / "output" / "2026-12-18"
     ep_dir.mkdir(parents=True)
@@ -576,3 +587,99 @@ def test_longer_story_switches_images_while_allowing_cross_story_relevant_reuse(
     assert by_id["beat_02"].provider == "pixabay"
     # Story s2 can reuse a relevant local photo rather than falling back to local_card.
     assert by_id["beat_03"].provider == "pixabay"
+
+
+def test_relevant_used_description_beats_unused_generic_asset(tmp_path: Path) -> None:
+    """A well-matched used photo with a description beats a new generic photo."""
+    cfg = _isolated_cfg(tmp_path)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-22"
+    ep_dir.mkdir(parents=True)
+
+    with StockCatalog(stock_root) as cat:
+        p_used = cat.target_path(
+            "cyber_policy", "parliament", 1920, 1080, "pixabay", "801"
+        )
+        p_used.write_bytes(_jpeg_bytes(1920, 1080))
+        rec_used = cat.register_asset(
+            provider="pixabay",
+            provider_asset_id="801",
+            category="cyber_policy",
+            rel_path=p_used.relative_to(stock_root).as_posix(),
+            width=1920,
+            height=1080,
+            tags="architecture, building",
+            description=(
+                "Sandstone circular Indian Parliament House exterior in New Delhi "
+                "with pillars and national flag."
+            ),
+            query="indian parliament building",
+            license_name="Pixabay Content License",
+            source_url="https://pixabay.com/photos/801/",
+        )
+        for _ in range(4):
+            cat.mark_used(rec_used.id)
+
+        p_new = cat.target_path(
+            "cyber_policy", "building", 1920, 1080, "unsplash", "802"
+        )
+        p_new.write_bytes(_jpeg_bytes(1920, 1080, (60, 60, 100)))
+        cat.register_asset(
+            provider="unsplash",
+            provider_asset_id="802",
+            category="cyber_policy",
+            rel_path=p_new.relative_to(stock_root).as_posix(),
+            width=1920,
+            height=1080,
+            tags="building, exterior",
+            description="Generic commercial office building exterior.",
+            query="government building",
+            license_name="Unsplash License",
+            source_url="https://unsplash.com/photos/802",
+        )
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="Parliament Winter Session",
+            category="INDIA",
+            narration="Parliament mein naya bill pass hua.",
+            on_screen_text="Parliament Passes NCT 2026 Bill",
+            visual_type="stock_photo",
+            visual_query="indian parliament building exterior delhi",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/parliament",
+        )
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 22),
+        approved=True,
+        episode_title="Parliament Update",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Parliament Passes Bill",
+                source_name="The Hindu",
+                url="https://example.com/parliament",
+            )
+        ],
+        beats=beats,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda _req: httpx.Response(500))
+    )
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+    )
+    assert len(assets) == 1
+    assert assets[0].source_url == "https://pixabay.com/photos/801/"

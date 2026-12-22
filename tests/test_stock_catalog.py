@@ -89,10 +89,24 @@ def test_register_dedup_fts_search_and_lru_reuse(tmp_path: Path) -> None:
         assert "kerala bridge" in dup.query_history
         assert cat.stats()["total"] == 2
 
-        # Mark rec1 as used -> rec2 (use_count=0) must rank ahead of rec1
+        # Relevance (bm25) beats novelty; ties break by use_count.
         cat.mark_used(rec1.id)
         hits = cat.search_local("bridge", aspect="16x9", min_width=1920)
-        assert [h.id for h in hits] == [rec2.id, rec1.id]
+        assert [h.id for h in hits] == [rec1.id, rec2.id]
+
+        # Adding a rich description explaining what rec2 contains makes rec2 win
+        # for matching queries even when rec2 has higher use_count.
+        cat.update_description(
+            rec2.id,
+            "Historic iron arch railway bridge crossing a river in Kerala.",
+        )
+        cat.mark_used(rec2.id)
+        cat.mark_used(rec2.id)
+        arch_hits = cat.search_local(
+            "iron arch railway bridge kerala", aspect="16x9", min_width=1920
+        )
+        assert arch_hits[0].id == rec2.id
+        assert "iron arch railway bridge" in arch_hits[0].description.lower()
 
         # Reject rec2 (e.g. off-topic/cartoon) -> excluded from search_local
         cat.mark_rejected(rec2.id, "cartoon illustration")

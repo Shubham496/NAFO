@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS stock_assets (
     height INTEGER NOT NULL,
     aspect TEXT NOT NULL,
     tags TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
     query_history TEXT NOT NULL DEFAULT '',
     license TEXT NOT NULL,
     source_url TEXT NOT NULL,
@@ -55,6 +56,7 @@ CREATE TABLE IF NOT EXISTS stock_assets (
 
 CREATE VIRTUAL TABLE IF NOT EXISTS stock_assets_fts USING fts5(
     tags,
+    description,
     category,
     filename,
     query_history,
@@ -63,24 +65,42 @@ CREATE VIRTUAL TABLE IF NOT EXISTS stock_assets_fts USING fts5(
 );
 
 CREATE TRIGGER IF NOT EXISTS stock_assets_ai AFTER INSERT ON stock_assets BEGIN
-    INSERT INTO stock_assets_fts(rowid, tags, category, filename, query_history)
-    VALUES (new.id, new.tags, new.category, new.filename, new.query_history);
+    INSERT INTO stock_assets_fts(
+        rowid, tags, description, category, filename, query_history
+    )
+    VALUES (
+        new.id, new.tags, new.description, new.category, new.filename,
+        new.query_history
+    );
 END;
 
 CREATE TRIGGER IF NOT EXISTS stock_assets_ad AFTER DELETE ON stock_assets BEGIN
     INSERT INTO stock_assets_fts(
-        stock_assets_fts, rowid, tags, category, filename, query_history
+        stock_assets_fts, rowid, tags, description, category, filename,
+        query_history
     )
-    VALUES ('delete', old.id, old.tags, old.category, old.filename, old.query_history);
+    VALUES (
+        'delete', old.id, old.tags, old.description, old.category,
+        old.filename, old.query_history
+    );
 END;
 
 CREATE TRIGGER IF NOT EXISTS stock_assets_au AFTER UPDATE ON stock_assets BEGIN
     INSERT INTO stock_assets_fts(
-        stock_assets_fts, rowid, tags, category, filename, query_history
+        stock_assets_fts, rowid, tags, description, category, filename,
+        query_history
     )
-    VALUES ('delete', old.id, old.tags, old.category, old.filename, old.query_history);
-    INSERT INTO stock_assets_fts(rowid, tags, category, filename, query_history)
-    VALUES (new.id, new.tags, new.category, new.filename, new.query_history);
+    VALUES (
+        'delete', old.id, old.tags, old.description, old.category,
+        old.filename, old.query_history
+    );
+    INSERT INTO stock_assets_fts(
+        rowid, tags, description, category, filename, query_history
+    )
+    VALUES (
+        new.id, new.tags, new.description, new.category, new.filename,
+        new.query_history
+    );
 END;
 """
 
@@ -165,6 +185,7 @@ class StockRecord(BaseModel):
     height: int
     aspect: AspectLabel
     tags: str
+    description: str = ""
     query_history: str
     license: str
     source_url: str
@@ -187,6 +208,7 @@ def _row_to_record(row: sqlite3.Row) -> StockRecord:
         height=int(row["height"]),
         aspect=row["aspect"],
         tags=str(row["tags"]),
+        description=str(row["description"]) if "description" in row.keys() else "",
         query_history=str(row["query_history"]),
         license=str(row["license"]),
         source_url=str(row["source_url"]),
@@ -211,7 +233,36 @@ class StockCatalog:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL;")
         self._conn.executescript(_SCHEMA_SQL)
+        self._migrate_description_column()
         self._conn.commit()
+
+    def _migrate_description_column(self) -> None:
+        """Add ``description`` column and rebuild FTS5 index on legacy DBs."""
+        cols = {
+            str(r["name"])
+            for r in self._conn.execute("PRAGMA table_info(stock_assets)").fetchall()
+        }
+        if "description" not in cols:
+            self._conn.execute(
+                "ALTER TABLE stock_assets ADD COLUMN "
+                "description TEXT NOT NULL DEFAULT ''"
+            )
+        fts_row = self._conn.execute(
+            "SELECT sql FROM sqlite_master "
+            "WHERE type='table' AND name='stock_assets_fts'"
+        ).fetchone()
+        fts_sql = str(fts_row["sql"] or "") if fts_row is not None else ""
+        if "description" not in fts_sql:
+            self._conn.executescript("""
+                DROP TRIGGER IF EXISTS stock_assets_ai;
+                DROP TRIGGER IF EXISTS stock_assets_ad;
+                DROP TRIGGER IF EXISTS stock_assets_au;
+                DROP TABLE IF EXISTS stock_assets_fts;
+                """)
+            self._conn.executescript(_SCHEMA_SQL)
+            self._conn.execute(
+                "INSERT INTO stock_assets_fts(stock_assets_fts) VALUES('rebuild')"
+            )
 
     def close(self) -> None:
         """Close the underlying SQLite connection."""
@@ -254,12 +305,14 @@ class StockCatalog:
         query: str,
         license_name: str,
         source_url: str,
+        description: str = "",
         visual_ok: bool = True,
     ) -> StockRecord:
         """Insert or merge a stock asset record keyed by ``(provider, asset_id)``."""
         cat = validate_category(category)
         aspect = infer_aspect(width, height)
         filename = Path(rel_path).name
+        clean_desc = " ".join(description.split()).strip()
         existing = self._conn.execute(
             "SELECT * FROM stock_assets WHERE provider = ? AND provider_asset_id = ?",
             (provider, str(provider_asset_id)),
@@ -268,13 +321,25 @@ class StockCatalog:
         if existing is not None:
             merged_queries = self._merge_terms(existing["query_history"], query)
             merged_tags = self._merge_terms(existing["tags"], tags)
+            existing_desc = str(existing["description"] or "").strip()
+            final_desc = (
+                clean_desc if len(clean_desc) > len(existing_desc) else existing_desc
+            )
             self._conn.execute(
                 """
                 UPDATE stock_assets
-                SET tags = ?, query_history = ?, rel_path = ?, filename = ?
+                SET tags = ?, description = ?, query_history = ?,
+                    rel_path = ?, filename = ?
                 WHERE id = ?
                 """,
-                (merged_tags, merged_queries, rel_path, filename, existing["id"]),
+                (
+                    merged_tags,
+                    final_desc,
+                    merged_queries,
+                    rel_path,
+                    filename,
+                    existing["id"],
+                ),
             )
             self._conn.commit()
             row = self._conn.execute(
@@ -288,9 +353,9 @@ class StockCatalog:
             """
             INSERT INTO stock_assets (
                 provider, provider_asset_id, category, filename, rel_path,
-                width, height, aspect, tags, query_history, license, source_url,
-                visual_ok, use_count, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                width, height, aspect, tags, description, query_history,
+                license, source_url, visual_ok, use_count, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
             """,
             (
                 provider,
@@ -302,6 +367,7 @@ class StockCatalog:
                 height,
                 aspect,
                 tags.strip(),
+                clean_desc,
                 query.strip(),
                 license_name.strip(),
                 source_url.strip(),
@@ -336,7 +402,7 @@ class StockCatalog:
         cooldown_days: Optional[int] = None,
         limit: int = 5,
     ) -> list[StockRecord]:
-        """Search reusable QA-approved assets via FTS5, preferring least-used items."""
+        """Search reusable QA-approved assets via FTS5, prioritizing best match."""
         fts_expr = _build_fts_query(query)
         if not fts_expr:
             return []
@@ -372,13 +438,24 @@ class StockCatalog:
             JOIN stock_assets a ON a.id = f.rowid
             WHERE stock_assets_fts MATCH ?
               AND {" AND ".join(clauses)}
-            ORDER BY a.use_count ASC,
-                     COALESCE(a.last_used_at, '') ASC,
-                     bm25(stock_assets_fts) ASC
+            ORDER BY bm25(stock_assets_fts) ASC,
+                     a.use_count ASC,
+                     COALESCE(a.last_used_at, '') ASC
             LIMIT ?
         """
         rows = self._conn.execute(sql, params).fetchall()
         return [_row_to_record(row) for row in rows]
+
+    def update_description(self, asset_id: int, description: str) -> None:
+        """Store or refine the human-readable description of what an image shows."""
+        cleaned = " ".join(description.split()).strip()
+        if not cleaned:
+            return
+        self._conn.execute(
+            "UPDATE stock_assets SET description = ? WHERE id = ?",
+            (cleaned, asset_id),
+        )
+        self._conn.commit()
 
     def has_provider_asset(self, provider: str, provider_asset_id: str) -> bool:
         """Check whether ``(provider, provider_asset_id)`` is already indexed."""

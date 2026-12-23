@@ -101,6 +101,15 @@ class EnvSettings(BaseSettings):
     GATHER_TIME_LOCAL: str = "18:00"
     PUBLISH_TIME_LOCAL: str = "19:00"
     YOUTUBE_CLIENT_SECRETS_PATH: Optional[str] = None
+    META_FB_PAGE_ID: Optional[str] = None
+    META_IG_USER_ID: Optional[str] = None
+    META_PAGE_ACCESS_TOKEN: Optional[SecretStr] = None
+    META_GRAPH_API_VERSION: str = "v22.0"
+    R2_ENDPOINT_URL: Optional[str] = None
+    R2_ACCESS_KEY_ID: Optional[SecretStr] = None
+    R2_SECRET_ACCESS_KEY: Optional[SecretStr] = None
+    R2_BUCKET_NAME: Optional[str] = None
+    R2_PUBLIC_BASE_URL: Optional[str] = None
 
     @field_validator(
         "GEMINI_API_KEY",
@@ -109,6 +118,14 @@ class EnvSettings(BaseSettings):
         "PIXABAY_API_KEY",
         "UNSPLASH_ACCESS_KEY",
         "YOUTUBE_CLIENT_SECRETS_PATH",
+        "META_FB_PAGE_ID",
+        "META_IG_USER_ID",
+        "META_PAGE_ACCESS_TOKEN",
+        "R2_ENDPOINT_URL",
+        "R2_ACCESS_KEY_ID",
+        "R2_SECRET_ACCESS_KEY",
+        "R2_BUCKET_NAME",
+        "R2_PUBLIC_BASE_URL",
         mode="before",
     )
     @classmethod

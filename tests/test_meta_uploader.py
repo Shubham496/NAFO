@@ -1,0 +1,274 @@
+"""Unit tests for src.meta_uploader (Meta Graph API + Cloudflare R2 queue)."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from src.meta_uploader import (
+    DEFAULT_QUEUE_KEY,
+    MetaConfig,
+    R2Client,
+    R2Config,
+    SocialQueue,
+    build_social_queue,
+    publish_due_items,
+    publish_instagram_item,
+    schedule_facebook_carousel,
+    schedule_facebook_reel,
+    sign_s3_request,
+)
+from src.social_export import SocialExportReport, StoryPostExport, StoryShortExport
+
+
+def _make_export(tmp_path: Path) -> SocialExportReport:
+    short_dir = tmp_path / "shorts" / "01_abc"
+    post_dir = tmp_path / "posts" / "01_abc"
+    short_dir.mkdir(parents=True)
+    post_dir.mkdir(parents=True)
+
+    video = short_dir / "final.mp4"
+    video.write_bytes(b"fake-mp4")
+    srt = short_dir / "captions.srt"
+    srt.write_text("", encoding="utf-8")
+    short_cap = short_dir / "caption.txt"
+    short_cap.write_text("Reel caption #Shorts", encoding="utf-8")
+
+    s1 = post_dir / "slide_01_cover.png"
+    s2 = post_dir / "slide_02_sources.png"
+    s1.write_bytes(b"png1")
+    s2.write_bytes(b"png2")
+    post_cap = post_dir / "caption.txt"
+    post_cap.write_text("Carousel caption #NewsCarousel", encoding="utf-8")
+
+    return SocialExportReport(
+        run_date=date(2026, 12, 23),
+        social_dir=str(tmp_path),
+        shorts=[
+            StoryShortExport(
+                story_id="abc123",
+                title="Test Headline",
+                output_dir=str(short_dir),
+                video_path=str(video),
+                captions_path=str(srt),
+                caption_text_path=str(short_cap),
+                duration_sec=45.0,
+            )
+        ],
+        posts=[
+            StoryPostExport(
+                story_id="abc123",
+                title="Test Headline",
+                output_dir=str(post_dir),
+                slide_paths=[str(s1), str(s2)],
+                caption_text_path=str(post_cap),
+            )
+        ],
+    )
+
+
+def test_build_social_queue_alternates_and_converts_tz(tmp_path: Path) -> None:
+    export = _make_export(tmp_path)
+    start = datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc)
+    queue = build_social_queue(
+        export,
+        start_local=start,
+        step_minutes=60,
+        timezone_name="Asia/Kolkata",
+    )
+    assert len(queue.items) == 2
+    assert queue.items[0].media_type == "reel"
+    assert queue.items[1].media_type == "carousel"
+    assert queue.items[0].caption == "Reel caption #Shorts"
+    assert queue.items[1].caption == "Carousel caption #NewsCarousel"
+    assert queue.items[0].scheduled_at_local.endswith("+05:30")
+    assert "08:30:00" in queue.items[0].scheduled_at_local
+    assert "09:30:00" in queue.items[1].scheduled_at_local
+
+
+def test_build_social_queue_start_index_validation(tmp_path: Path) -> None:
+    export = _make_export(tmp_path)
+    with pytest.raises(ValueError, match="start_index"):
+        build_social_queue(
+            export,
+            start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+            start_index=0,
+        )
+
+
+def test_sign_s3_request_produces_sigv4_headers() -> None:
+    headers = sign_s3_request(
+        method="PUT",
+        url="https://acct.r2.cloudflarestorage.com/my-bucket/social/test.mp4",
+        access_key_id="AKIAEXAMPLE",
+        secret_access_key="SECRETEXAMPLE",
+        payload=b"hello",
+        content_type="video/mp4",
+        now_utc=datetime(2026, 12, 24, 0, 0, 0, tzinfo=timezone.utc),
+    )
+    assert headers["Authorization"].startswith(
+        "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/20261224/auto/s3/aws4_request"
+    )
+    assert (
+        "content-type;host;x-amz-content-sha256;x-amz-date" in headers["Authorization"]
+    )
+    assert headers["x-amz-date"] == "20261224T000000Z"
+    assert headers["Content-Type"] == "video/mp4"
+
+
+def test_schedule_facebook_carousel_and_reel(tmp_path: Path) -> None:
+    export = _make_export(tmp_path)
+    queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    )
+    reel_item, carousel_item = queue.items
+    seen: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url)))
+        url = str(request.url)
+        if url.endswith("/photos"):
+            return httpx.Response(200, json={"id": f"photo_{len(seen)}"})
+        if url.endswith("/feed"):
+            return httpx.Response(200, json={"id": "fb_post_99"})
+        if url.endswith("/video_reels"):
+            body = request.content.decode("utf-8", errors="ignore")
+            if "upload_phase=start" in body:
+                return httpx.Response(
+                    200,
+                    json={
+                        "video_id": "vid_77",
+                        "upload_url": "https://rupload.facebook.com/upload/vid_77",
+                    },
+                )
+            return httpx.Response(200, json={"success": True})
+        if url.startswith("https://rupload.facebook.com/"):
+            return httpx.Response(200, json={"success": True})
+        return httpx.Response(404)
+
+    meta = MetaConfig(
+        fb_page_id="12345",
+        ig_user_id="67890",
+        page_access_token="tok",
+    )
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    post_id = schedule_facebook_carousel(meta, carousel_item, client=client)
+    video_id = schedule_facebook_reel(meta, reel_item, client=client)
+    assert post_id == "fb_post_99"
+    assert video_id == "vid_77"
+    assert any(u.endswith("/photos") for _, u in seen)
+    assert any(u.endswith("/feed") for _, u in seen)
+    assert any(u.startswith("https://rupload.facebook.com/") for _, u in seen)
+
+
+def test_publish_instagram_reel_and_carousel(tmp_path: Path) -> None:
+    export = _make_export(tmp_path)
+    queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    )
+    reel_item, carousel_item = queue.items
+    reel_item.public_urls = ["https://cdn.example.com/reel.mp4"]
+    carousel_item.public_urls = [
+        "https://cdn.example.com/s1.png",
+        "https://cdn.example.com/s2.png",
+    ]
+    counter = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"status_code": "FINISHED"})
+        counter["n"] += 1
+        if request.url.path.endswith("/media_publish"):
+            return httpx.Response(200, json={"id": f"ig_pub_{counter['n']}"})
+        return httpx.Response(200, json={"id": f"ig_cont_{counter['n']}"})
+
+    meta = MetaConfig(ig_user_id="67890", page_access_token="tok")
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    reel_cid, reel_mid = publish_instagram_item(
+        meta, reel_item, client=client, poll_interval_sec=0.0
+    )
+    car_cid, car_mid = publish_instagram_item(
+        meta, carousel_item, client=client, poll_interval_sec=0.0
+    )
+    assert reel_cid == "ig_cont_1"
+    assert reel_mid == "ig_pub_2"
+    assert car_cid == "ig_cont_5"
+    assert car_mid == "ig_pub_6"
+
+
+def test_publish_due_items_publishes_only_due_and_cleans_r2(tmp_path: Path) -> None:
+    export = _make_export(tmp_path)
+    queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    )
+    due_item, future_item = queue.items
+    due_item.ig_status = "queued"
+    due_item.r2_keys = ["social/reel.mp4"]
+    due_item.public_urls = ["https://cdn.example.com/reel.mp4"]
+    future_item.ig_status = "queued"
+    future_item.r2_keys = ["social/s1.png", "social/s2.png"]
+    future_item.public_urls = [
+        "https://cdn.example.com/s1.png",
+        "https://cdn.example.com/s2.png",
+    ]
+
+    store: dict[str, bytes] = {
+        DEFAULT_QUEUE_KEY: queue.model_dump_json().encode("utf-8"),
+        "social/reel.mp4": b"mp4",
+    }
+
+    def r2_handler(request: httpx.Request) -> httpx.Response:
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            if key not in store:
+                return httpx.Response(404)
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            store[key] = request.content
+            return httpx.Response(200)
+        if request.method == "DELETE":
+            store.pop(key, None)
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+    def meta_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"status_code": "FINISHED"})
+        if request.url.path.endswith("/media_publish"):
+            return httpx.Response(200, json={"id": "ig_live_1"})
+        return httpx.Response(200, json={"id": "ig_c_1"})
+
+    r2 = R2Client(
+        R2Config(
+            endpoint_url="https://acct.r2.cloudflarestorage.com",
+            access_key_id="AK",
+            secret_access_key="SK",
+            bucket_name="my-bucket",
+            public_base_url="https://cdn.example.com",
+        ),
+        client=httpx.Client(transport=httpx.MockTransport(r2_handler)),
+    )
+    meta = MetaConfig(ig_user_id="67890", page_access_token="tok")
+    updated, published, failed = publish_due_items(
+        meta,
+        r2,
+        now_utc=datetime(2026, 12, 24, 3, 5, tzinfo=timezone.utc),
+        http_client=httpx.Client(transport=httpx.MockTransport(meta_handler)),
+        poll_interval_sec=0.0,
+    )
+    assert published == 1
+    assert failed == 0
+    assert updated.items[0].ig_status == "published"
+    assert updated.items[0].ig_media_id == "ig_live_1"
+    assert updated.items[1].ig_status == "queued"
+    assert "social/reel.mp4" not in store
+    persisted = SocialQueue.model_validate(json.loads(store[DEFAULT_QUEUE_KEY]))
+    assert persisted.items[0].ig_status == "published"

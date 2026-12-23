@@ -5,6 +5,22 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 45] - 2026-12-24 (Meta Graph API Scheduler & GitHub Actions IG Queue Worker)
+- **Feature Added / Modified**:
+  - Added optional Meta Graph API & Cloudflare R2 config fields in [`src/config_loader.py`](src/config_loader.py) and placeholder keys in [`.env.example`](.env.example).
+  - Created [`src/meta_uploader.py`](src/meta_uploader.py) with zero extra dependencies (`httpx`, `pydantic`, pure-stdlib AWS SigV4 R2 signing, lazy `SocialExportReport` import, and `ZoneInfo` fallback for `Asia/Kolkata` on Windows):
+    - `schedule` CLI: builds alternating Reel/Carousel schedules from `social/social_export.json`, schedules **Facebook Page (`NAFO`)** posts/Reels natively (`published=false` + `scheduled_publish_time`), uploads **Instagram (`news_and_facts_only`)** media to Cloudflare R2, and saves `queues/social_queue.json` to R2.
+    - `publish-due` CLI: publishes due queued IG Reels/Carousels via the 3-step container flow (`media` -> poll `FINISHED` -> `media_publish`), updates queue state in R2, and optionally deletes published media objects from R2.
+  - Added [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml) running `publish-due` every 15 minutes (`*/15 * * * *`) + manual `workflow_dispatch` with `dry_run`.
+  - Added 6 mocked unit tests in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) (`86` total tests passing; `flake8` and `black` clean).
+  - Archived `[Entry 30]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `.env.example`, `src/config_loader.py`, `src/meta_uploader.py`, `.github/workflows/social_publish.yml`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Adds `social_queue.json` manifest (local + R2) and optional Meta/R2 environment variables.
+- **Bugs Fixed**: Avoided pulling `imageio_ffmpeg` into GitHub Actions via lazy `SocialExportReport` import and added Windows `Asia/Kolkata` timezone fallback.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 44] - 2026-12-23 (Efficiency Task List)
 - **Feature Added / Modified**: Added prioritized efficiency tasks and verification criteria in TASK_efficiency.md.
 - **Files Affected**: TASK_efficiency.md, Changes_logs.md, docs/Changes_logs_old.md.
@@ -190,17 +206,5 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: Stage 3 writes `output/YYYY-MM-DD/audio/tts_cache.json` alongside `timings.json`; `pipeline.py` supports `--reuse-script` and `--force-tts`.
 - **Bugs Fixed**: Prevented redundant Gemini TTS (`Puck`) quota consumption when regenerating visuals/video for an unchanged script or retrying after partial batch synthesis.
 - **Breaking Changes**: None.
-
----
-
-## [Entry 30] - 2026-12-19 (Documentation Consistency & Invariant Consolidation — T-A1 & T-A2)
-- **Feature Added / Modified**:
-  - Reconciled project status across documentation (**T-A1**): verified real repository state (`15` modules + `__init__.py` in `src/`, `14` test files in `tests/`, `66` passing `pytest` tests, Phases 0–6 checked `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md)), made [`docs/ROADMAP.md`](docs/ROADMAP.md) the single canonical phase/task status source, replaced stale status claims in [`GUIDE.md`](GUIDE.md) and [`README.md`](README.md) with pointers to `docs/ROADMAP.md`, and removed stale `"to be implemented"` comments in [`GUIDE.md`](GUIDE.md).
-  - Consolidated system invariants and renamed operating guide (**T-A2**): renamed `agent.md` -> [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) via `git mv` (keeping commands, verified technical patterns, and session-start protocol), kept the full language-mode and system invariants strictly in [`AGENTS.md`](AGENTS.md) while linking to it from [`GUIDE.md`](GUIDE.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), [`docs/architecture.md`](docs/architecture.md), [`README.md`](README.md), [`docs/README.md`](docs/README.md), and workspace skills, and added the `T-A1..T-G1` migration checklist to [`docs/ROADMAP.md`](docs/ROADMAP.md).
-  - Archived `[Entry 15]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) to preserve the 15-entry rolling window.
-- **Files Affected**: `AGENTS.md`, `GUIDE.md`, `README.md`, `docs/CURRENT_STATE.md` (renamed from `agent.md`), `docs/architecture.md`, `docs/README.md`, `docs/ROADMAP.md`, `.agents/skills/daily-news-runbook/SKILL.md`, `.agents/skills/tts-and-audio-mixing/SKILL.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (documentation-only slice).
-- **Bugs Fixed**: Eliminated conflicting Phase 1 vs. Phase 6 status claims and dead/duplicated invariant copies across docs.
-- **Breaking Changes**: `agent.md` moved to `docs/CURRENT_STATE.md`.
 
 ---

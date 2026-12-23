@@ -5,6 +5,22 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 29] - 2026-12-18 (Scriptwriter Transient 503/429 Model Fallback & `2026-12-18` Production Episode Render)
+- **Feature Added / Modified**:
+  - Added `_DEFAULT_SCRIPT_FALLBACK_MODELS` and `_is_transient_gemini_error` in [`src/scriptwriter.py`](src/scriptwriter.py) (`_call_gemini_structured`) so transient `429`/`503` high-demand errors automatically fall back across `("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")`.
+  - Added unit test `test_call_gemini_structured_falls_back_on_503_unavailable` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (66 total tests passing; `flake8` clean), and archived `[Entry 14]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+  - Produced the `2026-12-18` production episode under `output/2026-12-18/`: gathered `144` stories (`stories.json`), generated `35` beats across `10` stories (`script.json`, `hi_audio_en_text`, `Puck`, `0` grounding errors), rendered `final.mp4` (`236.60s`, `1920x1080`, `h264_amf`, `76.30 MB`), `captions.srt` (`36` cues), and `thumbnail.png` (`1280x720`), and passed automated pre-publish QA (`qa_report.json`: `-15.2 LUFS`, `-0.7 dBFS`, pending `approved=True` human sign-off).
+- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Prevented `gemini-3.5-flash-lite` `503 UNAVAILABLE` high-demand spikes from aborting Stage 2 script generation.
+- **Breaking Changes**: None.
+
+---
+
+## Historical Changelog Archive Reference
+
+For entries older than the latest 15 implementations, see:
+- [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (or root pointer [`Changes_logs_old.md`](Changes_logs_old.md))
 ## [Entry 28] - 2026-12-18 (8–10 Min Production vs 1.2–1.5 Min Test Profiles, Story Image Switching & Relevant Reuse)
 - **Feature Added / Modified**:
   - Updated [`config/channel.yaml`](config/channel.yaml) and [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig`, `ScriptingConfig`, `VisualsConfig`) with dedicated duration profiles: **production** default (`stories_per_episode: 10`, `4–6` beats/story, `target_duration_minutes: 9.0` for ~8–10 min runs) and **test** (`test_stories_per_episode: 4`, `2–4` beats/story, `test_target_duration_minutes: 1.35` for ~1.2–1.5 min test runs), plus `reuse_cooldown_days: 0` and `min_local_pool_size: 3` so relevant local photos can be reused across episodes.

@@ -5,6 +5,15 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 44] - 2026-12-23 (Efficiency Task List)
+- **Feature Added / Modified**: Added prioritized efficiency tasks and verification criteria in TASK_efficiency.md.
+- **Files Affected**: TASK_efficiency.md, Changes_logs.md, docs/Changes_logs_old.md.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 43] - 2026-12-23 (8–10 Min Production Script Calibration & Auto-Expansion Retry)
 - **Feature Added / Modified**:
   - Updated [`config/channel.yaml`](config/channel.yaml) production defaults to `stories_per_episode: 12`, `min_beats_per_story: 6`, and `max_beats_per_story: 7` (calibrated from live `Puck` pacing: `2026-12-22` = `1,658` words / `8.37 min`; `2026-12-23` = `1,839` words / `9.11 min`).
@@ -195,20 +204,3 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Breaking Changes**: `agent.md` moved to `docs/CURRENT_STATE.md`.
 
 ---
-
-## [Entry 29] - 2026-12-18 (Scriptwriter Transient 503/429 Model Fallback & `2026-12-18` Production Episode Render)
-- **Feature Added / Modified**:
-  - Added `_DEFAULT_SCRIPT_FALLBACK_MODELS` and `_is_transient_gemini_error` in [`src/scriptwriter.py`](src/scriptwriter.py) (`_call_gemini_structured`) so transient `429`/`503` high-demand errors automatically fall back across `("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")`.
-  - Added unit test `test_call_gemini_structured_falls_back_on_503_unavailable` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (66 total tests passing; `flake8` clean), and archived `[Entry 14]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-  - Produced the `2026-12-18` production episode under `output/2026-12-18/`: gathered `144` stories (`stories.json`), generated `35` beats across `10` stories (`script.json`, `hi_audio_en_text`, `Puck`, `0` grounding errors), rendered `final.mp4` (`236.60s`, `1920x1080`, `h264_amf`, `76.30 MB`), `captions.srt` (`36` cues), and `thumbnail.png` (`1280x720`), and passed automated pre-publish QA (`qa_report.json`: `-15.2 LUFS`, `-0.7 dBFS`, pending `approved=True` human sign-off).
-- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: Prevented `gemini-3.5-flash-lite` `503 UNAVAILABLE` high-demand spikes from aborting Stage 2 script generation.
-- **Breaking Changes**: None.
-
----
-
-## Historical Changelog Archive Reference
-
-For entries older than the latest 15 implementations, see:
-- [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (or root pointer [`Changes_logs_old.md`](Changes_logs_old.md))

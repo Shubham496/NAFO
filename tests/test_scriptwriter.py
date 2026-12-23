@@ -25,6 +25,8 @@ from src.scriptwriter import (
     _LlmBeatDraft,
     _LlmEpisodeDraft,
     _LlmStoryScriptDraft,
+    _draft_word_count,
+    _needs_production_expansion,
     approve_script,
     assemble_episode_script,
     build_scriptwriter_prompt,
@@ -246,7 +248,7 @@ def test_select_stories_balances_categories_and_prompt_enforces_hindi(
     assert "hinglish_audio_en_text" in prompt
     assert "ROMAN (Latin) script" in prompt
     assert "FEW-SHOT HINGLISH EXAMPLES" in prompt
-    assert "10-18 words" in prompt
+    assert "18-26 words" in prompt
     assert "Welcome-Only Intro" in prompt
     assert "st_india_01" in prompt
     assert "st_tech_01" in prompt
@@ -478,7 +480,7 @@ def test_scriptwriter_prompt_supports_production_and_test_duration_modes(
     stories = _sample_stories()
 
     prod_prompt = build_scriptwriter_prompt(stories, cfg, mode="production")
-    assert "4-6 beats per story" in prod_prompt
+    assert "6-7 beats per story" in prod_prompt
     assert "8-10 min target" in prod_prompt
     assert "switch to a different, distinct `visual_query`" in prod_prompt
 
@@ -521,6 +523,7 @@ def test_call_gemini_structured_falls_back_on_503_unavailable(
         cfg=cfg,
         output_dir=ep_dir,
         story_count=2,
+        mode="test",
         client=mock_client,  # type: ignore[arg-type]
     )
     assert len(seen_models) == 2
@@ -599,3 +602,20 @@ def test_assemble_episode_script_enforces_hinglish_and_allows_explicit_english(
     )
     assert en_script.language_mode == "en_audio_en_text"
     assert en_script.beats[1].caption_text == en_script.beats[1].narration
+
+
+def test_production_duration_target_and_expansion_check(tmp_path: Path) -> None:
+    """Production defaults target 8-10 min (~1620-1890 words across 12 stories)."""
+    cfg = _make_app_config(tmp_path)
+    assert cfg.channel.channel.stories_per_episode == 12
+    assert cfg.channel.scripting.min_beats_per_story == 6
+    assert cfg.channel.scripting.max_beats_per_story == 7
+
+    prompt = build_scriptwriter_prompt(_sample_stories(), cfg, mode="production")
+    assert "6-7 beats per story" in prompt
+    assert "18-26 words" in prompt
+    assert "10-18 words" not in prompt
+
+    short_draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    assert _draft_word_count(short_draft) < 200
+    assert _needs_production_expansion(short_draft, cfg) is True

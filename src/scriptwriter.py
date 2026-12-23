@@ -322,10 +322,13 @@ def build_scriptwriter_prompt(
         min_beats = scripting.min_beats_per_story
         max_beats = scripting.max_beats_per_story
         target_mins = scripting.target_duration_minutes
-        words_guide = "10-18 words (~3-6s spoken)"
+        words_guide = "18-26 words (~6-8s spoken)"
+        target_words_min = int(round(target_mins * 180))
+        target_words_max = int(round(target_mins * 210))
         dur_note = (
             f"full production briefing (~{target_mins:.1f} min, "
-            "8-10 min target; slightly shorter or longer is fine)"
+            f"8-10 min target; ~{target_words_min}-{target_words_max} total words "
+            "at ~195 wpm)"
         )
 
     language_mode = cfg.channel.audio.language_mode
@@ -337,8 +340,8 @@ def build_scriptwriter_prompt(
             "ONLY — NEVER use Devanagari script and NEVER write purely English "
             "sentences. Use conversational Hindi grammar and sentence flow, "
             "while keeping numbers, names, organizations, and technical terms "
-            "in English (no formal Sanskritized shuddh Hindi). Keep sentences "
-            "short (10-18 words, ~3-6 seconds spoken per beat). Keep "
+            f"in English (no formal Sanskritized shuddh Hindi). Keep each beat "
+            f"tight ({words_guide}). Keep "
             "`on_screen_text`, `chapter_title`, `category`, `stat_value`, "
             "`stat_label`, `visual_query`, `episode_title`, "
             "`youtube_description`, and `tags` in crisp English.\n"
@@ -739,6 +742,26 @@ def build_episode_metadata(
     )
 
 
+def _draft_word_count(draft: _LlmEpisodeDraft) -> int:
+    """Count total spoken narration words across intro, stories, and outro."""
+    total = len(draft.intro_narration.split()) + len(draft.outro_narration.split())
+    for story in draft.stories:
+        total += sum(len(beat.narration.split()) for beat in story.beats)
+    return total
+
+
+def _needs_production_expansion(
+    draft: _LlmEpisodeDraft,
+    cfg: AppConfig,
+) -> bool:
+    """Return True when a production draft is too short for the 8-10 min target."""
+    scripting = cfg.channel.scripting
+    min_total_words = int(scripting.target_duration_minutes * 165)
+    if _draft_word_count(draft) < min_total_words:
+        return True
+    return any(len(st.beats) < scripting.min_beats_per_story for st in draft.stories)
+
+
 def generate_script_and_metadata(
     stories_path: Path,
     cfg: AppConfig,
@@ -769,6 +792,21 @@ def generate_script_and_metadata(
         draft = draft_generator(prompt, cfg)
     else:
         draft = _call_gemini_structured(prompt, cfg, client=client)
+        if active_mode == "production" and _needs_production_expansion(draft, cfg):
+            scripting = cfg.channel.scripting
+            expand_prompt = (
+                f"{prompt}\n\n"
+                "CRITICAL LENGTH CORRECTION: Your previous draft was only "
+                f"{_draft_word_count(draft)} words, which is too short for an "
+                "8-10 minute video. Rewrite with EXACTLY "
+                f"{scripting.min_beats_per_story}-{scripting.max_beats_per_story} "
+                "beats per story and 18-26 words per beat narration "
+                f"(target ~{int(scripting.target_duration_minutes * 180)}-"
+                f"{int(scripting.target_duration_minutes * 210)} total words)."
+            )
+            retry_draft = _call_gemini_structured(expand_prompt, cfg, client=client)
+            if _draft_word_count(retry_draft) > _draft_word_count(draft):
+                draft = retry_draft
 
     script = assemble_episode_script(draft, selected, bundle.run_date, cfg)
     metadata = build_episode_metadata(draft, script, cfg)

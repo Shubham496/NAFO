@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 43] - 2026-12-23 (8–10 Min Production Script Calibration & Auto-Expansion Retry)
+- **Feature Added / Modified**:
+  - Updated [`config/channel.yaml`](config/channel.yaml) production defaults to `stories_per_episode: 12`, `min_beats_per_story: 6`, and `max_beats_per_story: 7` (calibrated from live `Puck` pacing: `2026-12-22` = `1,658` words / `8.37 min`; `2026-12-23` = `1,839` words / `9.11 min`).
+  - Updated `build_scriptwriter_prompt` in [`src/scriptwriter.py`](src/scriptwriter.py) so production mode targets `18-26 words (~6-8s spoken)` per beat and ~`1,620-1,890` total words at ~195 wpm (removing the contradictory hardcoded `10-18 words` instruction inside `narration_rule`).
+  - Added `_draft_word_count`, `_needs_production_expansion`, and a single automatic expansion retry in `generate_script_and_metadata` ([`src/scriptwriter.py`](src/scriptwriter.py)) when a live production draft falls below `target_duration_minutes * 165` words or `min_beats_per_story` per story, keeping the longer draft.
+  - Added `test_production_duration_target_and_expansion_check` and updated 3 legacy assertions in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`80` total tests passing; `flake8` and `black --check` clean).
+  - Produced the `2026-12-23` national-level episode (`output/2026-12-23/final.mp4`, `546.58s` / `9 min 07 sec`, `74` beats, `12` stories, `Puck`, `h264_amf`, QA **PASS**).
+  - Archived `[Entry 28]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `config/channel.yaml`, `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Production mode defaults are now `12` stories × `6-7` beats × `18-26` words/beat (~8–10 min at `Puck` pacing).
+- **Bugs Fixed**: Fixed Stage 2 production prompt contradiction (`10-18 words` vs `8-10 min` target) that caused short ~2-minute drafts.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 42] - 2026-12-23 (Config-Driven Model Fallbacks & Architecture Doc Sync — T-E1 & T-C4)
 - **Feature Added / Modified**:
   - Moved Gemini scripting and TTS fallback model chains out of hardcoded tuples into [`config/channel.yaml`](config/channel.yaml) (`scripting.fallback_models`, `audio.tts_fallback_models`) and validated them in [`src/config_loader.py`](src/config_loader.py) (`ScriptingConfig`, `AudioConfig`), updating [`src/scriptwriter.py`](src/scriptwriter.py) (`_call_gemini_structured`), [`src/tts.py`](src/tts.py) (`build_tts_model_chain`), and [`src/visual_qa.py`](src/visual_qa.py) docstring (**T-E1**).
@@ -189,19 +204,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: Prevented `gemini-3.5-flash-lite` `503 UNAVAILABLE` high-demand spikes from aborting Stage 2 script generation.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 28] - 2026-12-18 (8–10 Min Production vs 1.2–1.5 Min Test Profiles, Story Image Switching & Relevant Reuse)
-- **Feature Added / Modified**:
-  - Updated [`config/channel.yaml`](config/channel.yaml) and [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig`, `ScriptingConfig`, `VisualsConfig`) with dedicated duration profiles: **production** default (`stories_per_episode: 10`, `4–6` beats/story, `target_duration_minutes: 9.0` for ~8–10 min runs) and **test** (`test_stories_per_episode: 4`, `2–4` beats/story, `test_target_duration_minutes: 1.35` for ~1.2–1.5 min test runs), plus `reuse_cooldown_days: 0` and `min_local_pool_size: 3` so relevant local photos can be reused across episodes.
-  - Updated [`src/scriptwriter.py`](src/scriptwriter.py) (`build_scriptwriter_prompt`, `generate_script_and_metadata`, `_call_gemini_structured` 60s timeout, and `--mode production|test` CLI) and [`src/pipeline.py`](src/pipeline.py) (`--mode production|test`, defaulting CLI `gather` to `--full-text` in production) to enforce distinct per-beat `visual_query` angles inside longer stories.
-  - Updated [`src/visuals.py`](src/visuals.py) (`resolve_stock_image_for_beat`, `resolve_visuals_for_episode`) with per-story `story_used_ids` tracking so longer stories always switch to a different photo across beats while allowing relevant local stock reuse across different stories/episodes when remote or episode-unique pools run dry.
-  - Added regression tests in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py), [`tests/test_visuals.py`](tests/test_visuals.py), and [`tests/test_pipeline.py`](tests/test_pipeline.py) (65 total tests passing; `flake8` clean), and archived `[Entry 13]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/scriptwriter.py`, `src/visuals.py`, `src/pipeline.py`, `tests/test_scriptwriter.py`, `tests/test_visuals.py`, `tests/test_pipeline.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Default episode sizing is now `production` (`8–10 min`, 10 stories × 4–6 beats); pass `--mode test` for `1.2–1.5 min` test episodes.
-- **Bugs Fixed**: Prevented intra-story image repeats on longer stories and removed 7-day cooldown blocks on relevant local stock reuse.
 - **Breaking Changes**: None.
 
 ---

@@ -347,6 +347,45 @@ def split_english_lines(text: str, *, max_words_per_chunk: int = 8) -> list[str]
                 merged.append(" ".join(words[pos : pos + take]))
                 pos += take
 
+    # Avoid splitting immediately between a number and its unit (e.g. "500 billion").
+    _UNIT_WORDS = {
+        "hundred",
+        "thousand",
+        "million",
+        "billion",
+        "trillion",
+        "lakh",
+        "lakhs",
+        "crore",
+        "crores",
+        "percent",
+        "dollar",
+        "dollars",
+        "rupee",
+        "rupees",
+        "gw",
+        "mw",
+        "km",
+    }
+    for i in range(len(merged) - 1):
+        left_w = merged[i].split(" ")
+        right_w = merged[i + 1].split(" ")
+        if (
+            left_w
+            and right_w
+            and (
+                any(ch.isdigit() for ch in left_w[-1])
+                or left_w[-1].lower().strip(",.;:") in _UNIT_WORDS
+            )
+            and right_w[0].lower().strip(",.;:") in _UNIT_WORDS
+        ):
+            left_w.append(right_w.pop(0))
+            if right_w and right_w[0].lower().strip(",.;:") in _UNIT_WORDS:
+                left_w.append(right_w.pop(0))
+            merged[i] = " ".join(left_w)
+            merged[i + 1] = " ".join(right_w)
+    merged = [m for m in merged if m.strip()]
+
     # Avoid an orphaned 1-2 word tail chunk when it fits or can rebalance cleanly.
     if len(merged) >= 2 and len(merged[-1].split(" ")) <= 2:
         comb = f"{merged[-2]} {merged[-1]}".split(" ")
@@ -434,9 +473,7 @@ def _draw_english_caption_strip(
         fill=theme.rgba("accent_primary", 255),
     )
 
-    ty = box_top + max(
-        pad_y // 2, (actual_h - text_h - (dot_h + 6 if dot_h else 0)) // 2
-    )
+    ty = box_top + pad_y
     for line in lines:
         draw.text(
             (inner_x, ty),
@@ -447,8 +484,8 @@ def _draw_english_caption_strip(
         ty += line_h
 
     if step_total > 1:
-        dot_r = 5
-        dot_gap = 18
+        dot_r = 6
+        dot_gap = 20
         dot_y = box_bottom - pad_y - dot_r + 2
         dot_x = inner_x + dot_r
         for d_i in range(step_total):
@@ -488,12 +525,12 @@ def _render_card_english_overlay(
             theme,
             x_left=int(round(80 * sx)),
             x_right=width - int(round(80 * sx)),
-            y_top=int(round(1210 * sy)),
-            y_bottom=int(round(1435 * sy)),
-            font_size=max(26, int(round(44 * sy))),
+            y_top=int(round(1150 * sy)),
+            y_bottom=int(round(1425 * sy)),
+            font_size=max(30, int(round(50 * sy))),
             step_idx=step_idx,
             step_total=step_total,
-            bg_alpha=242,
+            bg_alpha=245,
         )
     else:
         sx = width / 1920.0
@@ -504,12 +541,12 @@ def _render_card_english_overlay(
             theme,
             x_left=int(round(80 * sx)),
             x_right=width - int(round(80 * sx)),
-            y_top=int(round(728 * sy)),
-            y_bottom=int(round(920 * sy)),
-            font_size=max(24, int(round(42 * sy))),
+            y_top=int(round(680 * sy)),
+            y_bottom=int(round(915 * sy)),
+            font_size=max(28, int(round(48 * sy))),
             step_idx=step_idx,
             step_total=step_total,
-            bg_alpha=242,
+            bg_alpha=245,
         )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(output_path, format="PNG")
@@ -568,8 +605,11 @@ def _render_lower_third_overlay(
             anchor="lm",
         )
         headline = (beat.on_screen_text or beat.chapter_title or "").strip().upper()
-        hl_font = theme.font("headline", scale.headline)
-        lines = _wrap_text(draw, headline, hl_font, width - 140, max_lines=3)
+        hl_size = 44 if english_line else scale.headline
+        hl_font = theme.font("headline", hl_size)
+        lines = _wrap_text(
+            draw, headline, hl_font, width - 140, max_lines=2 if english_line else 3
+        )
         bar_rgb = theme.rgb("highlight_bar")
         fg_rgb = hex_to_rgb(
             best_contrast_text(
@@ -578,14 +618,20 @@ def _render_lower_third_overlay(
                 theme.palette.text_on_light,
             )
         )
-        cy = 1368
+        cy = 1356 if english_line else 1368
+        strip_h = 58 if english_line else 72
+        strip_step = 68 if english_line else 84
         for line in lines:
-            lw = int(draw.textlength(line, font=hl_font)) + 32
-            draw.rectangle([(56, cy), (56 + lw, cy + 72)], fill=(*bar_rgb, 255))
+            lw = int(draw.textlength(line, font=hl_font)) + 28
+            draw.rectangle([(56, cy), (56 + lw, cy + strip_h)], fill=(*bar_rgb, 255))
             draw.text(
-                (72, cy + 36), line, font=hl_font, fill=(*fg_rgb, 255), anchor="lm"
+                (70, cy + strip_h // 2),
+                line,
+                font=hl_font,
+                fill=(*fg_rgb, 255),
+                anchor="lm",
             )
-            cy += 84
+            cy += strip_step
         if english_line:
             _draw_english_caption_strip(
                 draw,
@@ -593,9 +639,9 @@ def _render_lower_third_overlay(
                 theme,
                 x_left=56,
                 x_right=width - 56,
-                y_top=max(cy + 14, 1545),
+                y_top=max(cy + 20, 1515),
                 y_bottom=1822,
-                font_size=42,
+                font_size=48,
                 step_idx=step_idx,
                 step_total=step_total,
                 bg_alpha=245,
@@ -806,9 +852,11 @@ def _render_split_left_overlay(
                 y_cursor += int(note_size * 1.24)
     else:
         hl_text = (beat.on_screen_text or beat.chapter_title or "").strip().upper()
-        hl_size = max(34, int(round(58 * sy)))
+        hl_size = max(28, int(round((42 if english_line else 58) * sy)))
         hl_font = theme.font("headline", hl_size)
-        hl_lines = _wrap_text(draw, hl_text, hl_font, max_text_w - 28, max_lines=4)
+        hl_lines = _wrap_text(
+            draw, hl_text, hl_font, max_text_w - 28, max_lines=3 if english_line else 4
+        )
         bar_rgb = theme.rgb("highlight_bar")
         fg_rgb = hex_to_rgb(
             best_contrast_text(
@@ -817,10 +865,10 @@ def _render_split_left_overlay(
                 theme.palette.text_on_light,
             )
         )
-        hl_pad_y = max(8, int(round(12 * sy)))
-        hl_gap = max(10, int(round(16 * sy)))
+        hl_pad_y = max(6, int(round((9 if english_line else 12) * sy)))
+        hl_gap = max(8, int(round((12 if english_line else 16) * sy)))
         sample_box = draw.textbbox((0, 0), "Ag", font=hl_font)
-        hl_line_h = max(28, (sample_box[3] - sample_box[1]) + hl_pad_y * 2)
+        hl_line_h = max(24, (sample_box[3] - sample_box[1]) + hl_pad_y * 2)
         hl_block_h = len(hl_lines) * (hl_line_h + hl_gap) - hl_gap if hl_lines else 0
 
         # Show one useful distinct fact from stat_note only (never repeat chapter).
@@ -837,7 +885,7 @@ def _render_split_left_overlay(
             if show_fact
             else []
         )
-        eng_reserve = max(130, int(round(205 * sy))) if english_line else 0
+        eng_reserve = max(175, int(round(270 * sy))) if english_line else 0
         fact_block_h = (
             (28 + len(fact_lines) * int(fact_size * 1.24)) if fact_lines else 0
         )
@@ -858,7 +906,7 @@ def _render_split_left_overlay(
         )
         if english_line:
             eng_top = min(
-                avail_bottom - eng_reserve + 10, y_cursor + max(24, int(round(38 * sy)))
+                avail_bottom - eng_reserve + 10, y_cursor + max(28, int(round(46 * sy)))
             )
             _draw_english_caption_strip(
                 draw,
@@ -868,10 +916,10 @@ def _render_split_left_overlay(
                 x_right=half_w - pad - div_w,
                 y_top=eng_top,
                 y_bottom=avail_bottom,
-                font_size=max(24, int(round(40 * sy))),
+                font_size=max(26, int(round(46 * sy))),
                 step_idx=step_idx,
                 step_total=step_total,
-                bg_alpha=240,
+                bg_alpha=245,
             )
         elif fact_lines:
             y_cursor += 16

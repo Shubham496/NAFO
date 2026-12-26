@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 42] - 2026-12-23 (Config-Driven Model Fallbacks & Architecture Doc Sync — T-E1 & T-C4)
+- **Feature Added / Modified**:
+  - Moved Gemini scripting and TTS fallback model chains out of hardcoded tuples into [`config/channel.yaml`](config/channel.yaml) (`scripting.fallback_models`, `audio.tts_fallback_models`) and validated them in [`src/config_loader.py`](src/config_loader.py) (`ScriptingConfig`, `AudioConfig`), updating [`src/scriptwriter.py`](src/scriptwriter.py) (`_call_gemini_structured`), [`src/tts.py`](src/tts.py) (`build_tts_model_chain`), and [`src/visual_qa.py`](src/visual_qa.py) docstring (**T-E1**).
+  - Synced [`docs/architecture.md`](docs/architecture.md) pipeline flow diagram and Stage 3 DP silence-cost documentation with the live implementation (T-C1–T-C3, direct `assets/stock/` catalog refs, `social_export.py`, `tts_cache.json`, dual-window DP cost `300.0 * smooth_energy^2 + 120.0 * wide_energy^2`, and config-driven model fallbacks) (**T-C4**).
+  - Added `test_model_fallback_lists_loaded_from_channel_yaml` in [`tests/test_config_loader.py`](tests/test_config_loader.py) (`79` total tests passing; `flake8` clean; `black --check` clean on all modified files).
+  - Checked off **T-E1** and **T-C4** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 27]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/scriptwriter.py`, `src/tts.py`, `src/visual_qa.py`, `docs/architecture.md`, `tests/test_config_loader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `config/channel.yaml` adds `scripting.fallback_models` and `audio.tts_fallback_models` (with defaults in `config_loader.py` for backward compatibility).
+- **Bugs Fixed**: Eliminated hardcoded model fallback drift in `scriptwriter.py`/`tts.py` and stale Stage 3/4/6 descriptions in `docs/architecture.md`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 41] - 2026-12-22 (Direct Stock Catalog References Without Copying Images Into Episode Folders)
 - **Feature Added / Modified**:
   - Added optional `catalog_asset_id: Optional[int]` to `VisualAsset` in [`src/schemas.py`](src/schemas.py) and `StockCatalog.get_by_id` in [`src/stock_catalog.py`](src/stock_catalog.py) so every resolved stock/PD visual references its canonical SQLite row in `assets/stock/catalog.db`.

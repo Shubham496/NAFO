@@ -711,6 +711,10 @@ def _render_maroon_stat_card(
         is_portrait=is_portrait,
     )
 
+    has_eng = bool((beat.english_text or "").strip())
+    eng_reserve = (340 if is_portrait else 255) if has_eng else 0
+    content_bottom = strip_top - eng_reserve
+
     raw_stat = (beat.stat_value or beat.on_screen_text or "KEY FACT").strip()
     stat_val = (
         format_stat_value_with_context(raw_stat, beat.stat_label)
@@ -718,13 +722,14 @@ def _render_maroon_stat_card(
         else raw_stat
     )
     max_w = width - pad_x * 2
-    val_font, val_size = _fit_hero_stat_font(
-        draw, theme, stat_val, max_w, 340 if is_portrait else 220
+    max_val_size = (
+        (200 if is_portrait else 148) if has_eng else (340 if is_portrait else 220)
     )
+    val_font, val_size = _fit_hero_stat_font(draw, theme, stat_val, max_w, max_val_size)
     val_lines = _wrap_text(draw, stat_val, val_font, max_w, max_lines=2)
 
     label_text = (beat.stat_label or beat.on_screen_text or "").strip()
-    lbl_size = 84 if is_portrait else 64
+    lbl_size = (58 if is_portrait else 46) if has_eng else (84 if is_portrait else 64)
     lbl_font = theme.font("display", lbl_size)
     lbl_lines = (
         _wrap_text(draw, label_text, lbl_font, max_w, max_lines=2)
@@ -732,17 +737,19 @@ def _render_maroon_stat_card(
         else []
     )
     note = (beat.stat_note or "").strip()
-    note_size = 44 if is_portrait else 36
+    note_size = (34 if is_portrait else 28) if has_eng else (44 if is_portrait else 36)
     note_font = theme.font("body", note_size)
     note_lines = _wrap_text(draw, note, note_font, max_w, max_lines=2) if note else []
 
+    gap_lbl = 20 if has_eng else 28
+    gap_note = 22 if has_eng else 36
     total_h = (
         len(val_lines) * int(val_size * 1.04)
-        + ((28 + len(lbl_lines) * int(lbl_size * 1.04)) if lbl_lines else 0)
-        + ((36 + len(note_lines) * int(note_size * 1.18)) if note_lines else 0)
+        + ((gap_lbl + len(lbl_lines) * int(lbl_size * 1.04)) if lbl_lines else 0)
+        + ((gap_note + len(note_lines) * int(note_size * 1.18)) if note_lines else 0)
     )
-    avail_top = top_y + badge_h + 40
-    vy = avail_top + max(0, (strip_top - avail_top - total_h) // 2)
+    avail_top = top_y + badge_h + (28 if has_eng else 40)
+    vy = avail_top + max(0, (content_bottom - avail_top - total_h) // 2)
     for vline in val_lines:
         draw.text(
             (pad_x, vy),
@@ -753,7 +760,7 @@ def _render_maroon_stat_card(
         vy += int(val_size * 1.04)
 
     if lbl_lines:
-        vy += 28
+        vy += gap_lbl
         for lline in lbl_lines:
             draw.text(
                 (pad_x, vy),
@@ -764,7 +771,7 @@ def _render_maroon_stat_card(
             vy += int(lbl_size * 1.04)
 
     if note_lines:
-        vy += 36
+        vy += gap_note
         for nline in note_lines:
             draw.text(
                 (pad_x, vy),
@@ -811,42 +818,50 @@ def _render_headline_or_quote_card(
         is_portrait=is_portrait,
     )
 
+    has_eng = bool((beat.english_text or "").strip())
+    eng_reserve = (340 if is_portrait else 255) if has_eng else 0
+    content_bottom = strip_top - eng_reserve
+
     main_text = (beat.on_screen_text or beat.chapter_title or beat.visual_query).strip()
     max_w = width - pad_x * 2
-    avail_top = top_y + badge_h + 48
+    avail_top = top_y + badge_h + (32 if has_eng else 48)
     if is_quote:
-        q_size = 64 if is_portrait else 52
+        q_size = (48 if is_portrait else 42) if has_eng else (64 if is_portrait else 52)
         q_font = theme.font("emphasis_italic", q_size)
         q_lines = _wrap_text(draw, main_text, q_font, max_w, max_lines=5)
-        total_h = 110 + len(q_lines) * int(q_size * 1.16)
-        qy = avail_top + max(0, (strip_top - avail_top - total_h) // 2)
+        total_h = 92 + len(q_lines) * int(q_size * 1.16)
+        qy = avail_top + max(0, (content_bottom - avail_top - total_h) // 2)
         draw.text(
             (pad_x, qy - 24),
             "“",
-            font=theme.font("display", 140),
+            font=theme.font("display", 110 if has_eng else 140),
             fill=theme.rgba("accent_primary", 255),
         )
-        qy += 96
+        qy += 78 if has_eng else 96
         for qline in q_lines:
             draw.text(
                 (pad_x, qy), qline, font=q_font, fill=theme.rgba("text_primary", 255)
             )
             qy += int(q_size * 1.16)
     else:
-        hl_size = 104 if is_portrait else 80
+        hl_size = (
+            (72 if is_portrait else 58) if has_eng else (104 if is_portrait else 80)
+        )
         hl_font = theme.font("display", hl_size)
         hl_lines = _wrap_text(draw, main_text, hl_font, max_w, max_lines=4)
         sub_text = (beat.stat_note or "").strip()
         show_sub = bool(sub_text and sub_text.lower() != main_text.lower())
-        sub_size = 48 if is_portrait else 40
+        sub_size = (
+            (36 if is_portrait else 30) if has_eng else (48 if is_portrait else 40)
+        )
         sub_font = theme.font("headline", sub_size)
         sub_lines = (
             _wrap_text(draw, sub_text, sub_font, max_w, max_lines=2) if show_sub else []
         )
         total_h = len(hl_lines) * int(hl_size * 1.04) + (
-            (32 + len(sub_lines) * int(sub_size * 1.08)) if sub_lines else 0
+            (28 + len(sub_lines) * int(sub_size * 1.08)) if sub_lines else 0
         )
-        hy = avail_top + max(0, (strip_top - avail_top - total_h) // 2)
+        hy = avail_top + max(0, (content_bottom - avail_top - total_h) // 2)
         for hline in hl_lines:
             draw.text(
                 (pad_x, hy), hline, font=hl_font, fill=theme.rgba("text_primary", 255)

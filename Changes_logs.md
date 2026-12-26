@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 56] - 2026-12-26 (Compact Card Titles & Bigger One-Line English Reading Box + Unit Keep-Together)
+- **Feature Added / Modified**:
+  - Updated `_render_maroon_stat_card` and `_render_headline_or_quote_card` in [`src/cards.py`](src/cards.py) to scale down hero stats (`340->200` on `9:16`, `220->148` on `16:9`), headlines (`104->72` / `80->58`), and labels/notes **only when `beat.english_text` is present**, reserving generous bottom reading space (`340px` `9:16` / `255px` `16:9`).
+  - Updated [`src/assembler.py`](src/assembler.py) to scale down `16:9` split (`58->42px`) and `9:16` lower-third (`44px`) headlines when `english_line` is active, enlarge the reading strip text (`46–50px` bold `#FFFFFF`, `8px` `#FFD23F` bar, `r=6` dots, tighter padding), and keep `<number> <unit>` phrases together in `split_english_lines` (e.g. `105 billion dollar`, `500 billion dollar`).
+  - Verified via targeted tests (`8 passed` in `test_assembler.py` + `test_cards_and_qa.py`; `flake8` & `black` clean) and re-rendered/inspected both `output/samples/english_lines_test/` clips (`briefing_16x9` + `reels_9x16`).
+  - Archived `[Entry 42]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/cards.py`, `src/assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (adaptive layout triggers strictly when `beat.english_text` is set).
+- **Bugs Fixed**: Eliminated cramped English line strips below oversized hero stats/headlines and stopped `split_english_lines` from breaking `"500"` / `"billion dollar"` or `"105 billion"` / `"dollar"` across steps.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 55] - 2026-12-26 (One-Line-At-A-Time English Translation Overlay + 16:9/9:16 Test Clips)
 - **Feature Added / Modified**:
   - Added optional backward-compatible `english_text: Optional[str] = None` to `ScriptBeat` in [`src/schemas.py`](src/schemas.py) for the faithful English translation of each Hinglish narration beat.
@@ -185,17 +198,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `config/channel.yaml`, `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Production mode defaults are now `12` stories × `6-7` beats × `18-26` words/beat (~8–10 min at `Puck` pacing).
 - **Bugs Fixed**: Fixed Stage 2 production prompt contradiction (`10-18 words` vs `8-10 min` target) that caused short ~2-minute drafts.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 42] - 2026-12-23 (Config-Driven Model Fallbacks & Architecture Doc Sync — T-E1 & T-C4)
-- **Feature Added / Modified**:
-  - Moved Gemini scripting and TTS fallback model chains out of hardcoded tuples into [`config/channel.yaml`](config/channel.yaml) (`scripting.fallback_models`, `audio.tts_fallback_models`) and validated them in [`src/config_loader.py`](src/config_loader.py) (`ScriptingConfig`, `AudioConfig`), updating [`src/scriptwriter.py`](src/scriptwriter.py) (`_call_gemini_structured`), [`src/tts.py`](src/tts.py) (`build_tts_model_chain`), and [`src/visual_qa.py`](src/visual_qa.py) docstring (**T-E1**).
-  - Synced [`docs/architecture.md`](docs/architecture.md) pipeline flow diagram and Stage 3 DP silence-cost documentation with the live implementation (T-C1–T-C3, direct `assets/stock/` catalog refs, `social_export.py`, `tts_cache.json`, dual-window DP cost `300.0 * smooth_energy^2 + 120.0 * wide_energy^2`, and config-driven model fallbacks) (**T-C4**).
-  - Added `test_model_fallback_lists_loaded_from_channel_yaml` in [`tests/test_config_loader.py`](tests/test_config_loader.py) (`79` total tests passing; `flake8` clean; `black --check` clean on all modified files).
-  - Checked off **T-E1** and **T-C4** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 27]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/scriptwriter.py`, `src/tts.py`, `src/visual_qa.py`, `docs/architecture.md`, `tests/test_config_loader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `config/channel.yaml` adds `scripting.fallback_models` and `audio.tts_fallback_models` (with defaults in `config_loader.py` for backward compatibility).
-- **Bugs Fixed**: Eliminated hardcoded model fallback drift in `scriptwriter.py`/`tts.py` and stale Stage 3/4/6 descriptions in `docs/architecture.md`.
 - **Breaking Changes**: None.

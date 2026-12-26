@@ -29,6 +29,7 @@ from src.scriptwriter import EpisodeMetadata, require_approved_script
 YOUTUBE_UPLOAD_SCOPES: tuple[str, ...] = (
     "https://www.googleapis.com/auth/youtube.upload",
 )
+# YouTube Data API category ID 25 = "News & Politics".
 _NEWS_CATEGORY_ID = "25"
 _DEFAULT_TOKEN_FILENAME = "token_youtube.json"
 
@@ -103,6 +104,7 @@ def load_youtube_credentials(
 
 def build_youtube_service(credentials: Any) -> Any:
     """Construct an authenticated YouTube Data API v3 resource client."""
+    # Keep discovery cache disabled to avoid stale-cache warnings in newer client libs.
     return build(
         "youtube",
         "v3",
@@ -136,6 +138,7 @@ def resolve_publish_at(
     hh_str, mm_str = cfg.channel.channel.publish_time.split(":")
     target_dt = datetime.combine(run_date, time(int(hh_str), int(mm_str), 0), tzinfo=tz)
     now_dt = now_provider(tz) if now_provider else datetime.now(tz)
+    # YouTube requires publishAt to be strictly in the future and privacy=private.
     if target_dt <= now_dt:
         raise ValueError(
             f"Scheduled publish_at {target_dt.isoformat()} is already in the "
@@ -157,6 +160,7 @@ def build_video_insert_body(
     tags = [t.strip() for t in metadata.tags if t.strip()][:25]
     default_lang = "hi" if script.language_mode == "hinglish_audio_en_text" else "en"
 
+    # Hard-code privacyStatus=private; human QA publishes manually from YouTube Studio.
     status: dict[str, Any] = {
         "privacyStatus": "private",
         "selfDeclaredMadeForKids": False,
@@ -244,6 +248,7 @@ def upload_episode_to_youtube(
         now_provider=now_provider,
     )
     body = build_video_insert_body(metadata, script, publish_at=publish_at)
+    # Check client_secrets.json even during dry-run so missing OAuth setup fails early.
     secrets_path = resolve_client_secrets_path(cfg)
     token_path = resolve_token_path(cfg)
 
@@ -272,6 +277,7 @@ def upload_episode_to_youtube(
     builder = service_builder or build_youtube_service
     youtube = builder(creds)
 
+    # 8 MB chunk size balances resumable reliability with low request overhead.
     media = MediaFileUpload(
         str(video_path),
         mimetype="video/mp4",
@@ -298,6 +304,7 @@ def upload_episode_to_youtube(
             ).execute()
             thumb_uploaded = True
         except Exception as exc:
+            # Downgrade thumbnail failures to warnings so the uploaded video is kept.
             warnings.append(
                 f"Thumbnail upload failed (channel verification may be "
                 f"required): {exc}"

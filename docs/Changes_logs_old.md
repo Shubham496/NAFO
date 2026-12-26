@@ -5,6 +5,21 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 48] - 2026-12-26 (Cobalt Redesign Cards, Before-vs-After & 3 Key Points Layouts)
+- **Feature Added / Modified**:
+  - Redesigned `src/cards.py` to follow `docs/DESIGN_GUIDE.md` (`nafo_cobalt_redesign` palette: `#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `#FFFFFF` pure white; `Archivo` typography; flat `NAFO ■` wordmark with half-height yellow square; high-contrast `#FFFFFF` rectangular source strip with `#0C1747` bold text; `220px 80px 380px` Instagram Reel safe zone on `1080×1920`).
+  - Upgraded **Big-Number Hero Stat** card (`_render_maroon_stat_card`) with `_fit_hero_stat_font` auto-scaling up to `340px` on `9:16` (`220px` on `16:9`) on full-bleed Deep Navy.
+  - Upgraded **Before vs After** comparison card (`render_timeline_split_card`) to flat sharp-cornered Navy/Cobalt blocks with `#FFD23F` tags.
+  - Added **3 Key Points** summary card (`render_key_points_card` + `_extract_key_points`) auto-dispatched from `render_beat_card` when 3 bullet/semicolon/newline points are supplied in `stat_note` or `on_screen_text`.
+  - Removed redundant lower-third frame composite on redesigned `9:16` cards so the white source strip sits cleanly inside the `380px` Reel safe zone.
+  - Updated `tests/test_cards_and_qa.py` for `nafo_cobalt_redesign` color/safe-zone assertions and added 3-key-points coverage (`3 passed` in targeted `tests/test_cards_and_qa.py`; `flake8` and `black --check` clean).
+- **Files Affected**: `src/cards.py`, `tests/test_cards_and_qa.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (`ScriptBeat` schema unchanged; `render_beat_card` signature preserved).
+- **Bugs Fixed**: Removed unused `best_contrast_text`/`hex_to_rgb` imports in `src/cards.py`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 47] - 2026-12-26 (Reel Hook <=10 Words & Standalone 5-Part Arc in Scriptwriter)
 - **Feature Added / Modified**:
   - Updated `build_scriptwriter_prompt` in `src/scriptwriter.py` (Week 1 Slice 1 of `docs/tasks/nafo_reels_improvement_tasks.md`) to enforce a consequence/question-first Reel opening hook (`<= 10` words, no intro/greeting, placed on frame 1's `on_screen_text`), a standalone 5-part Reel arc (`Hook -> What happened -> Why it matters -> Takeaway -> Source`, targeting `25-40s`), conversational Hinglish with varied transitions across stories, and conditional comment/share cues only when a real question fits.

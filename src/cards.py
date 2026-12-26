@@ -43,6 +43,7 @@ def format_stat_value_with_context(
     words = [w for w in words if w]
     if not words:
         return val
+    # Handle bare numbers like "17" using stat_label's leading noun as unit context.
     first = words[0].lower()
     if first == "age":
         return f"AGE {val}"
@@ -132,6 +133,7 @@ def _wrap_text(
     if current and len(lines) < max_lines:
         lines.append(current)
     elif current and len(lines) == max_lines:
+        # Ellipsize the final line in place so cards never overflow vertically.
         last = lines[-1]
         while last and draw.textlength(f"{last}...", font=font) > max_width:
             last = last[:-1].rstrip()
@@ -253,6 +255,7 @@ def _draw_source_strip(
 def _safe_margins(is_portrait: bool) -> tuple[int, int, int]:
     """Return ``(pad_x, top_y, bottom_pad)`` per docs/DESIGN_GUIDE.md."""
     if is_portrait:
+        # Keep text clear of Instagram Reels top bar (220px) and caption UI (380px).
         return 80, 220, 380
     return 96, 64, 64
 
@@ -711,6 +714,7 @@ def _render_maroon_stat_card(
         is_portrait=is_portrait,
     )
 
+    # Reserve bottom reading space only when the assembler will overlay english_text.
     has_eng = bool((beat.english_text or "").strip())
     eng_reserve = (340 if is_portrait else 255) if has_eng else 0
     content_bottom = strip_top - eng_reserve
@@ -818,6 +822,7 @@ def _render_headline_or_quote_card(
         is_portrait=is_portrait,
     )
 
+    # Shrink headline/quote sizes when english_text shares the lower safe area.
     has_eng = bool((beat.english_text or "").strip())
     eng_reserve = (340 if is_portrait else 255) if has_eng else 0
     content_bottom = strip_top - eng_reserve
@@ -902,6 +907,7 @@ def render_beat_card(
 
     ensure_brand_frame(cfg.project_root, style_preset, active_theme)
 
+    # Dispatch specialized layouts (3 points / before-vs-after) before generic cards.
     split_parts = _split_timeline_parts(beat)
     key_points = _extract_key_points(beat)
     if key_points and beat.visual_type in {"stat_card", "headline_card"}:
@@ -919,6 +925,7 @@ def render_beat_card(
     elif beat.visual_type == "chapter_card":
         img = _render_chapter_card(beat, active_theme, width, height)
     elif beat.visual_type == "stat_card" and re.search(r"\d", beat.stat_value or ""):
+        # Require at least one digit so non-numeric stat cards fall back cleanly.
         img = _render_maroon_stat_card(beat, active_theme, width, height)
     elif beat.visual_type == "quote_card":
         img = _render_headline_or_quote_card(

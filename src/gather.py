@@ -28,6 +28,7 @@ from pydantic import HttpUrl
 from src.config_loader import AppConfig, TrendSource, load_config
 from src.schemas import StoriesBundle, StoryItem
 
+# Prebuilt offsets avoid tzdata failures on minimal Windows/CI Python installs.
 _BUILTIN_OFFSETS: dict[str, timezone] = {
     "UTC": timezone.utc,
     "Etc/UTC": timezone.utc,
@@ -52,6 +53,7 @@ def strip_html_text(raw_html: str) -> str:
     if not raw_html:
         return ""
     soup = BeautifulSoup(raw_html, "html.parser")
+    # Strip embedded media tags so gather never saves or scrapes article images.
     for tag in soup(["script", "style", "img", "noscript"]):
         tag.decompose()
     return " ".join(soup.get_text(" ", strip=True).split())
@@ -95,6 +97,7 @@ def story_id_from_url(url: str) -> str:
 
 
 def _normalize_tokens(text: str) -> list[str]:
+    """Extract lowercase alphanumeric tokens of length >= 3 for matching."""
     return [tok for tok in _TOKEN_RE.findall(text.lower()) if len(tok) >= 3]
 
 
@@ -108,6 +111,7 @@ def title_similarity(title_a: str, title_b: str) -> float:
     set_a, set_b = set(norm_a.split()), set(norm_b.split())
     union = set_a | set_b
     jaccard = len(set_a & set_b) / float(len(union)) if union else 0.0
+    # Take the stricter signal (max) so reordered headlines still deduplicate.
     return max(seq, jaccard)
 
 
@@ -132,12 +136,14 @@ def extract_article_plain_text(
             and "subscribe" not in p.lower()
             and "cookie" not in p.lower()
         ]
+        # Cap paragraphs and chars to keep downstream scriptwriter prompts bounded.
         return "\n".join(clean[:18])[:max_chars]
     except Exception:
         return ""
 
 
 def _is_blocked(title: str, summary: str, blocked_keywords: list[str]) -> bool:
+    """Return True when any configured exclusion keyword appears in text."""
     if not blocked_keywords:
         return False
     blob = f"{title} {summary}".lower()
@@ -174,6 +180,7 @@ def _build_trending_topic(
     blocked: list[str],
     related_items: Optional[list[tuple[str, str, str, Optional[datetime]]]] = None,
 ) -> Optional[TrendingTopic]:
+    """Normalize and keyword-filter a raw trend entry into a ``TrendingTopic``."""
     query = _normalize_trend_topic(raw_topic)
     if not query:
         return None
@@ -195,6 +202,7 @@ def _build_trending_topic(
 def _parse_trends24_html(
     html: str, src: TrendSource, blocked: list[str], limit: int
 ) -> list[TrendingTopic]:
+    """Parse deduplicated trending topic links from trends24 HTML cards."""
     soup = BeautifulSoup(html, "html.parser")
     links = soup.select("ol.trend-card__list li a")
     if not links:
@@ -218,6 +226,7 @@ def _parse_trends24_html(
 def _parse_google_trends_rss(
     xml_text: str, src: TrendSource, blocked: list[str], limit: int
 ) -> list[TrendingTopic]:
+    """Parse Google Trends RSS entries and attach their linked ``ht_news`` item."""
     feed = feedparser.parse(xml_text)
     topics: list[TrendingTopic] = []
     for entry in getattr(feed, "entries", []):
@@ -277,6 +286,7 @@ def fetch_trending_topics(cfg: AppConfig, client: httpx.Client) -> list[Trending
 def _match_trend_to_story(
     title: str, summary: str, trends: list[TrendingTopic]
 ) -> Optional[TrendingTopic]:
+    """Match a gathered story to the highest-priority overlapping trend topic."""
     blob = f"{title} {summary}".lower()
     story_tokens = set(_normalize_tokens(blob))
     for trend in trends:
@@ -286,6 +296,7 @@ def _match_trend_to_story(
         if not trend.tokens:
             continue
         overlap = story_tokens & set(trend.tokens)
+        # Single-token trends require length >= 5 to avoid short generic false hits.
         if len(overlap) >= 2 or (
             len(trend.tokens) == 1
             and len(trend.tokens[0]) >= 5
@@ -401,6 +412,7 @@ def cluster_and_rank_stories(
     now_utc: datetime,
 ) -> list[StoryItem]:
     """Deduplicate overlapping stories into clusters and rank by tier/recency."""
+    # Process higher-trust and newer items first so they become cluster heads.
     ordered = sorted(
         items,
         key=lambda item: (item.trust_tier, -item.published_at.timestamp()),
@@ -445,6 +457,7 @@ def cluster_and_rank_stories(
 
     def _rank_key(item: StoryItem) -> tuple[float, float]:
         age_hours = max(0.0, (now_utc - item.published_at).total_seconds() / 3600.0)
+        # Cap corroboration bonus at 3 outlets so wire-syndicated floods don't dominate.
         corroboration_score = min(len(item.cluster_sources), 3) * 1.5
         trust_score = (6 - item.trust_tier) * 2.0
         recency_score = max(0.0, 24.0 - age_hours) * 0.25
@@ -470,6 +483,7 @@ def gather_news(
     tz = resolve_timezone(cfg.channel.channel.timezone)
     target_date = run_date or resolved_now.astimezone(tz).date()
 
+    # Hard-cap lookback at 24h to uphold the daily production SLA invariant.
     lookback_hours = min(
         cfg.sources.filtering.max_age_hours,
         cfg.channel.channel.lookback_hours,
@@ -546,6 +560,7 @@ def gather_news(
             for trend in trends:
                 if queried >= max_queries:
                     break
+                # Only fetch extra news searches for trends not already covered by RSS.
                 if trend.query.lower() in covered_queries:
                     continue
                 queried += 1

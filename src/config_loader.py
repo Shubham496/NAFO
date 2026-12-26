@@ -88,6 +88,7 @@ class EnvSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
+        # Ignore unrelated OS env vars while matching .env keys exactly.
         extra="ignore",
         case_sensitive=True,
     )
@@ -285,6 +286,7 @@ class VisualsConfig(BaseModel):
 
     primary_provider: Literal["pixabay", "unsplash", "pexels"]
     fallback_provider: Literal["pixabay", "unsplash", "pexels"]
+    # Typed as Literal[False] so config validation hard-blocks news image scraping.
     allow_scraped_news_images: Literal[False] = False
     min_stock_width: int = Field(ge=320)
     min_stock_height: int = Field(ge=320)
@@ -375,6 +377,7 @@ class SourcesConfig(BaseModel):
         if not self.trends.enabled:
             return []
         enabled = [src for src in self.trends.sources if src.enabled]
+        # Rank Indian feeds ahead of global feeds before comparing priority ints.
         return sorted(
             enabled,
             key=lambda s: (0 if s.region.upper() == "IN" else 1, s.priority),
@@ -386,6 +389,7 @@ class PronunciationConfig(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
+    # Allow _comment documentation keys inside config/pronunciation.json.
     comment: Optional[str] = Field(default=None, alias="_comment")
     exact_replacements: dict[str, str] = Field(default_factory=dict)
 
@@ -419,6 +423,7 @@ def default_project_root() -> Path:
 def load_env_settings(env_file: Optional[Path] = None) -> EnvSettings:
     """Load and validate environment settings from `.env` and OS env."""
     if env_file is None:
+        # Disable implicit CWD .env lookup so tests don't leak local secrets.
         return EnvSettings(_env_file=None)
     if not env_file.is_file():
         raise FileNotFoundError(f"Environment file not found: {env_file}")
@@ -446,6 +451,7 @@ def load_config(
 ) -> AppConfig:
     """Load and validate all TubeProject configuration files."""
     root = (project_root or default_project_root()).resolve()
+    # Default to <project_root>/.env when present, independent of current CWD.
     resolved_env = env_file
     if resolved_env is None:
         candidate = root / ".env"

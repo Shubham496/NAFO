@@ -205,6 +205,7 @@ class ScriptBeat(BaseModel):
     narration: str
     tts_text: Optional[str] = None
     caption_text: Optional[str] = None
+    english_text: Optional[str] = None
     on_screen_headline: Optional[str] = None
     visual_type: VisualType
     stock_query: Optional[str] = None

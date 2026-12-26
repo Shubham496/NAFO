@@ -587,3 +587,143 @@ def test_stage3_and_stage4_order_independent_and_isolated(tmp_path: Path) -> Non
     assert final_mp4.is_file()
     assert srt_path.is_file()
     assert final_manifest.output_video_path == str(final_mp4)
+
+
+def test_english_text_one_line_at_a_time_splitting_and_filter(tmp_path: Path) -> None:
+    """english_text splits into balanced lines with exact timing sum and concat."""
+    from src.assembler import split_english_lines, split_english_timings
+
+    sample = (
+        "President Droupadi Murmu honoured 22 children with the Pradhan Mantri "
+        "Rashtriya Bal Puraskar today, a proud moment for the nation."
+    )
+    chunks = split_english_lines(sample, max_words_per_chunk=8)
+    assert len(chunks) >= 2
+    assert all(len(c.split(" ")) >= 3 for c in chunks)
+    assert " ".join(chunks).split() == sample.split()
+
+    timed = split_english_timings(chunks, 7.2)
+    assert len(timed) == len(chunks)
+    assert sum(d for _, d in timed) == pytest.approx(7.2, abs=0.002)
+
+    cfg = _isolated_cfg(tmp_path)
+    cfg.channel.video.long_form_width = 1280
+    cfg.channel.video.long_form_height = 720
+    cfg.channel.video.fps = 15
+
+    ep_dir = tmp_path / "ep"
+    audio_dir = ep_dir / "audio"
+    vis_dir = ep_dir / "visuals"
+    ep_dir.mkdir(parents=True)
+    wav1 = audio_dir / "b1.wav"
+    wav2 = audio_dir / "b2.wav"
+    _tone_wav(wav1, 1.8, freq_hz=330.0)
+    _tone_wav(wav2, 1.8, freq_hz=440.0)
+    p1 = vis_dir / "b1.jpg"
+    p2 = vis_dir / "b2.png"
+    _photo_jpg(p1, 1280, 720)
+    b1 = ScriptBeat(
+        beat_id="b1",
+        story_id="s1",
+        section="story",
+        chapter_title="Bal Puraskar",
+        category="INDIA",
+        narration="President Murmu ne 22 bacchon ko award diya.",
+        english_text=(
+            "President Murmu honoured 22 children today, "
+            "recognizing bravery across India."
+        ),
+        on_screen_headline="22 Young Heroes Honoured",
+        visual_type="stock_photo",
+        stock_query="president award ceremony",
+        on_screen_source="Source: The Hindu",
+        source_url="https://example.com/1",
+        motion="zoom_in",
+    )
+    b2 = ScriptBeat(
+        beat_id="b2",
+        story_id="s1",
+        section="context",
+        chapter_title="Bal Puraskar",
+        category="INDIA",
+        narration="Ye desh ke liye ek badi prerna hai.",
+        english_text=(
+            "These awards inspire future generations, "
+            "celebrating courage and public service."
+        ),
+        on_screen_headline="Inspiring Future Generations",
+        visual_type="headline_card",
+        card={"headline": "Inspiring Future Generations"},
+        on_screen_source="Source: The Hindu",
+        source_url="https://example.com/1",
+        motion="static",
+    )
+    render_beat_card(b2, "briefing_16x9", p2, cfg)
+    script = EpisodeScript(
+        run_date=date(2026, 12, 26),
+        approved=True,
+        style_preset="briefing_16x9",
+        episode_title="Test",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Bal Puraskar",
+                source_name="The Hindu",
+                url="https://example.com/1",
+            )
+        ],
+        beats=[b1, b2],
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+    manifest = EpisodeManifest(
+        run_date=date(2026, 12, 26),
+        style_preset="briefing_16x9",
+        language_mode="hinglish_audio_en_text",
+        voice_id="Puck",
+        total_duration_sec=3.9,
+        beats=[
+            BeatTiming(
+                beat_id="b1",
+                audio_path=str(wav1),
+                duration_sec=1.8,
+                tts_model="gemini-3.8-flash-tts",
+                visual_asset=VisualAsset(
+                    beat_id="b1",
+                    local_path=str(p1),
+                    provider="unsplash",
+                    license="Unsplash License",
+                    source_url="https://unsplash.com/1",
+                    width=1280,
+                    height=720,
+                ),
+            ),
+            BeatTiming(
+                beat_id="b2",
+                audio_path=str(wav2),
+                duration_sec=1.8,
+                tts_model="gemini-3.8-flash-tts",
+                visual_asset=VisualAsset(
+                    beat_id="b2",
+                    local_path=str(p2),
+                    provider="local_card",
+                    license="Original Branded Card",
+                    source_url="local",
+                    width=1280,
+                    height=720,
+                ),
+            ),
+        ],
+    )
+    (ep_dir / "manifest.json").write_text(
+        manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+    _, mp4_out, _ = assemble_episode(
+        script_path, cfg, output_dir=ep_dir, preferred_encoder="libx264"
+    )
+    assert mp4_out.is_file()
+    ch0_filter = (ep_dir / "render" / "chapter_00_filter.txt").read_text(
+        encoding="utf-8"
+    )
+    assert "[ov0c0][ov0c1]concat=n=2:v=1:a=0" in ch0_filter
+    assert "[en1c0][en1c1]concat=n=2:v=1:a=0" in ch0_filter

@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 41] - 2026-12-22 (Direct Stock Catalog References Without Copying Images Into Episode Folders)
+- **Feature Added / Modified**:
+  - Added optional `catalog_asset_id: Optional[int]` to `VisualAsset` in [`src/schemas.py`](src/schemas.py) and `StockCatalog.get_by_id` in [`src/stock_catalog.py`](src/stock_catalog.py) so every resolved stock/PD visual references its canonical SQLite row in `assets/stock/catalog.db`.
+  - Removed `_stage_episode_visual` (`shutil.copy2`) from [`src/visuals.py`](src/visuals.py) (`resolve_stock_image_for_beat`) so stock/PD images stay solely inside `assets/stock/<category>/` instead of being duplicated into each day's `output/YYYY-MM-DD/visuals/` folder (`output/2026-12-22/visuals/` previously duplicated `81` stock JPEGs / `17.47 MB`); only episode-specific rendered branded cards (`local_card`) and `visuals.json` are written per episode.
+  - Updated [`docs/architecture.md`](docs/architecture.md) and [`GUIDE.md`](GUIDE.md) to document `catalog_asset_id` and direct `assets/stock/` referencing.
+  - Added assertions in [`tests/test_stock_catalog.py`](tests/test_stock_catalog.py) and [`tests/test_visuals.py`](tests/test_visuals.py) verifying `get_by_id`, `catalog_asset_id`, paths inside `stock_root`, and zero `.jpg` copies in `output/YYYY-MM-DD/visuals/` (`78` total tests passing; `flake8` and `black --check` clean).
+  - Archived `[Entry 26]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/schemas.py`, `src/stock_catalog.py`, `src/visuals.py`, `tests/test_stock_catalog.py`, `tests/test_visuals.py`, `docs/architecture.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `VisualAsset` adds optional `catalog_asset_id`; Stage 4 no longer copies stock/PD files into `output/YYYY-MM-DD/visuals/`.
+- **Bugs Fixed**: Eliminated duplicate per-episode stock image copies across daily output folders.
+- **Breaking Changes**: None (existing episodes and manifests remain readable; `catalog_asset_id` defaults to `None`).
+
+---
+
 ## [Entry 40] - 2026-12-22 (Stock Catalog `description` Column & Relevance-First Visual Reuse)
 - **Feature Added / Modified**:
   - Added `description` column and FTS5 indexing (`tags, description, category, filename, query_history`) plus automatic idempotent legacy migration (`_migrate_description_column`) and `update_description` to [`src/stock_catalog.py`](src/stock_catalog.py) (`StockCatalog`, `StockRecord`, `register_asset`).

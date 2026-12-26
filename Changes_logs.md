@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 55] - 2026-12-26 (One-Line-At-A-Time English Translation Overlay + 16:9/9:16 Test Clips)
+- **Feature Added / Modified**:
+  - Added optional backward-compatible `english_text: Optional[str] = None` to `ScriptBeat` in [`src/schemas.py`](src/schemas.py) for the faithful English translation of each Hinglish narration beat.
+  - Added `split_english_lines`, `split_english_timings`, `_draw_english_caption_strip`, and `_render_card_english_overlay` in [`src/assembler.py`](src/assembler.py) and wired hard-cut line-by-line chunk concatenation (`ov{idx}c{c_i}` / `en{idx}c{c_i}`) across `16:9` split `stock_photo`, `16:9`/`9:16` full-bleed `local_card`, and `9:16` `stock_photo` lower-thirds (with `#FFD23F` left accent bar + progress dots; unchanged when `english_text` is `None`).
+  - Added `test_english_text_one_line_at_a_time_splitting_and_filter` in [`tests/test_assembler.py`](tests/test_assembler.py) (`11 passed` across `test_assembler.py` + `test_config_and_schemas.py`; `flake8` and `black` clean).
+  - Rendered and visually inspected two real-audio test clips (`output/samples/english_lines_test/briefing_16x9/final.mp4` and `reels_9x16/final.mp4`, 4 beats from `2026-12-26`, 0 extra TTS quota).
+  - Archived `[Entry 41]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/schemas.py`, `src/assembler.py`, `tests/test_assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `ScriptBeat` adds optional `english_text: Optional[str] = None` (backward-compatible).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 54] - 2026-12-26 (Hard-Cut Card Boundaries, Cobalt Stat Bar Fix & Local Filename Relevance Guard)
 - **Feature Added / Modified**:
   - Updated `render_chapter_segment` in [`src/assembler.py`](src/assembler.py) to normalize base clips (`format=rgba,setsar=1,settb=AVTB,setpts=PTS-STARTPTS`) and run `xfade` **only** between adjacent photo beats (`base_has_photo[idx - 1] and base_has_photo[idx]`); transitions touching a full-screen `local_card` now hard-cut via `concat=n=2:v=1:a=0` with zero `pad_xf` overlap so baked card text (e.g. `"$105 Billion"`) never ghosts across the next beat's photo panel.
@@ -185,17 +199,3 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: `config/channel.yaml` adds `scripting.fallback_models` and `audio.tts_fallback_models` (with defaults in `config_loader.py` for backward compatibility).
 - **Bugs Fixed**: Eliminated hardcoded model fallback drift in `scriptwriter.py`/`tts.py` and stale Stage 3/4/6 descriptions in `docs/architecture.md`.
 - **Breaking Changes**: None.
-
----
-
-## [Entry 41] - 2026-12-22 (Direct Stock Catalog References Without Copying Images Into Episode Folders)
-- **Feature Added / Modified**:
-  - Added optional `catalog_asset_id: Optional[int]` to `VisualAsset` in [`src/schemas.py`](src/schemas.py) and `StockCatalog.get_by_id` in [`src/stock_catalog.py`](src/stock_catalog.py) so every resolved stock/PD visual references its canonical SQLite row in `assets/stock/catalog.db`.
-  - Removed `_stage_episode_visual` (`shutil.copy2`) from [`src/visuals.py`](src/visuals.py) (`resolve_stock_image_for_beat`) so stock/PD images stay solely inside `assets/stock/<category>/` instead of being duplicated into each day's `output/YYYY-MM-DD/visuals/` folder (`output/2026-12-22/visuals/` previously duplicated `81` stock JPEGs / `17.47 MB`); only episode-specific rendered branded cards (`local_card`) and `visuals.json` are written per episode.
-  - Updated [`docs/architecture.md`](docs/architecture.md) and [`GUIDE.md`](GUIDE.md) to document `catalog_asset_id` and direct `assets/stock/` referencing.
-  - Added assertions in [`tests/test_stock_catalog.py`](tests/test_stock_catalog.py) and [`tests/test_visuals.py`](tests/test_visuals.py) verifying `get_by_id`, `catalog_asset_id`, paths inside `stock_root`, and zero `.jpg` copies in `output/YYYY-MM-DD/visuals/` (`78` total tests passing; `flake8` and `black --check` clean).
-  - Archived `[Entry 26]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/schemas.py`, `src/stock_catalog.py`, `src/visuals.py`, `tests/test_stock_catalog.py`, `tests/test_visuals.py`, `docs/architecture.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `VisualAsset` adds optional `catalog_asset_id`; Stage 4 no longer copies stock/PD files into `output/YYYY-MM-DD/visuals/`.
-- **Bugs Fixed**: Eliminated duplicate per-episode stock image copies across daily output folders.
-- **Breaking Changes**: None (existing episodes and manifests remain readable; `catalog_asset_id` defaults to `None`).

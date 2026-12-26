@@ -313,6 +313,209 @@ def mix_episode_audio(
     return output_wav
 
 
+def split_english_lines(text: str, *, max_words_per_chunk: int = 8) -> list[str]:
+    """Split a beat's English translation into short one-line chunks."""
+    cleaned = _WHITESPACE_RE.sub(" ", text or "").strip()
+    if not cleaned:
+        return []
+
+    raw_clauses = [
+        c.strip() for c in re.split(r"(?<=[.,;:?!—–])\s+", cleaned) if c.strip()
+    ]
+    merged: list[str] = []
+    for clause in raw_clauses:
+        words = clause.split(" ")
+        if len(words) <= max_words_per_chunk:
+            if (
+                merged
+                and len(merged[-1].split(" ")) + len(words) <= max_words_per_chunk
+            ):
+                merged[-1] = f"{merged[-1]} {clause}"
+            elif merged and len(words) <= 2:
+                merged[-1] = f"{merged[-1]} {clause}"
+            else:
+                merged.append(clause)
+        else:
+            # Split long clause evenly into chunks of <= max_words_per_chunk.
+            n_parts = max(
+                2, (len(words) + max_words_per_chunk - 1) // max_words_per_chunk
+            )
+            base_sz, rem = divmod(len(words), n_parts)
+            pos = 0
+            for part_i in range(n_parts):
+                take = base_sz + (1 if part_i < rem else 0)
+                merged.append(" ".join(words[pos : pos + take]))
+                pos += take
+
+    # Avoid an orphaned 1-2 word tail chunk when it fits or can rebalance cleanly.
+    if len(merged) >= 2 and len(merged[-1].split(" ")) <= 2:
+        comb = f"{merged[-2]} {merged[-1]}".split(" ")
+        if len(comb) <= max_words_per_chunk + 2:
+            merged[-2:] = [" ".join(comb)]
+        else:
+            mid = len(comb) // 2
+            merged[-2:] = [" ".join(comb[:mid]), " ".join(comb[mid:])]
+    return merged
+
+
+def split_english_timings(
+    chunks: list[str], total_dur_sec: float
+) -> list[tuple[str, float]]:
+    """Allocate beat duration across chunks proportionally by word count."""
+    if not chunks:
+        return []
+    if len(chunks) == 1:
+        return [(chunks[0], round(max(0.05, total_dur_sec), 4))]
+
+    weights = [max(1, len(c.split(" "))) for c in chunks]
+    w_sum = sum(weights)
+    timings: list[tuple[str, float]] = []
+    used = 0.0
+    for idx, (chunk, weight) in enumerate(zip(chunks, weights)):
+        if idx == len(chunks) - 1:
+            dur = max(0.05, total_dur_sec - used)
+        else:
+            dur = max(0.25, round(total_dur_sec * (weight / w_sum), 4))
+            used += dur
+        timings.append((chunk, round(dur, 4)))
+    return timings
+
+
+def _draw_english_caption_strip(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    theme: ResolvedTheme,
+    *,
+    x_left: int,
+    x_right: int,
+    y_top: int,
+    y_bottom: int,
+    font_size: int,
+    step_idx: int = 0,
+    step_total: int = 1,
+    bg_alpha: int = 232,
+) -> None:
+    """Draw a high-contrast one-line English reading box with yellow accent bar."""
+    cleaned = _WHITESPACE_RE.sub(" ", text or "").strip()
+    if not cleaned:
+        return
+    box_w = max(120, x_right - x_left)
+    pad_x = max(18, int(round(box_w * 0.028)))
+    pad_y = max(14, int(round((y_bottom - y_top) * 0.12)))
+    accent_w = 7
+    inner_x = x_left + accent_w + pad_x
+    max_text_w = max(80, x_right - inner_x - pad_x)
+
+    f_size = font_size
+    font = theme.font("body", f_size)
+    lines = _wrap_text(draw, cleaned, font, max_text_w, max_lines=3)
+    line_h = int(f_size * 1.24)
+    while len(lines) > 2 and f_size > 26:
+        f_size -= 3
+        font = theme.font("body", f_size)
+        lines = _wrap_text(draw, cleaned, font, max_text_w, max_lines=3)
+        line_h = int(f_size * 1.24)
+
+    dot_h = 18 if step_total > 1 else 0
+    text_h = len(lines) * line_h
+    needed_h = text_h + pad_y * 2 + (10 + dot_h if dot_h else 0)
+    actual_h = min(max(64, needed_h), max(64, y_bottom - y_top))
+    box_top = y_top + max(0, (y_bottom - y_top - actual_h) // 2)
+    box_bottom = box_top + actual_h
+
+    draw.rectangle(
+        [(x_left, box_top), (x_right, box_bottom)],
+        fill=theme.rgba("bg_stat", bg_alpha),
+        outline=theme.rgba("accent_secondary", 160),
+        width=2,
+    )
+    draw.rectangle(
+        [(x_left, box_top), (x_left + accent_w, box_bottom)],
+        fill=theme.rgba("accent_primary", 255),
+    )
+
+    ty = box_top + max(
+        pad_y // 2, (actual_h - text_h - (dot_h + 6 if dot_h else 0)) // 2
+    )
+    for line in lines:
+        draw.text(
+            (inner_x, ty),
+            line,
+            font=font,
+            fill=theme.rgba("text_primary", 255),
+        )
+        ty += line_h
+
+    if step_total > 1:
+        dot_r = 5
+        dot_gap = 18
+        dot_y = box_bottom - pad_y - dot_r + 2
+        dot_x = inner_x + dot_r
+        for d_i in range(step_total):
+            fill = (
+                theme.rgba("accent_primary", 255)
+                if d_i == step_idx
+                else theme.rgba("text_primary", 90)
+            )
+            draw.ellipse(
+                [(dot_x - dot_r, dot_y - dot_r), (dot_x + dot_r, dot_y + dot_r)],
+                fill=fill,
+            )
+            dot_x += dot_gap
+
+
+def _render_card_english_overlay(
+    text: str,
+    style_preset: StylePreset,
+    width: int,
+    height: int,
+    theme: ResolvedTheme,
+    output_path: Path,
+    *,
+    step_idx: int = 0,
+    step_total: int = 1,
+) -> Path:
+    """Render transparent RGBA English-line strip above the source bar on full cards."""
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    is_portrait = height > width
+    if is_portrait or style_preset == "mews_9x16":
+        sx = width / 1080.0
+        sy = height / 1920.0
+        _draw_english_caption_strip(
+            draw,
+            text,
+            theme,
+            x_left=int(round(80 * sx)),
+            x_right=width - int(round(80 * sx)),
+            y_top=int(round(1210 * sy)),
+            y_bottom=int(round(1435 * sy)),
+            font_size=max(26, int(round(44 * sy))),
+            step_idx=step_idx,
+            step_total=step_total,
+            bg_alpha=242,
+        )
+    else:
+        sx = width / 1920.0
+        sy = height / 1080.0
+        _draw_english_caption_strip(
+            draw,
+            text,
+            theme,
+            x_left=int(round(80 * sx)),
+            x_right=width - int(round(80 * sx)),
+            y_top=int(round(728 * sy)),
+            y_bottom=int(round(920 * sy)),
+            font_size=max(24, int(round(42 * sy))),
+            step_idx=step_idx,
+            step_total=step_total,
+            bg_alpha=242,
+        )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(output_path, format="PNG")
+    return output_path
+
+
 def _render_lower_third_overlay(
     beat: ScriptBeat,
     style_preset: StylePreset,
@@ -320,6 +523,10 @@ def _render_lower_third_overlay(
     height: int,
     theme: ResolvedTheme,
     output_path: Path,
+    *,
+    english_line: Optional[str] = None,
+    step_idx: int = 0,
+    step_total: int = 1,
 ) -> Path:
     """Render transparent RGBA lower-third PNG for ``stock_photo`` beats."""
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -379,6 +586,20 @@ def _render_lower_third_overlay(
                 (72, cy + 36), line, font=hl_font, fill=(*fg_rgb, 255), anchor="lm"
             )
             cy += 84
+        if english_line:
+            _draw_english_caption_strip(
+                draw,
+                english_line,
+                theme,
+                x_left=56,
+                x_right=width - 56,
+                y_top=max(cy + 14, 1545),
+                y_bottom=1822,
+                font_size=42,
+                step_idx=step_idx,
+                step_total=step_total,
+                bg_alpha=245,
+            )
         draw.text(
             (56, 1858),
             beat.on_screen_source.upper(),
@@ -461,6 +682,10 @@ def _render_split_left_overlay(
     height: int,
     theme: ResolvedTheme,
     output_path: Path,
+    *,
+    english_line: Optional[str] = None,
+    step_idx: int = 0,
+    step_total: int = 1,
 ) -> Path:
     """Render 16:9 50/50 split RGBA overlay: text on left half, transparent right."""
     sx = width / 1920.0
@@ -599,7 +824,7 @@ def _render_split_left_overlay(
         hl_block_h = len(hl_lines) * (hl_line_h + hl_gap) - hl_gap if hl_lines else 0
 
         # Show one useful distinct fact from stat_note only (never repeat chapter).
-        fact_text = (beat.stat_note or "").strip()
+        fact_text = "" if english_line else (beat.stat_note or "").strip()
         show_fact = bool(
             fact_text
             and fact_text.lower() != hl_text.lower()
@@ -612,10 +837,13 @@ def _render_split_left_overlay(
             if show_fact
             else []
         )
+        eng_reserve = max(130, int(round(205 * sy))) if english_line else 0
         fact_block_h = (
             (28 + len(fact_lines) * int(fact_size * 1.24)) if fact_lines else 0
         )
-        y_cursor = avail_top + max(0, (avail_h - (hl_block_h + fact_block_h)) // 2)
+        y_cursor = avail_top + max(
+            0, (avail_h - (hl_block_h + fact_block_h + eng_reserve)) // 2
+        )
         y_cursor = _draw_highlight_strips(
             draw,
             hl_lines,
@@ -628,7 +856,24 @@ def _render_split_left_overlay(
             pad_y=hl_pad_y,
             gap=hl_gap,
         )
-        if fact_lines:
+        if english_line:
+            eng_top = min(
+                avail_bottom - eng_reserve + 10, y_cursor + max(24, int(round(38 * sy)))
+            )
+            _draw_english_caption_strip(
+                draw,
+                english_line,
+                theme,
+                x_left=pad,
+                x_right=half_w - pad - div_w,
+                y_top=eng_top,
+                y_bottom=avail_bottom,
+                font_size=max(24, int(round(40 * sy))),
+                step_idx=step_idx,
+                step_total=step_total,
+                bg_alpha=240,
+            )
+        elif fact_lines:
             y_cursor += 16
             for line in fact_lines:
                 draw.text(
@@ -886,8 +1131,46 @@ def render_chapter_segment(
         base_has_photo.append(has_photo)
 
         # Build hard-cut overlay track separately so text NEVER crossfades over text.
+        # When english_text is set on non-intro/outro beats, step one line at a time.
         ov_out = f"ovc{idx}"
-        if is_split_16x9:
+        eng_chunks = (
+            split_english_lines(beat.english_text or "")
+            if beat.section not in {"intro", "outro"}
+            and (beat.english_text or "").strip()
+            else []
+        )
+        eng_timings = split_english_timings(eng_chunks, ov_dur) if eng_chunks else []
+        if is_split_16x9 and eng_timings:
+            chunk_lbls: list[str] = []
+            for c_i, (c_text, c_dur) in enumerate(eng_timings):
+                ov_path = _render_split_left_overlay(
+                    beat,
+                    width,
+                    height,
+                    theme,
+                    render_dir / f"{beat.beat_id}_left_{c_i}.png",
+                    english_line=c_text,
+                    step_idx=c_i,
+                    step_total=len(eng_timings),
+                )
+                inputs.extend(_loop_image_args(ov_path, c_dur, fps))
+                c_in = next_in_idx
+                next_in_idx += 1
+                clbl = f"ov{idx}c{c_i}"
+                filters.append(
+                    f"[{c_in}:v]scale={width}:{height},format=rgba,"
+                    f"fps={fps},setpts=PTS-STARTPTS[{clbl}]"
+                )
+                chunk_lbls.append(clbl)
+            if len(chunk_lbls) == 1:
+                filters.append(f"[{chunk_lbls[0]}]setpts=PTS-STARTPTS[{ov_out}]")
+            else:
+                cat_c = "".join(f"[{cl}]" for cl in chunk_lbls)
+                filters.append(
+                    f"{cat_c}concat=n={len(chunk_lbls)}:v=1:a=0,"
+                    f"setpts=PTS-STARTPTS[{ov_out}]"
+                )
+        elif is_split_16x9:
             ov_path = _render_split_left_overlay(
                 beat,
                 width,
@@ -902,6 +1185,37 @@ def render_chapter_segment(
                 f"[{ov_idx}:v]scale={width}:{height},format=rgba,"
                 f"fps={fps},setpts=PTS-STARTPTS[{ov_out}]"
             )
+        elif is_stock_photo and eng_timings:
+            chunk_lbls = []
+            for c_i, (c_text, c_dur) in enumerate(eng_timings):
+                ov_path = _render_lower_third_overlay(
+                    beat,
+                    script.style_preset,
+                    width,
+                    height,
+                    theme,
+                    render_dir / f"{beat.beat_id}_overlay_{c_i}.png",
+                    english_line=c_text,
+                    step_idx=c_i,
+                    step_total=len(eng_timings),
+                )
+                inputs.extend(_loop_image_args(ov_path, c_dur, fps))
+                c_in = next_in_idx
+                next_in_idx += 1
+                clbl = f"ov{idx}c{c_i}"
+                filters.append(
+                    f"[{c_in}:v]scale={width}:{height},format=rgba,"
+                    f"fps={fps},setpts=PTS-STARTPTS[{clbl}]"
+                )
+                chunk_lbls.append(clbl)
+            if len(chunk_lbls) == 1:
+                filters.append(f"[{chunk_lbls[0]}]setpts=PTS-STARTPTS[{ov_out}]")
+            else:
+                cat_c = "".join(f"[{cl}]" for cl in chunk_lbls)
+                filters.append(
+                    f"{cat_c}concat=n={len(chunk_lbls)}:v=1:a=0,"
+                    f"setpts=PTS-STARTPTS[{ov_out}]"
+                )
         elif is_stock_photo:
             ov_path = _render_lower_third_overlay(
                 beat,
@@ -920,6 +1234,46 @@ def render_chapter_segment(
                 f"format=rgba[tr{idx}];"
                 f"[{ov_idx}:v]format=rgba[ov{idx}];"
                 f"[tr{idx}][ov{idx}]overlay=x=0:y='{slide_y}':shortest=1,"
+                f"format=rgba,setpts=PTS-STARTPTS[{ov_out}]"
+            )
+        elif eng_timings:
+            inputs.extend(_loop_image_args(vis_path, ov_dur, fps))
+            card_idx = next_in_idx
+            next_in_idx += 1
+            chunk_lbls = []
+            for c_i, (c_text, c_dur) in enumerate(eng_timings):
+                eng_path = _render_card_english_overlay(
+                    c_text,
+                    script.style_preset,
+                    width,
+                    height,
+                    theme,
+                    render_dir / f"{beat.beat_id}_eng_{c_i}.png",
+                    step_idx=c_i,
+                    step_total=len(eng_timings),
+                )
+                inputs.extend(_loop_image_args(eng_path, c_dur, fps))
+                c_in = next_in_idx
+                next_in_idx += 1
+                clbl = f"en{idx}c{c_i}"
+                filters.append(
+                    f"[{c_in}:v]scale={width}:{height},format=rgba,"
+                    f"fps={fps},setpts=PTS-STARTPTS[{clbl}]"
+                )
+                chunk_lbls.append(clbl)
+            if len(chunk_lbls) == 1:
+                filters.append(f"[{chunk_lbls[0]}]setpts=PTS-STARTPTS[ec{idx}]")
+            else:
+                cat_c = "".join(f"[{cl}]" for cl in chunk_lbls)
+                filters.append(
+                    f"{cat_c}concat=n={len(chunk_lbls)}:v=1:a=0,"
+                    f"setpts=PTS-STARTPTS[ec{idx}]"
+                )
+            filters.append(
+                f"[{card_idx}:v]scale={width}:{height}:"
+                f"force_original_aspect_ratio=increase,crop={width}:{height},"
+                f"format=rgba,fps={fps},setpts=PTS-STARTPTS[cr{idx}];"
+                f"[cr{idx}][ec{idx}]overlay=x=0:y=0:shortest=1,"
                 f"format=rgba,setpts=PTS-STARTPTS[{ov_out}]"
             )
         elif beat.visual_type == "stat_card" and theme.name != "nafo_cobalt_redesign":

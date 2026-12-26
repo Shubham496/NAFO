@@ -447,18 +447,20 @@ def _draw_english_caption_strip(
 
     f_size = font_size
     font = theme.font("body", f_size)
-    lines = _wrap_text(draw, cleaned, font, max_text_w, max_lines=3)
+    max_lines = 5
+    box_inner_h = max(60, (y_bottom - y_top) - pad_y * 2)
+    lines = _wrap_text(draw, cleaned, font, max_text_w, max_lines=max_lines)
     line_h = int(f_size * 1.24)
-    while len(lines) > 2 and f_size > 26:
-        f_size -= 3
+    while (len(lines) * line_h > box_inner_h or len(lines) > 4) and f_size > 26:
+        f_size -= 2
         font = theme.font("body", f_size)
-        lines = _wrap_text(draw, cleaned, font, max_text_w, max_lines=3)
         line_h = int(f_size * 1.24)
+        lines = _wrap_text(draw, cleaned, font, max_text_w, max_lines=max_lines)
 
     dot_h = 18 if step_total > 1 else 0
     text_h = len(lines) * line_h
-    needed_h = text_h + pad_y * 2 + (10 + dot_h if dot_h else 0)
-    actual_h = min(max(64, needed_h), max(64, y_bottom - y_top))
+    needed_h = text_h + pad_y * 2 + (14 + dot_h if dot_h else 0)
+    actual_h = min(max(76, needed_h), max(76, y_bottom - y_top))
     box_top = y_top + max(0, (y_bottom - y_top - actual_h) // 2)
     box_bottom = box_top + actual_h
 
@@ -525,9 +527,9 @@ def _render_card_english_overlay(
             theme,
             x_left=int(round(80 * sx)),
             x_right=width - int(round(80 * sx)),
-            y_top=int(round(1150 * sy)),
-            y_bottom=int(round(1425 * sy)),
-            font_size=max(30, int(round(50 * sy))),
+            y_top=int(round(1120 * sy)),
+            y_bottom=int(round(1435 * sy)),
+            font_size=max(28, int(round(44 * sy))),
             step_idx=step_idx,
             step_total=step_total,
             bg_alpha=245,
@@ -541,9 +543,9 @@ def _render_card_english_overlay(
             theme,
             x_left=int(round(80 * sx)),
             x_right=width - int(round(80 * sx)),
-            y_top=int(round(680 * sy)),
-            y_bottom=int(round(915 * sy)),
-            font_size=max(28, int(round(48 * sy))),
+            y_top=int(round(670 * sy)),
+            y_bottom=int(round(920 * sy)),
+            font_size=max(28, int(round(46 * sy))),
             step_idx=step_idx,
             step_total=step_total,
             bg_alpha=245,
@@ -639,9 +641,9 @@ def _render_lower_third_overlay(
                 theme,
                 x_left=56,
                 x_right=width - 56,
-                y_top=max(cy + 20, 1515),
-                y_bottom=1822,
-                font_size=48,
+                y_top=max(cy + 18, 1500),
+                y_bottom=1828,
+                font_size=42,
                 step_idx=step_idx,
                 step_total=step_total,
                 bg_alpha=245,
@@ -885,7 +887,7 @@ def _render_split_left_overlay(
             if show_fact
             else []
         )
-        eng_reserve = max(175, int(round(270 * sy))) if english_line else 0
+        eng_reserve = max(210, int(round(340 * sy))) if english_line else 0
         fact_block_h = (
             (28 + len(fact_lines) * int(fact_size * 1.24)) if fact_lines else 0
         )
@@ -906,7 +908,7 @@ def _render_split_left_overlay(
         )
         if english_line:
             eng_top = min(
-                avail_bottom - eng_reserve + 10, y_cursor + max(28, int(round(46 * sy)))
+                avail_bottom - eng_reserve + 10, y_cursor + max(28, int(round(42 * sy)))
             )
             _draw_english_caption_strip(
                 draw,
@@ -916,7 +918,7 @@ def _render_split_left_overlay(
                 x_right=half_w - pad - div_w,
                 y_top=eng_top,
                 y_bottom=avail_bottom,
-                font_size=max(26, int(round(46 * sy))),
+                font_size=max(24, int(round(38 * sy))),
                 step_idx=step_idx,
                 step_total=step_total,
                 bg_alpha=245,
@@ -1179,15 +1181,14 @@ def render_chapter_segment(
         base_has_photo.append(has_photo)
 
         # Build hard-cut overlay track separately so text NEVER crossfades over text.
-        # When english_text is set on non-intro/outro beats, step one line at a time.
+        # Show the complete English translation of the beat on screen at once.
         ov_out = f"ovc{idx}"
-        eng_chunks = (
-            split_english_lines(beat.english_text or "")
+        eng_full = (
+            _WHITESPACE_RE.sub(" ", beat.english_text or "").strip()
             if beat.section not in {"intro", "outro"}
-            and (beat.english_text or "").strip()
-            else []
+            else ""
         )
-        eng_timings = split_english_timings(eng_chunks, ov_dur) if eng_chunks else []
+        eng_timings = [(eng_full, ov_dur)] if eng_full else []
         if is_split_16x9 and eng_timings:
             chunk_lbls: list[str] = []
             for c_i, (c_text, c_dur) in enumerate(eng_timings):

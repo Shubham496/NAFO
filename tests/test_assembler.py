@@ -725,5 +725,5 @@ def test_english_text_one_line_at_a_time_splitting_and_filter(tmp_path: Path) ->
     ch0_filter = (ep_dir / "render" / "chapter_00_filter.txt").read_text(
         encoding="utf-8"
     )
-    assert "[ov0c0][ov0c1]concat=n=2:v=1:a=0" in ch0_filter
-    assert "[en1c0][en1c1]concat=n=2:v=1:a=0" in ch0_filter
+    assert "[ov0c0]setpts=PTS-STARTPTS[ovc0]" in ch0_filter
+    assert "[en1c0]setpts=PTS-STARTPTS[ec1]" in ch0_filter

@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 57] - 2026-12-26 (Display Complete English Beat Translation On Screen At Once)
+- **Feature Added / Modified**:
+  - Updated `render_chapter_segment` in [`src/assembler.py`](src/assembler.py) to display each beat's **complete** `english_text` on screen at once (no `step 1/3` chunk chopping, no progress dots, single clean overlay PNG per beat) instead of splitting one sentence into sequential fragments.
+  - Updated `_draw_english_caption_strip`, `_render_card_english_overlay`, `_render_lower_third_overlay`, and `_render_split_left_overlay` in [`src/assembler.py`](src/assembler.py) to auto-fit up to 4–5 balanced lines (`max_lines=5`, shrinking smoothly down to `26px` only when needed) inside the enlarged reading boxes freed up by `[Entry 56]`.
+  - Updated `test_english_text_one_line_at_a_time_splitting_and_filter` in [`tests/test_assembler.py`](tests/test_assembler.py) (`5 passed` in `test_assembler.py`; `flake8` & `black` clean) and re-rendered/verified both `output/samples/english_lines_test/` clips (`briefing_16x9` + `reels_9x16`).
+  - Archived `[Entry 43]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/assembler.py`, `tests/test_assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (`english_text` field unchanged; `split_english_lines` helper retained).
+- **Bugs Fixed**: Stopped chopping a beat's single English sentence into partial chunks across 3 separate frames.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 56] - 2026-12-26 (Compact Card Titles & Bigger One-Line English Reading Box + Unit Keep-Together)
 - **Feature Added / Modified**:
   - Updated `_render_maroon_stat_card` and `_render_headline_or_quote_card` in [`src/cards.py`](src/cards.py) to scale down hero stats (`340->200` on `9:16`, `220->148` on `16:9`), headlines (`104->72` / `80->58`), and labels/notes **only when `beat.english_text` is present**, reserving generous bottom reading space (`340px` `9:16` / `255px` `16:9`).
@@ -183,19 +196,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: TASK_efficiency.md, Changes_logs.md, docs/Changes_logs_old.md.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 43] - 2026-12-23 (8–10 Min Production Script Calibration & Auto-Expansion Retry)
-- **Feature Added / Modified**:
-  - Updated [`config/channel.yaml`](config/channel.yaml) production defaults to `stories_per_episode: 12`, `min_beats_per_story: 6`, and `max_beats_per_story: 7` (calibrated from live `Puck` pacing: `2026-12-22` = `1,658` words / `8.37 min`; `2026-12-23` = `1,839` words / `9.11 min`).
-  - Updated `build_scriptwriter_prompt` in [`src/scriptwriter.py`](src/scriptwriter.py) so production mode targets `18-26 words (~6-8s spoken)` per beat and ~`1,620-1,890` total words at ~195 wpm (removing the contradictory hardcoded `10-18 words` instruction inside `narration_rule`).
-  - Added `_draft_word_count`, `_needs_production_expansion`, and a single automatic expansion retry in `generate_script_and_metadata` ([`src/scriptwriter.py`](src/scriptwriter.py)) when a live production draft falls below `target_duration_minutes * 165` words or `min_beats_per_story` per story, keeping the longer draft.
-  - Added `test_production_duration_target_and_expansion_check` and updated 3 legacy assertions in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`80` total tests passing; `flake8` and `black --check` clean).
-  - Produced the `2026-12-23` national-level episode (`output/2026-12-23/final.mp4`, `546.58s` / `9 min 07 sec`, `74` beats, `12` stories, `Puck`, `h264_amf`, QA **PASS**).
-  - Archived `[Entry 28]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `config/channel.yaml`, `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Production mode defaults are now `12` stories × `6-7` beats × `18-26` words/beat (~8–10 min at `Puck` pacing).
-- **Bugs Fixed**: Fixed Stage 2 production prompt contradiction (`10-18 words` vs `8-10 min` target) that caused short ~2-minute drafts.
 - **Breaking Changes**: None.

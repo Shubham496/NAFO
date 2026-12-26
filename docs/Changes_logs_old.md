@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 31] - 2026-12-19 (Per-Beat TTS Audio Cache & Script Reuse on Video Regeneration — Task 7.1)
+- **Feature Added / Modified**:
+  - Added Phase 7 (**Tasks 7.1–7.4**) to [`docs/ROADMAP.md`](docs/ROADMAP.md) covering TTS audio reuse, trending India topic gathering, per-story Reels/Shorts export, and per-story Instagram carousel generation.
+  - Added per-beat SHA-256 TTS fingerprint caching (`audio/tts_cache.json` via `_beat_tts_fingerprint`, `_load_tts_cache`, `_save_tts_cache`, `_try_reuse_cached_beat`) and `force: bool = False` (`--force` CLI flag) in [`src/tts.py`](src/tts.py) (`generate_tts_for_episode`), saving cache progress after every batch so unchanged beats reuse existing `Puck` WAVs (`0` extra TTS calls) and only edited or missing beats are synthesized.
+  - Added `reuse_script` (`--reuse-script`) and `force_tts` (`--force-tts`) options to [`src/pipeline.py`](src/pipeline.py) (`run_pipeline`, `_run_tts`) so video-only regenerations skip `gather`/`script` when `script.json` exists, honor the human approval gate, and reuse cached TTS audio.
+  - Added unit tests `test_generate_tts_reuses_cached_beats_and_resynthesizes_only_edits` in [`tests/test_tts.py`](tests/test_tts.py) and `test_pipeline_reuse_script_skips_gather_and_forwards_force_tts` in [`tests/test_pipeline.py`](tests/test_pipeline.py) (68 total tests passing; `flake8` and `black --check` clean).
+  - Checked off **Task 7.1** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 16]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/tts.py`, `src/pipeline.py`, `tests/test_tts.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 3 writes `output/YYYY-MM-DD/audio/tts_cache.json` alongside `timings.json`; `pipeline.py` supports `--reuse-script` and `--force-tts`.
+- **Bugs Fixed**: Prevented redundant Gemini TTS (`Puck`) quota consumption when regenerating visuals/video for an unchanged script or retrying after partial batch synthesis.
+- **Breaking Changes**: None.
+
+---
 ## [Entry 29] - 2026-12-18 (Scriptwriter Transient 503/429 Model Fallback & `2026-12-18` Production Episode Render)
 - **Feature Added / Modified**:
   - Added `_DEFAULT_SCRIPT_FALLBACK_MODELS` and `_is_transient_gemini_error` in [`src/scriptwriter.py`](src/scriptwriter.py) (`_call_gemini_structured`) so transient `429`/`503` high-demand errors automatically fall back across `("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")`.

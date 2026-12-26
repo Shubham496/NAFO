@@ -1,0 +1,12 @@
+name = "nafo-ig-cron-trigger"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+GITHUB_OWNER = "Shubham496"
+GITHUB_REPO = "NAFO"
+GITHUB_WORKFLOW = "social_publish.yml"
+GITHUB_REF = "main"
+
+[triggers]
+crons = ["*/15 * * * *"]

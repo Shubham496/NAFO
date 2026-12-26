@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 55] - 2026-12-26 (One-Line-At-A-Time English Translation Overlay + 16:9/9:16 Test Clips)
+- **Feature Added / Modified**:
+  - Added optional backward-compatible `english_text: Optional[str] = None` to `ScriptBeat` in [`src/schemas.py`](src/schemas.py) for the faithful English translation of each Hinglish narration beat.
+  - Added `split_english_lines`, `split_english_timings`, `_draw_english_caption_strip`, and `_render_card_english_overlay` in [`src/assembler.py`](src/assembler.py) and wired hard-cut line-by-line chunk concatenation (`ov{idx}c{c_i}` / `en{idx}c{c_i}`) across `16:9` split `stock_photo`, `16:9`/`9:16` full-bleed `local_card`, and `9:16` `stock_photo` lower-thirds (with `#FFD23F` left accent bar + progress dots; unchanged when `english_text` is `None`).
+  - Added `test_english_text_one_line_at_a_time_splitting_and_filter` in [`tests/test_assembler.py`](tests/test_assembler.py) (`11 passed` across `test_assembler.py` + `test_config_and_schemas.py`; `flake8` and `black` clean).
+  - Rendered and visually inspected two real-audio test clips (`output/samples/english_lines_test/briefing_16x9/final.mp4` and `reels_9x16/final.mp4`, 4 beats from `2026-12-26`, 0 extra TTS quota).
+  - Archived `[Entry 41]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/schemas.py`, `src/assembler.py`, `tests/test_assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `ScriptBeat` adds optional `english_text: Optional[str] = None` (backward-compatible).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 54] - 2026-12-26 (Hard-Cut Card Boundaries, Cobalt Stat Bar Fix & Local Filename Relevance Guard)
 - **Feature Added / Modified**:
   - Updated `render_chapter_segment` in [`src/assembler.py`](src/assembler.py) to normalize base clips (`format=rgba,setsar=1,settb=AVTB,setpts=PTS-STARTPTS`) and run `xfade` **only** between adjacent photo beats (`base_has_photo[idx - 1] and base_has_photo[idx]`); transitions touching a full-screen `local_card` now hard-cut via `concat=n=2:v=1:a=0` with zero `pad_xf` overlap so baked card text (e.g. `"$105 Billion"`) never ghosts across the next beat's photo panel.

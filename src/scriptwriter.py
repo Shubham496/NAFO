@@ -40,6 +40,7 @@ _META_EXCLUSION_RE = re.compile(
     r"\b(?:no\s+celeb(?:rity|rities)?|no\s+gossip|non[- ]celebrity)\b",
     re.IGNORECASE,
 )
+# Reject formal preview phrases in welcome-only intros (Roman & Devanagari).
 _INTRO_PREVIEW_RE = re.compile(
     r"(?:today'?s\s+news|will\s+cover|we\s+cover|today\s+we|top\s+stories|"
     r"headlines|updates|briefing\s+covers|aaj\s+ki\s+(?:mukhya|badi|top)\s+"
@@ -51,6 +52,7 @@ _INTRO_PREVIEW_RE = re.compile(
 )
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 _WORD_TOKEN_RE = re.compile(r"[A-Za-z]+")
+# Common Hindi grammar markers used to catch purely English narration outputs.
 _HINGLISH_FUNCTION_WORDS: frozenset[str] = frozenset(
     {
         "hai",
@@ -263,6 +265,8 @@ def normalize_pronunciation(
     )
     for term, spoken in items:
         escaped = re.escape(term.strip())
+        # Use ASCII alphanumeric lookarounds instead of \b so acronyms with punctuation
+        # (e.g. "U.S.", "Rs.") still replace cleanly without hitting mid-word chars.
         pattern = re.compile(rf"(?<![A-Za-z0-9]){escaped}(?![A-Za-z0-9])")
         normalized = pattern.sub(spoken.strip(), normalized)
     return _CARD_BLOCK_RE.sub(" ", normalized).strip()
@@ -443,6 +447,7 @@ def _call_gemini_structured(
             api_key=api_key,
             http_options=types.HttpOptions(
                 timeout=60_000,
+                # Disable SDK internal retries so model_chain fallback triggers quickly.
                 retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )
@@ -534,6 +539,7 @@ def _sanitize_intro_welcome(raw_intro: str, cfg: AppConfig) -> str:
     if not cleaned:
         return fallback
     if _INTRO_PREVIEW_RE.search(cleaned) or len(cleaned.split()) > 12:
+        # Force welcome-only fallback if Gemini sneaks in a topic preview or long intro.
         return fallback
     return cleaned
 
@@ -606,6 +612,7 @@ def assemble_episode_script(
                 "context" if beat_draft.section == "context" and idx > 0 else "story"
             )
             beat_visual_type = (
+                # First beat of every story opens on a stock photo, never a title card.
                 "stock_photo"
                 if idx == 0
                 and beat_draft.visual_type in {"headline_card", "chapter_card"}
@@ -623,6 +630,7 @@ def assemble_episode_script(
             stat_lbl = beat_draft.stat_label.strip() if beat_draft.stat_label else None
             stat_nt = beat_draft.stat_note.strip() if beat_draft.stat_note else None
             if beat_visual_type == "stat_card" and not is_numeric_stat_value(stat_val):
+                # Downgrade non-numeric stat cards so hero-number layout never misfires.
                 beat_visual_type = "headline_card"
                 stat_val = None
                 stat_lbl = None
@@ -711,6 +719,7 @@ def build_episode_metadata(
     else:
         full_title = f"{base_title} | {date_label}"
     if len(full_title) > 100:
+        # Respect YouTube Data API's 100-character title hard limit.
         full_title = full_title[:97].rstrip() + "..."
 
     cta = (
@@ -817,6 +826,7 @@ def _generate_batched_production_draft(
         )
         batch_draft = _call_gemini_structured(batch_prompt, cfg, client=client)
         got_ids = [s.story_id for s in batch_draft.stories]
+        # Retry once if the batch omitted a story_id; keep whichever covered more.
         if any(sid not in got_ids for sid in want_ids):
             retry_draft = _call_gemini_structured(batch_prompt, cfg, client=client)
             retry_ids = [s.story_id for s in retry_draft.stories]
@@ -991,6 +1001,7 @@ def _apply_beat_edit(
     input_fn: Callable[[str], str],
     output_fn: Callable[[str], None],
 ) -> None:
+    """Interactively edit one beat's narration/headline and re-run pronunciation."""
     target = next((b for b in script.beats if b.beat_id == beat_id), None)
     if target is None:
         output_fn(f"Beat {beat_id!r} not found.")

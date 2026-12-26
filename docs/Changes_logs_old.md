@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 49] - 2026-12-26 (Strict Stock Relevance Gate, Beat-Level Vision QA & Fail-Closed Cards — Slice 1)
+- **Feature Added / Modified**:
+  - Added `_GENERIC_QUERY_TOKENS` exclusion set in [`src/visuals.py`](src/visuals.py) and tightened `evaluate_candidate_relevance` to score strictly against `query` tokens (not noisy `story_context`), reject generic-only overlaps (e.g., `indian`, `technology`, `house`, `modern`), and require `>= 2` subject-token matches when a query has `>= 2` subject tokens.
+  - Updated `resolve_stock_image_for_beat` in [`src/visuals.py`](src/visuals.py) to stop bypassing beat-level Vision QA on reused local assets with non-empty `description`, and removed the loose `_broaden_stock_query` local fallback so unmatched beats fail closed to branded `local_card` PNGs.
+  - Updated `resolve_visuals_for_episode` in [`src/visuals.py`](src/visuals.py) so only `beat.visual_type == "stock_photo"` requests photos (keeping `stat_card`/`quote_card`/`headline_card` beats clean on `briefing_16x9`).
+  - Added regression test `test_generic_single_token_overlap_fails_closed_to_local_card` in [`tests/test_visuals.py`](tests/test_visuals.py) covering the `2026-12-26` review mismatches, mandatory local Vision QA, fail-closed `local_card` fallback, and card preservation (`8 passed`; `flake8` and `black --check` clean).
+  - Archived `[Entry 35]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/visuals.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 4 no longer forces stock photos onto non-photo card beats in `briefing_16x9` and fails closed to `local_card` when no strict match passes QA.
+- **Bugs Fixed**: Prevented off-topic reused stock photos (RBI notes for Bal Puraskar, child with phone for DRDO drone, alarm clock for DRDO stat card, farmhouse bathtub for solar, cash bundles for elections, lab workers for coal mine blast).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 48] - 2026-12-26 (Cobalt Redesign Cards, Before-vs-After & 3 Key Points Layouts)
 - **Feature Added / Modified**:
   - Redesigned `src/cards.py` to follow `docs/DESIGN_GUIDE.md` (`nafo_cobalt_redesign` palette: `#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `#FFFFFF` pure white; `Archivo` typography; flat `NAFO ■` wordmark with half-height yellow square; high-contrast `#FFFFFF` rectangular source strip with `#0C1747` bold text; `220px 80px 380px` Instagram Reel safe zone on `1080×1920`).

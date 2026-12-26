@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 64] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings — Batch 3)
+- **Feature Added / Modified**:
+  - Added concise "why" comments and missing docstrings across [`src/social_export.py`](src/social_export.py) (`+11`), [`src/scriptwriter.py`](src/scriptwriter.py) (`+11`), and [`src/visual_qa.py`](src/visual_qa.py) (`+4`).
+  - Zero behavior changes; verified with targeted `pytest` (`20 passed, 1 warning`), `flake8`, and `black --check` (`3 files would be left unchanged`).
+  - Archived `[Entry 49]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/social_export.py`, `src/scriptwriter.py`, `src/visual_qa.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (comments and docstrings only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 63] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings — Batch 2)
 - **Feature Added / Modified**:
   - Added concise "why" comments and missing docstrings across the next 4 modules with zero block comments: [`src/config_loader.py`](src/config_loader.py) (`+6`), [`src/gather.py`](src/gather.py) (`+15`), [`src/cards.py`](src/cards.py) (`+7`), and [`src/uploader.py`](src/uploader.py) (`+7`).
@@ -183,18 +195,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `config/channel.yaml`, `config/sources.yaml`, `src/config_loader.py`, `src/scriptwriter.py`, `src/cards.py`, `src/assembler.py`, `src/qa.py`, `tests/test_scriptwriter.py`, `tests/test_assembler.py`, `tests/test_thumbnail.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `VideoConfig.skip_intro_card` defaults to `False` in code and is `true` in `config/channel.yaml`; production scripting runs in 3-story batches.
 - **Bugs Fixed**: Eliminated 3s welcome bumper, vague non-numeric stat cards, repeated chapter label lines, small phone-unreadable source text, text-on-text `xfade` dissolves (`$105 BILLION` overlap), `-0.8 dBFS` AAC peak overshoot, dead/slow Gemini fallbacks, and single-call 2-story truncation.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 49] - 2026-12-26 (Strict Stock Relevance Gate, Beat-Level Vision QA & Fail-Closed Cards — Slice 1)
-- **Feature Added / Modified**:
-  - Added `_GENERIC_QUERY_TOKENS` exclusion set in [`src/visuals.py`](src/visuals.py) and tightened `evaluate_candidate_relevance` to score strictly against `query` tokens (not noisy `story_context`), reject generic-only overlaps (e.g., `indian`, `technology`, `house`, `modern`), and require `>= 2` subject-token matches when a query has `>= 2` subject tokens.
-  - Updated `resolve_stock_image_for_beat` in [`src/visuals.py`](src/visuals.py) to stop bypassing beat-level Vision QA on reused local assets with non-empty `description`, and removed the loose `_broaden_stock_query` local fallback so unmatched beats fail closed to branded `local_card` PNGs.
-  - Updated `resolve_visuals_for_episode` in [`src/visuals.py`](src/visuals.py) so only `beat.visual_type == "stock_photo"` requests photos (keeping `stat_card`/`quote_card`/`headline_card` beats clean on `briefing_16x9`).
-  - Added regression test `test_generic_single_token_overlap_fails_closed_to_local_card` in [`tests/test_visuals.py`](tests/test_visuals.py) covering the `2026-12-26` review mismatches, mandatory local Vision QA, fail-closed `local_card` fallback, and card preservation (`8 passed`; `flake8` and `black --check` clean).
-  - Archived `[Entry 35]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/visuals.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 4 no longer forces stock photos onto non-photo card beats in `briefing_16x9` and fails closed to `local_card` when no strict match passes QA.
-- **Bugs Fixed**: Prevented off-topic reused stock photos (RBI notes for Bal Puraskar, child with phone for DRDO drone, alarm clock for DRDO stat card, farmhouse bathtub for solar, cash bundles for elections, lab workers for coal mine blast).
 - **Breaking Changes**: None.

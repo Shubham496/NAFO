@@ -59,6 +59,7 @@ from src.tts import (
 
 _POST_W = 1080
 _POST_H = 1350
+# Leave 1s safety margin under the 60s YouTube Shorts limit for AAC padding.
 _SHORTS_MAX_SEC = 59.0
 _SHORTS_LEAD_DELAY_SEC = 0.5
 _SHORTS_OUTRO_SEC = 1.8
@@ -142,6 +143,7 @@ def _write_story_caption(
     *,
     format_label: str,
 ) -> Path:
+    """Write a source-attributed social caption file with up to 4 key bullets."""
     points = []
     for beat in beats:
         txt = (beat.on_screen_text or "").strip()
@@ -177,6 +179,7 @@ def _select_beats_for_shorts_cap(
         if bt is None:
             continue
         extra = bt.duration_sec + (gap_between_beats if idx > 0 else 0.0)
+        # Always keep at least the first beat even if a single clip exceeds budget.
         if selected and total + extra > budget:
             break
         selected.append(beat)
@@ -270,6 +273,7 @@ def export_story_short(
 
     story_script = EpisodeScript(
         run_date=parent_script.run_date,
+        # Caller already enforced parent script approval (or allow_unapproved).
         approved=True,
         style_preset="mews_9x16",
         language_mode=parent_script.language_mode,
@@ -292,6 +296,7 @@ def export_story_short(
         parent_bt = timing_by_id[beat.beat_id]
         src_wav = Path(parent_bt.audio_path)
         if idx == 0:
+            # Prepend brief lead-in silence so frame 1 renders before narration starts.
             wav_path = audio_dir / f"{beat.beat_id}.wav"
             beat_dur = _prepend_silence_to_wav(
                 src_wav, wav_path, _SHORTS_LEAD_DELAY_SEC
@@ -305,6 +310,7 @@ def export_story_short(
 
         visual = parent_bt.visual_asset.model_copy(deep=True)
         if visual.provider == "local_card" or beat.visual_type != "stock_photo":
+            # Re-render cards natively at 9:16 instead of cropping 16:9 episode cards.
             card_path = visuals_dir / f"{beat.beat_id}.png"
             w, h = render_beat_card(beat, "mews_9x16", card_path, cfg)
             visual.local_path = str(card_path)
@@ -363,6 +369,7 @@ def export_story_short(
             if pt is None:
                 break
             if idx == 0 and shifted_first_dur is not None:
+                # Offset speech windows by lead silence so karaoke/caption sync matches.
                 shifted_windows = [
                     SpeechWindow(
                         start_sec=round(w.start_sec + _SHORTS_LEAD_DELAY_SEC, 4),
@@ -464,6 +471,7 @@ def _draw_slide_footer(
     slide_idx: int,
     total_slides: int,
 ) -> None:
+    """Draw source tag, ``SLIDE X/Y`` counter, and bottom gradient accent bar."""
     draw.text(
         (60, _POST_H - 64),
         source_label.upper(),
@@ -497,6 +505,7 @@ def _render_photo_carousel_slide(
     theme: ResolvedTheme,
     out_path: Path,
 ) -> Path:
+    """Render a 1080x1350 carousel slide with top photo zone and headline strips."""
     img = Image.new("RGBA", (_POST_W, _POST_H), theme.rgba("bg_dark", 255))
     photo_h = 740
 
@@ -551,6 +560,7 @@ def _render_stat_carousel_slide(
     theme: ResolvedTheme,
     out_path: Path,
 ) -> Path:
+    """Render a 1080x1350 framed statistic slide for ``stat_card`` beats."""
     img = Image.new("RGBA", (_POST_W, _POST_H), theme.rgba("bg_stat", 255))
     draw = ImageDraw.Draw(img)
     pad = 64
@@ -632,6 +642,7 @@ def _render_sources_carousel_slide(
     project_root: Path,
     out_path: Path,
 ) -> Path:
+    """Render the closing source-attribution and follow-CTA carousel slide."""
     img = Image.new("RGBA", (_POST_W, _POST_H), theme.rgba("bg_dark", 255))
     logo_path = ensure_logo_badge(project_root, theme)
     with Image.open(logo_path) as logo:

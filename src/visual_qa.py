@@ -84,6 +84,7 @@ def inspect_image_heuristics(image_path: Path) -> VisualQaVerdict:
     try:
         with Image.open(image_path) as src:
             rgb = src.convert("RGB").resize((128, 128), Image.Resampling.BILINEAR)
+            # Use get_flattened_data on newer Pillow to avoid getdata deprecation.
             get_pixels = getattr(rgb, "get_flattened_data", rgb.getdata)
             pixels = list(get_pixels())
     except (UnidentifiedImageError, OSError) as exc:
@@ -130,6 +131,7 @@ def inspect_image_heuristics(image_path: Path) -> VisualQaVerdict:
         )
 
     # 3. Flat vector / cartoon / clip-art check via quantized palette & flat runs.
+    # Quantize 24-bit RGB into 12-bit buckets (4096 colors) to spot flat art.
     buckets = {(r >> 4, g >> 4, b >> 4) for r, g, b in pixels}
     flat_pairs = 0
     total_pairs = 0
@@ -183,6 +185,7 @@ def check_visual_with_gemini(
         )
 
     with Image.open(image_path) as src_img:
+        # Downscale to 512px JPEG to minimize Gemini Vision token and upload cost.
         rgb_img = src_img.convert("RGB")
         rgb_img.thumbnail((512, 512), Image.Resampling.BILINEAR)
         buf = io.BytesIO()
@@ -223,6 +226,7 @@ def check_visual_with_gemini(
     if not raw:
         raise ValueError("Gemini visual QA returned empty response")
     parsed = _GeminiQaResponse.model_validate_json(raw)
+    # Fail closed if any individual Vision QA defect flag is raised.
     approved = (
         parsed.approved
         and not parsed.has_watermark

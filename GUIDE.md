@@ -101,6 +101,7 @@ TubeProject/
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
+│   ├── run_log.py                   # SQLite execution & timing log (logs/run_logs.db)
 │   ├── uploader.py                  # Stage 6: YouTube Data API v3 private/scheduled uploader
 │   └── pipeline.py                  # CLI orchestrator & stage runner
 │

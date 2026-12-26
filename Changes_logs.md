@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 52] - 2026-12-26 (SQLite Run & Activity Log Table — `src/run_log.py`)
+- **Feature Added / Modified**:
+  - Added [`src/run_log.py`](src/run_log.py) with stdlib `sqlite3` schema (`logs/run_logs.db`, git-ignored under `logs/`): `pipeline_runs`, `activity_logs`, 6 indexes, and `v_stage_timing_summary` view, plus `RunLogDB`, `track_action` context manager, `get_git_short_sha`, and CLI (`init`, `runs`, `logs`, `summary`, `log`).
+  - Wired optional `run_log: Optional[RunLogDB] = None` into `run_pipeline` in [`src/pipeline.py`](src/pipeline.py) and enabled it by default in CLI `main()` so every real pipeline run and stage records start/end timestamps, duration, status, error info, item count, primary artifact size, and git commit SHA.
+  - Added unit tests in [`tests/test_run_log.py`](tests/test_run_log.py), initialized `logs/run_logs.db`, updated [`GUIDE.md`](GUIDE.md), and archived `[Entry 38]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/run_log.py`, `src/pipeline.py`, `tests/test_run_log.py`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New optional `run_log` & `triggered_by` kwargs on `run_pipeline`; CLI runs write to `logs/run_logs.db`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 51] - 2026-12-26 (Mandatory Lowest-Token AI Video Review Policy)
 - **Feature Added / Modified**:
   - Added `AGENTS.md` TL;DR #10 and Rule #22 mandating pre-handoff AI visual review of every generated video using the lowest-token strategy verified against official Gemini API tokenization docs (`tokens.md`, `media-resolution.md`): beat-level `ffmpeg` keyframe contact sheets + transition boundaries + `thumbnail.png` + `qa_report.json` (~80–95% fewer visual tokens than 1 FPS full video), with `final.mp4` preferred over watching all `chapter_*.mp4` parts separately (same duration, extra overhead, no audio) and single `chapter_XX.mp4` reserved for targeted single-chapter re-checks.
@@ -187,17 +199,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/tts.py`, `src/social_export.py`, `src/assembler.py`, `tests/test_tts.py`, `tests/test_social_export.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: Fixed mid-beat DP audio cuts across story boundaries and un-rendered `16:9`-photo `stat_card`/`quote_card` beats in `9:16` Shorts.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 38] - 2026-12-19 (Shorts 0.5s Lead Delay & Channel-Branded Outro End-Card)
-- **Feature Added / Modified**:
-  - Updated `render_beat_card` in [`src/cards.py`](src/cards.py) so `chapter_card` beats with `section in {"intro", "outro"}` render the logo-bearing channel branding card (`_render_intro_welcome_card`).
-  - Updated [`src/social_export.py`](src/social_export.py) (`export_story_short`, `_select_beats_for_shorts_cap`, `_prepend_silence_to_wav`, `_write_silence_wav`, `_build_shorts_outro_beat`) to prepend a `0.5s` (`_SHORTS_LEAD_DELAY_SEC`) silence delay to the Short's opening beat WAV (shifting its `speech_windows` by `+0.5s` in `audio/timings.json`) and append a `1.8s` (`_SHORTS_OUTRO_SEC`) channel-branded `beat_outro` end-card (`1080x1920` NAFO logo + subscribe CTA, capped with story beats to stay `<= 59.0s`), plus writing `visuals/visuals.json`.
-  - Updated [`tests/test_social_export.py`](tests/test_social_export.py) to verify the `0.5s` lead delay, shifted speech windows, and `beat_outro` branding card (`77` total tests passing; `flake8` and `black --check` clean), and exported 4 Shorts + 4 IG carousels into `output/2026-12-19_test/social/`.
-  - Archived `[Entry 23]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/cards.py`, `src/social_export.py`, `tests/test_social_export.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Each exported Short under `social/shorts/<idx>_<story_id>/` now includes a `0.5s` audio lead-in delay and a trailing `beat_outro` branding card.
-- **Bugs Fixed**: Prevented Shorts from starting speech abruptly at `0.000s` and ending without channel branding.
 - **Breaking Changes**: None.

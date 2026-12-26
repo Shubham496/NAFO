@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 38] - 2026-12-19 (Shorts 0.5s Lead Delay & Channel-Branded Outro End-Card)
+- **Feature Added / Modified**:
+  - Updated `render_beat_card` in [`src/cards.py`](src/cards.py) so `chapter_card` beats with `section in {"intro", "outro"}` render the logo-bearing channel branding card (`_render_intro_welcome_card`).
+  - Updated [`src/social_export.py`](src/social_export.py) (`export_story_short`, `_select_beats_for_shorts_cap`, `_prepend_silence_to_wav`, `_write_silence_wav`, `_build_shorts_outro_beat`) to prepend a `0.5s` (`_SHORTS_LEAD_DELAY_SEC`) silence delay to the Short's opening beat WAV (shifting its `speech_windows` by `+0.5s` in `audio/timings.json`) and append a `1.8s` (`_SHORTS_OUTRO_SEC`) channel-branded `beat_outro` end-card (`1080x1920` NAFO logo + subscribe CTA, capped with story beats to stay `<= 59.0s`), plus writing `visuals/visuals.json`.
+  - Updated [`tests/test_social_export.py`](tests/test_social_export.py) to verify the `0.5s` lead delay, shifted speech windows, and `beat_outro` branding card (`77` total tests passing; `flake8` and `black --check` clean), and exported 4 Shorts + 4 IG carousels into `output/2026-12-19_test/social/`.
+  - Archived `[Entry 23]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/cards.py`, `src/social_export.py`, `tests/test_social_export.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Each exported Short under `social/shorts/<idx>_<story_id>/` now includes a `0.5s` audio lead-in delay and a trailing `beat_outro` branding card.
+- **Bugs Fixed**: Prevented Shorts from starting speech abruptly at `0.000s` and ending without channel branding.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 37] - 2026-12-19 (Per-Stage Manifests for Parallel Stages 3 & 4 and Stage 3 Contract Docs — T-C1 & T-A3)
 - **Feature Added / Modified**:
   - Added `VisualsManifest` (`visuals/visuals.json`) in [`src/schemas.py`](src/schemas.py) and isolated Stages 3 and 4 so [`src/tts.py`](src/tts.py) (`generate_tts_for_episode` -> `(timings_report, timings_path)`) writes only `audio/timings.json` and [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode` -> `(assets, visuals_manifest, visuals_path)`) writes only `visuals/visuals.json`, with neither stage touching `manifest.json` or the other's artifact (**T-C1**).

@@ -27,6 +27,7 @@ from src.assembler import assemble_episode
 from src.config_loader import AppConfig, load_config
 from src.gather import gather_news, resolve_timezone
 from src.qa import format_qa_report, run_prepublish_qa
+from src.run_log import DEFAULT_LOG_DB_REL, RunLogDB, get_git_short_sha
 from src.schemas import EpisodeScript, StylePreset, VideoEncoder
 from src.scriptwriter import approve_script, generate_script_and_metadata
 from src.social_export import export_episode_social
@@ -363,6 +364,8 @@ def run_pipeline(
     publish_at: Optional[str] = None,
     dry_run: bool = False,
     runners: Optional[PipelineStageRunners] = None,
+    run_log: Optional[RunLogDB] = None,
+    triggered_by: str = "cli",
 ) -> PipelineRunResult:
     """Execute one pipeline stage or a full daily episode run."""
     active_runners = runners or PipelineStageRunners()
@@ -395,6 +398,20 @@ def run_pipeline(
         target=target,
         episode_dir=str(episode_dir),
     )
+    ep_date_str = resolved_date.isoformat()
+    run_id = (
+        run_log.start_run(
+            episode_date=ep_date_str,
+            target=target,
+            mode=active_cfg.channel.channel.default_run_mode,
+            preset=active_cfg.channel.video.style_preset,
+            episode_dir=str(episode_dir),
+            triggered_by=triggered_by,
+            git_commit=get_git_short_sha(active_cfg.project_root),
+        )
+        if run_log is not None
+        else None
+    )
 
     existing_script_path = episode_dir / "script.json"
     skip_to_tts = target == "all" and reuse_script and existing_script_path.is_file()
@@ -408,11 +425,15 @@ def run_pipeline(
             result.artifacts["metadata"] = str(meta_path)
         if not existing_script.approved and not allow_unapproved:
             result.halted_for_approval = True
+            if run_log is not None and run_id is not None:
+                run_log.finish_run(
+                    run_id, status="halted_for_approval", halted_for_approval=True
+                )
             print(
                 "[pipeline] Halted at Stage 2 human review gate "
                 "(approved=False). Review with:\n"
                 f"  python -m src.scriptwriter --review "
-                f"--date {resolved_date.isoformat()}"
+                f"--date {ep_date_str}"
             )
             return result
 
@@ -427,97 +448,147 @@ def run_pipeline(
     if run_qa and "qa" not in stages_to_run:
         stages_to_run.append("qa")
 
-    for stage in stages_to_run:
-        if stage == "gather":
-            arts = _run_gather(
-                active_cfg,
-                resolved_date,
-                episode_dir,
-                fetch_full_text=fetch_full_text,
-                runners=active_runners,
-            )
-        elif stage == "script":
-            script, arts = _run_script(
-                active_cfg,
-                episode_dir,
-                stories_fallback_dir=base_dir,
-                story_count=story_count,
-                review=review,
-                approve=approve,
-                runners=active_runners,
-            )
-            result.executed_stages.append(stage)
-            result.artifacts.update(arts)
-            if target == "all" and not script.approved and not allow_unapproved:
-                result.halted_for_approval = True
-                print(
-                    "[pipeline] Halted at Stage 2 human review gate "
-                    "(approved=False). Review with:\n"
-                    f"  python -m src.scriptwriter --review "
-                    f"--date {resolved_date.isoformat()}"
+    try:
+        for stage in stages_to_run:
+            log_cm = (
+                run_log.track_action(
+                    category="pipeline_stage",
+                    action=stage,
+                    run_id=run_id,
+                    episode_date=ep_date_str,
+                    summary=f"Stage {stage}",
                 )
-                return result
-            continue
-        elif stage == "tts":
-            arts = _run_tts(
-                active_cfg,
-                episode_dir,
-                allow_unapproved=allow_unapproved,
-                allow_english=allow_english,
-                force_tts=force_tts,
-                runners=active_runners,
+                if run_log is not None
+                else None
             )
-        elif stage == "visuals":
-            arts = _run_visuals(
-                active_cfg,
-                episode_dir,
-                allow_unapproved=allow_unapproved,
-                runners=active_runners,
-            )
-        elif stage == "render":
-            arts = _run_render(
-                active_cfg,
-                episode_dir,
-                music_path=music_path,
-                preferred_encoder=preferred_encoder,
-                thumbnail_layout=thumbnail_layout,
-                allow_unapproved=allow_unapproved,
-                runners=active_runners,
-            )
-        elif stage == "social":
-            arts = _run_social(
-                active_cfg,
-                episode_dir,
-                music_path=music_path,
-                preferred_encoder=preferred_encoder,
-                allow_unapproved=allow_unapproved,
-                runners=active_runners,
-            )
-        elif stage == "qa":
-            arts = _run_qa(
-                active_cfg,
-                episode_dir,
-                allow_unapproved=allow_unapproved,
-                allow_english=allow_english,
-                runners=active_runners,
-            )
-        elif stage == "upload":
-            arts = _run_upload(
-                active_cfg,
-                episode_dir,
-                schedule_upload=schedule_upload,
-                publish_at_override=publish_at,
-                dry_run=dry_run,
-                allow_unapproved=allow_unapproved,
-                allow_english=allow_english,
-                runners=active_runners,
-            )
-        else:  # pragma: no cover - guarded by Literal
-            raise ValueError(f"Unknown stage: {stage!r}")
+            if log_cm is not None:
+                log_ctx = log_cm.__enter__()
+            else:
+                log_ctx = None
+            try:
+                if stage == "gather":
+                    arts = _run_gather(
+                        active_cfg,
+                        resolved_date,
+                        episode_dir,
+                        fetch_full_text=fetch_full_text,
+                        runners=active_runners,
+                    )
+                elif stage == "script":
+                    script, arts = _run_script(
+                        active_cfg,
+                        episode_dir,
+                        stories_fallback_dir=base_dir,
+                        story_count=story_count,
+                        review=review,
+                        approve=approve,
+                        runners=active_runners,
+                    )
+                    if log_ctx is not None:
+                        log_ctx["items_count"] = len(script.beats)
+                        log_ctx["output_path"] = arts.get("script")
+                        log_ctx["details"] = {
+                            "stories_used": len(script.stories_used),
+                            "approved": script.approved,
+                        }
+                    result.executed_stages.append(stage)
+                    result.artifacts.update(arts)
+                    if target == "all" and not script.approved and not allow_unapproved:
+                        result.halted_for_approval = True
+                        if log_cm is not None:
+                            log_cm.__exit__(None, None, None)
+                            log_cm = None
+                        if run_log is not None and run_id is not None:
+                            run_log.finish_run(
+                                run_id,
+                                status="halted_for_approval",
+                                halted_for_approval=True,
+                            )
+                        print(
+                            "[pipeline] Halted at Stage 2 human review gate "
+                            "(approved=False). Review with:\n"
+                            f"  python -m src.scriptwriter --review "
+                            f"--date {ep_date_str}"
+                        )
+                        return result
+                    continue
+                elif stage == "tts":
+                    arts = _run_tts(
+                        active_cfg,
+                        episode_dir,
+                        allow_unapproved=allow_unapproved,
+                        allow_english=allow_english,
+                        force_tts=force_tts,
+                        runners=active_runners,
+                    )
+                elif stage == "visuals":
+                    arts = _run_visuals(
+                        active_cfg,
+                        episode_dir,
+                        allow_unapproved=allow_unapproved,
+                        runners=active_runners,
+                    )
+                elif stage == "render":
+                    arts = _run_render(
+                        active_cfg,
+                        episode_dir,
+                        music_path=music_path,
+                        preferred_encoder=preferred_encoder,
+                        thumbnail_layout=thumbnail_layout,
+                        allow_unapproved=allow_unapproved,
+                        runners=active_runners,
+                    )
+                elif stage == "social":
+                    arts = _run_social(
+                        active_cfg,
+                        episode_dir,
+                        music_path=music_path,
+                        preferred_encoder=preferred_encoder,
+                        allow_unapproved=allow_unapproved,
+                        runners=active_runners,
+                    )
+                elif stage == "qa":
+                    arts = _run_qa(
+                        active_cfg,
+                        episode_dir,
+                        allow_unapproved=allow_unapproved,
+                        allow_english=allow_english,
+                        runners=active_runners,
+                    )
+                elif stage == "upload":
+                    arts = _run_upload(
+                        active_cfg,
+                        episode_dir,
+                        schedule_upload=schedule_upload,
+                        publish_at_override=publish_at,
+                        dry_run=dry_run,
+                        allow_unapproved=allow_unapproved,
+                        allow_english=allow_english,
+                        runners=active_runners,
+                    )
+                else:  # pragma: no cover - guarded by Literal
+                    raise ValueError(f"Unknown stage: {stage!r}")
+                if log_ctx is not None:
+                    primary = arts.get("video") or next(iter(arts.values()), None)
+                    log_ctx["output_path"] = primary
+                    log_ctx["details"] = {"artifacts": sorted(arts.keys())}
+                result.executed_stages.append(stage)
+                result.artifacts.update(arts)
+            except BaseException as exc:
+                if log_cm is not None:
+                    log_cm.__exit__(type(exc), exc, exc.__traceback__)
+                    log_cm = None
+                raise
+            finally:
+                if log_cm is not None:
+                    log_cm.__exit__(None, None, None)
+    except BaseException as exc:
+        if run_log is not None and run_id is not None:
+            run_log.finish_run(run_id, status="failed", error_message=str(exc))
+        raise
 
-        result.executed_stages.append(stage)
-        result.artifacts.update(arts)
-
+    if run_log is not None and run_id is not None:
+        run_log.finish_run(run_id, status="success")
     return result
 
 
@@ -666,30 +737,32 @@ def main(argv: Optional[list[str]] = None) -> int:
     active_mode = args.mode or cfg.channel.channel.default_run_mode
     use_full_text = bool(args.full_text or active_mode == "production")
 
-    result = run_pipeline(
-        cfg,
-        target=target,
-        run_date=run_date,
-        style_preset=args.preset,  # type: ignore[arg-type]
-        output_dir=out_dir,
-        story_count=args.stories,
-        mode=args.mode,
-        fetch_full_text=use_full_text,
-        review=args.review,
-        approve=args.approve,
-        allow_unapproved=args.allow_unapproved,
-        allow_english=args.allow_english,
-        reuse_script=args.reuse_script,
-        force_tts=args.force_tts,
-        music_path=music,
-        preferred_encoder=args.encoder,  # type: ignore[arg-type]
-        thumbnail_layout=args.thumbnail_layout,  # type: ignore[arg-type]
-        run_social=args.social,
-        run_qa=args.qa,
-        schedule_upload=args.schedule_upload,
-        publish_at=args.publish_at,
-        dry_run=args.dry_run,
-    )
+    with RunLogDB(cfg.project_root / DEFAULT_LOG_DB_REL) as run_log:
+        result = run_pipeline(
+            cfg,
+            target=target,
+            run_date=run_date,
+            style_preset=args.preset,  # type: ignore[arg-type]
+            output_dir=out_dir,
+            story_count=args.stories,
+            mode=args.mode,
+            fetch_full_text=use_full_text,
+            review=args.review,
+            approve=args.approve,
+            allow_unapproved=args.allow_unapproved,
+            allow_english=args.allow_english,
+            reuse_script=args.reuse_script,
+            force_tts=args.force_tts,
+            music_path=music,
+            preferred_encoder=args.encoder,  # type: ignore[arg-type]
+            thumbnail_layout=args.thumbnail_layout,  # type: ignore[arg-type]
+            run_social=args.social,
+            run_qa=args.qa,
+            schedule_upload=args.schedule_upload,
+            publish_at=args.publish_at,
+            dry_run=args.dry_run,
+            run_log=run_log,
+        )
     return 2 if result.halted_for_approval else 0
 
 

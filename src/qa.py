@@ -426,9 +426,9 @@ def check_loudness_range(
         errors.append(
             f"Audio true peak {metrics.true_peak_dbfs:.1f} dBFS clips above 0.0"
         )
-    elif metrics.true_peak_dbfs > target_peak + 0.5:
+    elif metrics.true_peak_dbfs > target_peak:
         warnings.append(
-            f"True peak {metrics.true_peak_dbfs:.1f} dBFS slightly above "
+            f"True peak {metrics.true_peak_dbfs:.1f} dBFS above "
             f"target {target_peak:.1f} dBFS"
         )
 

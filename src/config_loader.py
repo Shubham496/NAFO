@@ -228,6 +228,7 @@ class VideoConfig(BaseModel):
     beat_max_sec: float = Field(gt=0)
     ken_burns_zoom: float = Field(ge=1.0, le=2.0)
     caption_style: Literal["karaoke_magenta_pill", "bottom_bar"]
+    skip_intro_card: bool = False
 
     @model_validator(mode="after")
     def _check_ranges(self) -> VideoConfig:

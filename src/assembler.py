@@ -254,6 +254,8 @@ def mix_episode_audio(
     output_wav.parent.mkdir(parents=True, exist_ok=True)
     dur = target_duration_sec or probe_audio_duration(narration_wav)
 
+    tp_headroom = min(audio_cfg.true_peak_db, -1.5)
+    limiter = "alimiter=limit=-1.2dB:attack=5:release=50:level=disabled"
     if music_path is not None and music_path.is_file():
         fc = (
             "[0:a]asplit=2[sp_key][sp_mix];"
@@ -263,7 +265,7 @@ def mix_episode_audio(
             "attack=40:release=350[ducked];"
             "[sp_mix][ducked]amix=inputs=2:duration=first:normalize=0,"
             f"loudnorm=I={audio_cfg.target_lufs:.1f}:"
-            f"TP={audio_cfg.true_peak_db:.1f}:LRA=7,aresample=44100[aout]"
+            f"TP={tp_headroom:.1f}:LRA=7,aresample=44100,{limiter}[aout]"
         )
         cmd = [
             ffmpeg_exe,
@@ -287,7 +289,7 @@ def mix_episode_audio(
     else:
         af = (
             f"loudnorm=I={audio_cfg.target_lufs:.1f}:"
-            f"TP={audio_cfg.true_peak_db:.1f}:LRA=7,aresample=44100"
+            f"TP={tp_headroom:.1f}:LRA=7,aresample=44100,{limiter}"
         )
         cmd = [
             ffmpeg_exe,
@@ -477,78 +479,111 @@ def _render_split_left_overlay(
         fill=theme.rgba("accent_primary", 255),
     )
 
-    pad = max(32, int(round(64 * sx)))
+    pad = max(36, int(round(72 * sx)))
     max_text_w = half_w - pad * 2 - 12
+    badge_y = max(32, int(round(60 * sy)))
+    badge_h = max(34, int(round(52 * sy)))
     _draw_brand_badge(
         draw,
         theme,
         pad,
-        max(28, int(round(58 * sy))),
-        beat.category or "VERIFIED BRIEF",
-        badge_h=max(32, int(round(48 * sy))),
+        badge_y,
+        (beat.category or "NEWS").upper(),
+        badge_h=badge_h,
     )
 
-    chapter = (beat.chapter_title or "").strip()
-    y_cursor = int(round(152 * sy))
-    if chapter:
-        ch_font = theme.font("mono", max(16, int(round(24 * sy))))
-        for line in _wrap_text(draw, chapter.upper(), ch_font, max_text_w, max_lines=2):
-            draw.text(
-                (pad, y_cursor),
-                line,
-                font=ch_font,
-                fill=theme.rgba("accent_primary", 255),
-            )
-            y_cursor += max(22, int(round(34 * sy)))
-        y_cursor += max(10, int(round(18 * sy)))
+    # High-contrast white source strip anchored above bottom accent bar.
+    src_font_size = max(18, int(round(30 * sy)))
+    src_font = theme.font("headline", src_font_size)
+    src_pad_v = max(10, int(round(16 * sy)))
+    src_pad_h = max(14, int(round(22 * sx)))
+    src_box_h = (
+        draw.textbbox((0, 0), "Ag", font=src_font)[3]
+        - draw.textbbox((0, 0), "Ag", font=src_font)[1]
+    ) + src_pad_v * 2
+    src_bottom = height - bar_h - max(24, int(round(44 * sy)))
+    src_top = src_bottom - src_box_h
+    draw.rectangle(
+        [(pad, src_top), (half_w - pad - div_w, src_bottom)],
+        fill=theme.rgba("highlight_bar", 255),
+    )
+    draw.text(
+        (pad + src_pad_h, src_top + src_box_h // 2),
+        beat.on_screen_source.strip(),
+        font=src_font,
+        fill=theme.rgba("text_on_light", 255),
+        anchor="lm",
+    )
 
-    if is_stat and beat.stat_value:
+    avail_top = badge_y + badge_h + max(32, int(round(56 * sy)))
+    avail_bottom = src_top - max(32, int(round(56 * sy)))
+    avail_h = max(120, avail_bottom - avail_top)
+
+    has_numeric_stat = bool(
+        beat.stat_value and any(c.isdigit() for c in beat.stat_value)
+    )
+    if is_stat and has_numeric_stat and beat.stat_value:
         display_stat = format_stat_value_with_context(
             beat.stat_value, beat.stat_label
         ).upper()
-        val_size = max(64, int(round(116 * sy)))
+        val_size = max(72, int(round(148 * sy)))
         val_font = theme.font("display", val_size)
         while (
-            val_size > 48 and draw.textlength(display_stat, font=val_font) > max_text_w
+            val_size > 56 and draw.textlength(display_stat, font=val_font) > max_text_w
         ):
             val_size -= 6
             val_font = theme.font("display", val_size)
+        lbl_size = max(28, int(round(50 * sy)))
+        lbl_font = theme.font("headline", lbl_size)
+        lbl_lines = (
+            _wrap_text(draw, beat.stat_label.strip(), lbl_font, max_text_w, max_lines=3)
+            if beat.stat_label
+            else []
+        )
+        note_text = (beat.stat_note or "").strip()
+        note_size = max(22, int(round(34 * sy)))
+        note_font = theme.font("body", note_size)
+        note_lines = (
+            _wrap_text(draw, note_text, note_font, max_text_w, max_lines=3)
+            if note_text
+            else []
+        )
+        block_h = (
+            int(val_size * 1.12)
+            + (len(lbl_lines) * int(lbl_size * 1.18) + 20 if lbl_lines else 0)
+            + (len(note_lines) * int(note_size * 1.24) + 18 if note_lines else 0)
+        )
+        y_cursor = avail_top + max(0, (avail_h - block_h) // 2)
         draw.text(
-            (pad, y_cursor + int(round(10 * sy))),
+            (pad, y_cursor),
             display_stat,
             font=val_font,
             fill=theme.rgba("accent_primary", 255),
         )
-        y_cursor += int(round((val_size + 34) * 1.05))
-        if beat.stat_label:
-            lbl_font = theme.font("headline", max(26, int(round(44 * sy))))
-            for line in _wrap_text(
-                draw, beat.stat_label.strip(), lbl_font, max_text_w, max_lines=3
-            ):
-                draw.text(
-                    (pad, y_cursor),
-                    line,
-                    font=lbl_font,
-                    fill=theme.rgba("text_primary", 255),
-                )
-                y_cursor += max(34, int(round(56 * sy)))
-        if beat.stat_note:
-            y_cursor += int(round(16 * sy))
-            note_font = theme.font("emphasis_italic", max(20, int(round(32 * sy))))
-            for line in _wrap_text(
-                draw, beat.stat_note.strip(), note_font, max_text_w, max_lines=3
-            ):
+        y_cursor += int(val_size * 1.12) + (20 if lbl_lines else 0)
+        for line in lbl_lines:
+            draw.text(
+                (pad, y_cursor),
+                line,
+                font=lbl_font,
+                fill=theme.rgba("text_primary", 255),
+            )
+            y_cursor += int(lbl_size * 1.18)
+        if note_lines:
+            y_cursor += 18
+            for line in note_lines:
                 draw.text(
                     (pad, y_cursor),
                     line,
                     font=note_font,
                     fill=theme.rgba("text_muted", 255),
                 )
-                y_cursor += max(28, int(round(44 * sy)))
+                y_cursor += int(note_size * 1.24)
     else:
         hl_text = (beat.on_screen_text or beat.chapter_title or "").strip().upper()
-        hl_font = theme.font("headline", max(28, int(round(48 * sy))))
-        hl_lines = _wrap_text(draw, hl_text, hl_font, max_text_w - 24, max_lines=4)
+        hl_size = max(34, int(round(58 * sy)))
+        hl_font = theme.font("headline", hl_size)
+        hl_lines = _wrap_text(draw, hl_text, hl_font, max_text_w - 28, max_lines=4)
         bar_rgb = theme.rgb("highlight_bar")
         fg_rgb = hex_to_rgb(
             best_contrast_text(
@@ -557,35 +592,53 @@ def _render_split_left_overlay(
                 theme.palette.text_on_light,
             )
         )
+        hl_pad_y = max(8, int(round(12 * sy)))
+        hl_gap = max(10, int(round(16 * sy)))
+        sample_box = draw.textbbox((0, 0), "Ag", font=hl_font)
+        hl_line_h = max(28, (sample_box[3] - sample_box[1]) + hl_pad_y * 2)
+        hl_block_h = len(hl_lines) * (hl_line_h + hl_gap) - hl_gap if hl_lines else 0
+
+        # Show one useful distinct fact from stat_note only (never repeat chapter).
+        fact_text = (beat.stat_note or "").strip()
+        show_fact = bool(
+            fact_text
+            and fact_text.lower() != hl_text.lower()
+            and fact_text.lower() != (beat.chapter_title or "").strip().lower()
+        )
+        fact_size = max(22, int(round(36 * sy)))
+        fact_font = theme.font("body", fact_size)
+        fact_lines = (
+            _wrap_text(draw, fact_text, fact_font, max_text_w, max_lines=3)
+            if show_fact
+            else []
+        )
+        fact_block_h = (
+            (28 + len(fact_lines) * int(fact_size * 1.24)) if fact_lines else 0
+        )
+        y_cursor = avail_top + max(0, (avail_h - (hl_block_h + fact_block_h)) // 2)
         y_cursor = _draw_highlight_strips(
             draw,
             hl_lines,
             pad,
-            max(y_cursor + int(round(24 * sy)), int(round(260 * sy))),
+            y_cursor,
             hl_font,
             bar_rgb,
             fg_rgb,
-            pad_x=max(10, int(round(18 * sx))),
-            pad_y=max(6, int(round(10 * sy))),
-            gap=max(8, int(round(14 * sy))),
+            pad_x=max(12, int(round(20 * sx))),
+            pad_y=hl_pad_y,
+            gap=hl_gap,
         )
-        if chapter and chapter.lower() not in hl_text.lower():
-            sub_font = theme.font("body", max(20, int(round(32 * sy))))
-            for line in _wrap_text(draw, chapter, sub_font, max_text_w, max_lines=2):
+        if fact_lines:
+            y_cursor += 16
+            for line in fact_lines:
                 draw.text(
-                    (pad, y_cursor + int(round(20 * sy))),
+                    (pad, y_cursor),
                     line,
-                    font=sub_font,
-                    fill=theme.rgba("text_muted", 255),
+                    font=fact_font,
+                    fill=theme.rgba("text_primary", 235),
                 )
-                y_cursor += max(28, int(round(44 * sy)))
+                y_cursor += int(fact_size * 1.24)
 
-    draw.text(
-        (pad, height - max(40, int(round(68 * sy)))),
-        beat.on_screen_source.upper(),
-        font=theme.font("mono", max(14, int(round(22 * sy)))),
-        fill=theme.rgba("text_muted", 255),
-    )
     _draw_horizontal_gradient(
         img,
         (0, height - bar_h, width, height),
@@ -755,14 +808,14 @@ def render_chapter_segment(
 
     inputs: list[str] = []
     filters: list[str] = []
-    clip_labels: list[str] = []
-    clip_durs: list[float] = []
+    base_labels: list[str] = []
+    overlay_labels: list[str] = []
     next_in_idx = 0
 
     for idx, slot in enumerate(chapter_slots):
         is_last = idx == len(chapter_slots) - 1
-        dur = slot.slot_duration_sec + (xfade_sec if not is_last else 0.0)
-        clip_durs.append(dur)
+        base_dur = slot.slot_duration_sec + (xfade_sec if not is_last else 0.0)
+        ov_dur = slot.slot_duration_sec
         beat = slot.beat
         vis_path = Path(slot.timing.visual_asset.local_path)
         if not vis_path.is_file():
@@ -789,7 +842,7 @@ def render_chapter_segment(
         if is_zoompan:
             inputs.extend(["-i", str(vis_path)])
         else:
-            inputs.extend(_loop_image_args(vis_path, dur, fps))
+            inputs.extend(_loop_image_args(vis_path, base_dur, fps))
         base_idx = next_in_idx
         next_in_idx += 1
 
@@ -813,7 +866,7 @@ def render_chapter_segment(
                 base_idx,
                 base_lbl,
                 motion,
-                dur,
+                base_dur,
                 fps,
                 width,
                 height,
@@ -823,7 +876,10 @@ def render_chapter_segment(
                 pad_x=pad_x,
             )
         )
+        base_labels.append(base_lbl)
 
+        # Build hard-cut overlay track separately so text NEVER crossfades over text.
+        ov_out = f"ovc{idx}"
         if is_split_16x9:
             ov_path = _render_split_left_overlay(
                 beat,
@@ -832,17 +888,13 @@ def render_chapter_segment(
                 theme,
                 render_dir / f"{beat.beat_id}_left.png",
             )
-            inputs.extend(_loop_image_args(ov_path, dur, fps))
+            inputs.extend(_loop_image_args(ov_path, ov_dur, fps))
             ov_idx = next_in_idx
             next_in_idx += 1
-            out_lbl = f"v{idx}"
             filters.append(
-                f"[{base_lbl}]format=rgba[br{idx}];"
-                f"[{ov_idx}:v]format=rgba[ov{idx}];"
-                f"[br{idx}][ov{idx}]overlay=x=0:y=0:shortest=1,"
-                f"format=yuv420p[{out_lbl}]"
+                f"[{ov_idx}:v]scale={width}:{height},format=rgba,"
+                f"fps={fps},setpts=PTS-STARTPTS[{ov_out}]"
             )
-            clip_labels.append(out_lbl)
         elif is_stock_photo:
             ov_path = _render_lower_third_overlay(
                 beat,
@@ -852,59 +904,82 @@ def render_chapter_segment(
                 theme,
                 render_dir / f"{beat.beat_id}_overlay.png",
             )
-            inputs.extend(_loop_image_args(ov_path, dur, fps))
+            inputs.extend(_loop_image_args(ov_path, ov_dur, fps))
             ov_idx = next_in_idx
             next_in_idx += 1
-            out_lbl = f"v{idx}"
-            slide_y = f"if(lt(t,{slide_sec:.2f})," f"240-240*(t/{slide_sec:.2f}),0)"
+            slide_y = f"if(lt(t,{slide_sec:.2f}),240-240*(t/{slide_sec:.2f}),0)"
             filters.append(
-                f"[{base_lbl}]format=rgba[br{idx}];"
+                f"color=c=black@0.0:s={width}x{height}:d={ov_dur:.4f}:r={fps},"
+                f"format=rgba[tr{idx}];"
                 f"[{ov_idx}:v]format=rgba[ov{idx}];"
-                f"[br{idx}][ov{idx}]overlay=x=0:y='{slide_y}':shortest=1,"
-                f"format=yuv420p[{out_lbl}]"
+                f"[tr{idx}][ov{idx}]overlay=x=0:y='{slide_y}':shortest=1,"
+                f"format=rgba,setpts=PTS-STARTPTS[{ov_out}]"
             )
-            clip_labels.append(out_lbl)
         elif beat.visual_type == "stat_card":
+            inputs.extend(_loop_image_args(vis_path, ov_dur, fps))
+            card_idx = next_in_idx
+            next_in_idx += 1
             bar_path = _render_stat_accent_bar(
                 theme, width, render_dir / f"{beat.beat_id}_bar.png"
             )
-            inputs.extend(_loop_image_args(bar_path, dur, fps))
+            inputs.extend(_loop_image_args(bar_path, ov_dur, fps))
             bar_idx = next_in_idx
             next_in_idx += 1
             bar_w = max(240, int(width * 0.56))
             target_x = (width - bar_w) // 2
             target_y = 1090 if script.style_preset == "mews_9x16" else 900
-            out_lbl = f"v{idx}"
             x_expr = (
                 f"if(lt(t,{stat_ramp_sec:.2f}),"
                 f"-{bar_w}+({target_x + bar_w})*(t/{stat_ramp_sec:.2f}),{target_x})"
             )
             filters.append(
-                f"[{base_lbl}]format=rgba[br{idx}];"
+                f"[{card_idx}:v]scale={width}:{height}:"
+                f"force_original_aspect_ratio=increase,crop={width}:{height},"
+                f"format=rgba,fps={fps},setpts=PTS-STARTPTS[cr{idx}];"
                 f"[{bar_idx}:v]format=rgba[sb{idx}];"
-                f"[br{idx}][sb{idx}]overlay=x='{x_expr}':y={target_y}:shortest=1,"
-                f"format=yuv420p[{out_lbl}]"
+                f"[cr{idx}][sb{idx}]overlay=x='{x_expr}':y={target_y}:shortest=1,"
+                f"format=rgba,setpts=PTS-STARTPTS[{ov_out}]"
             )
-            clip_labels.append(out_lbl)
         else:
-            out_lbl = f"v{idx}"
-            filters.append(f"[{base_lbl}]format=yuv420p[{out_lbl}]")
-            clip_labels.append(out_lbl)
+            inputs.extend(_loop_image_args(vis_path, ov_dur, fps))
+            card_idx = next_in_idx
+            next_in_idx += 1
+            filters.append(
+                f"[{card_idx}:v]scale={width}:{height}:"
+                f"force_original_aspect_ratio=increase,crop={width}:{height},"
+                f"format=rgba,fps={fps},setpts=PTS-STARTPTS[{ov_out}]"
+            )
+        overlay_labels.append(ov_out)
 
-    if len(clip_labels) == 1:
-        filters.append(f"[{clip_labels[0]}]setpts=PTS-STARTPTS[vout]")
+    # Crossfade ONLY the base photo/background layer.
+    if len(base_labels) == 1:
+        filters.append(f"[{base_labels[0]}]setpts=PTS-STARTPTS,format=rgba[base_xf]")
     else:
-        prev_lbl = clip_labels[0]
+        prev_lbl = base_labels[0]
         cum_offset = chapter_slots[0].slot_duration_sec
-        for idx in range(1, len(clip_labels)):
-            next_lbl = clip_labels[idx]
-            out_lbl = "vout" if idx == len(clip_labels) - 1 else f"xf{idx}"
+        for idx in range(1, len(base_labels)):
+            next_lbl = base_labels[idx]
+            out_lbl = "base_xf" if idx == len(base_labels) - 1 else f"xf{idx}"
+            xf_name = f"[{out_lbl}]"
             filters.append(
                 f"[{prev_lbl}][{next_lbl}]xfade=transition=fade:"
-                f"duration={xfade_sec:.4f}:offset={cum_offset:.4f}[{out_lbl}]"
+                f"duration={xfade_sec:.4f}:offset={cum_offset:.4f}{xf_name}"
             )
             prev_lbl = out_lbl
             cum_offset += chapter_slots[idx].slot_duration_sec
+        filters[-1] = filters[-1].replace("[base_xf]", ",format=rgba[base_xf]")
+
+    # Hard-cut concatenate the text/card overlay layer with zero crossfade.
+    if len(overlay_labels) == 1:
+        filters.append(f"[{overlay_labels[0]}]setpts=PTS-STARTPTS[ov_cat]")
+    else:
+        cat_in = "".join(f"[{lbl}]" for lbl in overlay_labels)
+        filters.append(
+            f"{cat_in}concat=n={len(overlay_labels)}:v=1:a=0,"
+            "setpts=PTS-STARTPTS[ov_cat]"
+        )
+
+    filters.append("[base_xf][ov_cat]overlay=x=0:y=0:shortest=1,format=yuv420p[vout]")
 
     filter_graph = ";".join(filters)
     (render_dir / f"chapter_{chapter_idx:02d}_filter.txt").write_text(

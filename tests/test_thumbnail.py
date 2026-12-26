@@ -124,9 +124,7 @@ def _build_episode_fixture(
             total_duration_sec=sum(t.duration_sec for t in timings),
             beats=timings,
         )
-        manifest_path.write_text(
-            manifest.model_dump_json(indent=2), encoding="utf-8"
-        )
+        manifest_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
     return script_path, manifest_path
 
 
@@ -158,9 +156,9 @@ def test_collage_thumbnail_generation_and_manifest_update(tmp_path: Path) -> Non
         bl = img.getpixel((180, 600))
         br = img.getpixel((1100, 600))
         assert tr != bl and bl != br and tr != br
-        # Central banner dark backdrop contrasts strongly against corner brightness.
+        # Central banner (#0C1747 navy) contrasts strongly against corner brightness.
         banner_bg = img.getpixel((160, 360))
-        assert max(banner_bg) < 40
+        assert max(banner_bg) < 80
 
 
 def test_hero_thumbnail_fallback_and_mews_preset(tmp_path: Path) -> None:

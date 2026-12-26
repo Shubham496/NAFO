@@ -600,19 +600,25 @@ def publish_due_items(
     now_utc: Optional[datetime] = None,
     cleanup_r2: bool = True,
     dry_run: bool = False,
+    max_per_run: Optional[int] = None,
     http_client: Optional[httpx.Client] = None,
     poll_interval_sec: float = _VIDEO_POLL_INTERVAL_SEC,
 ) -> tuple[SocialQueue, int, int]:
     """Publish every queued Instagram item whose ``scheduled_at_utc <= now_utc``.
 
+    Saves the queue to R2 immediately after each item finishes so a timeout or
+    crash mid-batch never causes an already-published post to be re-published.
     Returns ``(updated_queue, published_count, failed_count)``.
     """
     current = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     queue = r2.load_queue(queue_key)
     published_count = 0
     failed_count = 0
+    processed_count = 0
 
     for item in queue.items:
+        if max_per_run is not None and processed_count >= max_per_run:
+            break
         if item.ig_status != "queued":
             continue
         due_at = datetime.fromisoformat(item.scheduled_at_utc).astimezone(timezone.utc)
@@ -620,6 +626,7 @@ def publish_due_items(
             continue
         if dry_run:
             print(f"[DRY-RUN] Would publish IG {item.item_id} ({item.title})")
+            processed_count += 1
             continue
         try:
             creation_id, media_id = publish_instagram_item(
@@ -634,6 +641,9 @@ def publish_due_items(
             item.ig_error = None
             item.published_at_utc = current.isoformat()
             published_count += 1
+            # Persist each published item immediately to prevent duplicate posts
+            # if a later item times out or crashes the runner.
+            r2.save_queue(queue, queue_key)
             if cleanup_r2:
                 # Delete staged media once IG ingests it to stay within R2 free tier.
                 for key in item.r2_keys:
@@ -642,10 +652,9 @@ def publish_due_items(
             item.ig_status = "failed"
             item.ig_error = str(exc)
             failed_count += 1
+            r2.save_queue(queue, queue_key)
+        processed_count += 1
 
-    # Avoid rewriting R2 queue when nothing changed so GitHub Actions stays quiet.
-    if not dry_run and (published_count or failed_count):
-        r2.save_queue(queue, queue_key)
     return queue, published_count, failed_count
 
 
@@ -746,6 +755,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Publish queued Instagram items whose scheduled time has arrived.",
     )
     pub.add_argument("--queue-key", default=DEFAULT_QUEUE_KEY)
+    pub.add_argument(
+        "--max-per-run",
+        type=int,
+        default=None,
+        help="Optional cap on due items processed per run (e.g. 1).",
+    )
     pub.add_argument("--no-cleanup", action="store_true")
     pub.add_argument("--dry-run", action="store_true")
     return parser
@@ -765,6 +780,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             queue_key=args.queue_key,
             cleanup_r2=not args.no_cleanup,
             dry_run=args.dry_run,
+            max_per_run=args.max_per_run,
         )
         print(f"Instagram publish-due finished: published={published}, failed={failed}")
         return 1 if failed else 0

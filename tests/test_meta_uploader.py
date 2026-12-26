@@ -274,6 +274,93 @@ def test_publish_due_items_publishes_only_due_and_cleans_r2(tmp_path: Path) -> N
     assert persisted.items[0].ig_status == "published"
 
 
+def test_publish_due_items_saves_per_item_and_respects_max_per_run(
+    tmp_path: Path,
+) -> None:
+    """Prevent duplicate publishes on mid-batch crash and allow paced catch-up."""
+    export = _make_export(tmp_path)
+    queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+        step_minutes=10,
+    )
+    for idx, item in enumerate(queue.items):
+        item.ig_status = "queued"
+        item.r2_keys = [f"social/item_{idx}.bin"]
+        item.public_urls = [
+            f"https://cdn.example.com/item_{idx}.bin",
+        ]
+
+    store: dict[str, bytes] = {
+        DEFAULT_QUEUE_KEY: queue.model_dump_json().encode("utf-8"),
+    }
+    put_calls = 0
+
+    def r2_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal put_calls
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            if key not in store:
+                return httpx.Response(404)
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            put_calls += 1
+            store[key] = request.content
+            return httpx.Response(200)
+        if request.method == "DELETE":
+            store.pop(key, None)
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+    def meta_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"status_code": "FINISHED"})
+        if request.url.path.endswith("/media_publish"):
+            return httpx.Response(200, json={"id": "ig_live"})
+        return httpx.Response(200, json={"id": "ig_c"})
+
+    r2 = R2Client(
+        R2Config(
+            endpoint_url="https://acct.r2.cloudflarestorage.com",
+            access_key_id="AK",
+            secret_access_key="SK",
+            bucket_name="my-bucket",
+            public_base_url="https://cdn.example.com",
+        ),
+        client=httpx.Client(transport=httpx.MockTransport(r2_handler)),
+    )
+    meta = MetaConfig(ig_user_id="67890", page_access_token="tok")
+    now = datetime(2026, 12, 24, 4, 0, tzinfo=timezone.utc)
+
+    # First run with max_per_run=1 publishes only the first overdue item.
+    updated, published, failed = publish_due_items(
+        meta,
+        r2,
+        now_utc=now,
+        max_per_run=1,
+        http_client=httpx.Client(transport=httpx.MockTransport(meta_handler)),
+        poll_interval_sec=0.0,
+    )
+    assert published == 1
+    assert failed == 0
+    assert put_calls == 1
+    assert updated.items[0].ig_status == "published"
+    assert updated.items[1].ig_status == "queued"
+
+    # Full run publishes the remaining overdue item and saves immediately again.
+    updated, published, failed = publish_due_items(
+        meta,
+        r2,
+        now_utc=now,
+        http_client=httpx.Client(transport=httpx.MockTransport(meta_handler)),
+        poll_interval_sec=0.0,
+    )
+    assert published == 1
+    assert failed == 0
+    assert put_calls == 2
+    assert updated.items[1].ig_status == "published"
+
+
 def test_social_publish_workflow_installs_pillow() -> None:
     """Regression guard: src.config_loader imports src.theme (PIL)."""
     wf = (

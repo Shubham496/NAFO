@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 54] - 2026-12-26 (Hard-Cut Card Boundaries, Cobalt Stat Bar Fix & Local Filename Relevance Guard)
+- **Feature Added / Modified**:
+  - Updated `render_chapter_segment` in [`src/assembler.py`](src/assembler.py) to normalize base clips (`format=rgba,setsar=1,settb=AVTB,setpts=PTS-STARTPTS`) and run `xfade` **only** between adjacent photo beats (`base_has_photo[idx - 1] and base_has_photo[idx]`); transitions touching a full-screen `local_card` now hard-cut via `concat=n=2:v=1:a=0` with zero `pad_xf` overlap so baked card text (e.g. `"$105 Billion"`) never ghosts across the next beat's photo panel.
+  - Disabled the legacy animated yellow `_render_stat_accent_bar` overlay on `nafo_cobalt_redesign` in [`src/assembler.py`](src/assembler.py) (`theme.name != "nafo_cobalt_redesign"`), removing the strikethrough over `stat_note` on 9:16 Reel `#7` and the floating bar on 16:9 `stat_card`s / downgraded `beat_17`.
+  - Updated `_filter_local_records` in [`src/visuals.py`](src/visuals.py) to stop scoring legacy mislabeled `filename`/`query_history` tokens once `tags` or `description` exist, and added an `india/indian` civic/flag vs. explicit US landmark/flag rule to `_SUBTYPE_CONFLICT_RULES`.
+  - Updated [`tests/test_assembler.py`](tests/test_assembler.py) (`ch1` card boundaries use `concat`, no `_bar.png`) and added `test_local_filename_cannot_spoof_relevance_when_tags_or_desc_exist` in [`tests/test_visuals.py`](tests/test_visuals.py) (`13 passed`; `flake8` and `black` clean).
+  - Archived `[Entry 40]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/assembler.py`, `src/visuals.py`, `tests/test_assembler.py`, `tests/test_visuals.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (filter-graph transition logic and local stock scoring tightened only).
+- **Bugs Fixed**: Eliminated `b39 -> b40` `"llion"` `xfade` ghosting, 9:16 `stat_card` yellow divider strikethrough, and filename-spoofed local stock matches (`b52` handcuffs for cyber analyst, `b30` US *Milford Police HQ* for Indian platform laws).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 53] - 2026-12-26 (`media_files` SQL Table, Attribution Credits & Episode Indexer)
 - **Feature Added / Modified**:
   - Extended [`src/run_log.py`](src/run_log.py) (`logs/run_logs.db`) with the `media_files` table (file path, type, MIME, extension, size, duration, dimensions, codec, sample rate, `thumbnail_path`, provider, license, `source_url`, `attribution_text`, `credit_required`, `approved`), 4 indexes, and the `v_episode_media_overview` view.

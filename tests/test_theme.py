@@ -120,6 +120,11 @@ def test_generate_brand_assets_creates_expected_dimensions(tmp_path: Path) -> No
 
     outputs = generate_brand_assets(theme_cfg, project_root=tmp_path)
     assert set(outputs) == {
+        "logo",
+        "logo_light",
+        "logo_navy",
+        "logo_transparent_white",
+        "logo_transparent_dark",
         "logo_badge",
         "frame_16x9",
         "frame_9x16",
@@ -128,6 +133,12 @@ def test_generate_brand_assets_creates_expected_dimensions(tmp_path: Path) -> No
     for path in outputs.values():
         assert path.is_file()
 
+    with Image.open(outputs["logo"]) as im_logo:
+        assert im_logo.size == (640, 200)
+        assert im_logo.mode == "RGBA"
+    with Image.open(outputs["logo_transparent_dark"]) as im_td:
+        assert im_td.size == (640, 200)
+        assert im_td.getpixel((0, 0))[3] == 0
     with Image.open(outputs["frame_16x9"]) as im_16:
         assert im_16.size == (1920, 1080)
         assert im_16.mode == "RGBA"

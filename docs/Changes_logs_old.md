@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 52] - 2026-12-26 (SQLite Run & Activity Log Table — `src/run_log.py`)
+- **Feature Added / Modified**:
+  - Added [`src/run_log.py`](src/run_log.py) with stdlib `sqlite3` schema (`logs/run_logs.db`, git-ignored under `logs/`): `pipeline_runs`, `activity_logs`, 6 indexes, and `v_stage_timing_summary` view, plus `RunLogDB`, `track_action` context manager, `get_git_short_sha`, and CLI (`init`, `runs`, `logs`, `summary`, `log`).
+  - Wired optional `run_log: Optional[RunLogDB] = None` into `run_pipeline` in [`src/pipeline.py`](src/pipeline.py) and enabled it by default in CLI `main()` so every real pipeline run and stage records start/end timestamps, duration, status, error info, item count, primary artifact size, and git commit SHA.
+  - Added unit tests in [`tests/test_run_log.py`](tests/test_run_log.py), initialized `logs/run_logs.db`, updated [`GUIDE.md`](GUIDE.md), and archived `[Entry 38]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/run_log.py`, `src/pipeline.py`, `tests/test_run_log.py`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New optional `run_log` & `triggered_by` kwargs on `run_pipeline`; CLI runs write to `logs/run_logs.db`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 51] - 2026-12-26 (Mandatory Lowest-Token AI Video Review Policy)
 - **Feature Added / Modified**:
   - Added `AGENTS.md` TL;DR #10 and Rule #22 mandating pre-handoff AI visual review of every generated video using the lowest-token strategy verified against official Gemini API tokenization docs (`tokens.md`, `media-resolution.md`): beat-level `ffmpeg` keyframe contact sheets + transition boundaries + `thumbnail.png` + `qa_report.json` (~80–95% fewer visual tokens than 1 FPS full video), with `final.mp4` preferred over watching all `chapter_*.mp4` parts separately (same duration, extra overhead, no audio) and single `chapter_XX.mp4` reserved for targeted single-chapter re-checks.

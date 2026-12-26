@@ -374,6 +374,91 @@ def _draw_horizontal_gradient(
         draw.line([(x, y0), (x, y1 - 1)], fill=(*rgb, alpha))
 
 
+def render_wordmark_logo(
+    theme: ResolvedTheme,
+    output_path: Path,
+    *,
+    width: int = 640,
+    height: int = 200,
+    font_size: int = 112,
+    bg_hex: Optional[str] = None,
+    text_hex: Optional[str] = None,
+    square_hex: Optional[str] = None,
+) -> Path:
+    """Render flat ``NAFO ■`` wordmark logo matching ``docs/DESIGN_GUIDE.md``."""
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    bg = hex_to_rgba(bg_hex, 255) if bg_hex else (0, 0, 0, 0)
+    fg = hex_to_rgba(text_hex, 255) if text_hex else theme.rgba("text_primary", 255)
+    sq = (
+        hex_to_rgba(square_hex, 255)
+        if square_hex
+        else theme.rgba("accent_primary", 255)
+    )
+    img = Image.new("RGBA", (width, height), bg)
+    draw = ImageDraw.Draw(img)
+
+    wordmark = theme.brand.badge_text
+    font = theme.font("display", font_size)
+    sq_size = max(8, font_size // 2)
+    gap = max(4, font_size // 4)
+    text_box = draw.textbbox((0, 0), wordmark, font=font, anchor="lm")
+    text_w = text_box[2] - text_box[0]
+    total_w = text_w + gap + sq_size
+    start_x = (width - total_w) // 2 - text_box[0]
+    mid_y = height // 2
+    draw.text((start_x, mid_y), wordmark, font=font, fill=fg, anchor="lm")
+    sq_x = start_x + text_box[2] + gap
+    sq_y = (height - sq_size) // 2
+    draw.rectangle([(sq_x, sq_y), (sq_x + sq_size, sq_y + sq_size)], fill=sq)
+    img.save(output_path, format="PNG")
+    return output_path
+
+
+def render_logo_variants(theme: ResolvedTheme, brand_dir: Path) -> dict[str, Path]:
+    """Render solid and transparent NAFO wordmark PNG variants into ``brand_dir``."""
+    dark_text = theme.palette.text_on_light
+    primary_bg = theme.palette.accent_secondary
+    navy_bg = theme.palette.bg_dark
+    accent_sq = theme.palette.accent_primary
+    return {
+        "logo": render_wordmark_logo(
+            theme,
+            brand_dir / "logo.png",
+            bg_hex=primary_bg,
+            text_hex=theme.palette.text_primary,
+            square_hex=accent_sq,
+        ),
+        "logo_light": render_wordmark_logo(
+            theme,
+            brand_dir / "logo_light.png",
+            bg_hex=theme.palette.text_primary,
+            text_hex=dark_text,
+            square_hex=accent_sq,
+        ),
+        "logo_navy": render_wordmark_logo(
+            theme,
+            brand_dir / "logo_navy.png",
+            bg_hex=navy_bg,
+            text_hex=theme.palette.text_primary,
+            square_hex=accent_sq,
+        ),
+        "logo_transparent_white": render_wordmark_logo(
+            theme,
+            brand_dir / "logo_transparent_white.png",
+            bg_hex=None,
+            text_hex=theme.palette.text_primary,
+            square_hex=accent_sq,
+        ),
+        "logo_transparent_dark": render_wordmark_logo(
+            theme,
+            brand_dir / "logo_transparent_dark.png",
+            bg_hex=None,
+            text_hex=dark_text,
+            square_hex=accent_sq,
+        ),
+    }
+
+
 def render_logo_badge(theme: ResolvedTheme, output_path: Path) -> Path:
     """Render flat NAFO wordmark + signal yellow square badge PNG (transparent)."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -639,8 +724,8 @@ def render_theme_preview(
         width=1,
     )
     samples = [
-        ("DISPLAY", "display", 42, "INDIA-EU FTA SIGNED AT BRUSSELS", "accent_primary"),
-        ("HEADLINE", "headline", 32, "Fact-Checked Daily Briefing", "text_primary"),
+        ("DISPLAY", "display", 30, "INDIA-EU FTA SIGNED AT BRUSSELS", "accent_primary"),
+        ("HEADLINE", "headline", 30, "Fact-Checked Daily Briefing", "text_primary"),
         ("BODY", "body", 24, "Verified reporting with zero speculation.", "text_muted"),
         (
             "EMPHASIS",
@@ -683,13 +768,13 @@ def render_theme_preview(
     draw.text(
         (rx + 36, 616),
         "2 BILLION PEOPLE · 25% GLOBAL GDP",
-        font=active.font("display", 52),
+        font=active.font("display", 38),
         fill=active.rgb("accent_primary"),
     )
     draw.text(
         (rx + 36, 694),
-        "Verified scale in NAFO maroon stat callout card",
-        font=active.font("emphasis_italic", 28),
+        "Verified scale in NAFO stat callout card",
+        font=active.font("emphasis_italic", 26),
         fill=active.rgb("text_primary"),
     )
     draw.text(
@@ -1114,6 +1199,7 @@ def generate_brand_assets(
     brand_dir = root / "assets" / "brand"
     frames_dir = brand_dir / "frames"
     outputs = {
+        **render_logo_variants(resolved, brand_dir),
         "logo_badge": render_logo_badge(resolved, brand_dir / "logo_badge.png"),
         "frame_16x9": render_news_frame_16x9(
             resolved, frames_dir / "frame_news_16x9.png"

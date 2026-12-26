@@ -907,3 +907,30 @@ def test_local_filename_cannot_spoof_relevance_when_tags_or_desc_exist(
     assert (
         _filter_local_records([r2], "cyber security analyst working", stock_root) == []
     )
+
+
+def test_relevance_rejects_framing_words_and_missing_place_nouns() -> None:
+    """Framing noise ('close up') and missing place nouns must not spoof matches."""
+    duck = evaluate_candidate_relevance(
+        "electronic voting machine close up",
+        "mallard, duck, bird, animal, beak, bill, close up",
+        description="A close-up photograph of a male mallard duck with a yellow bill.",
+    )
+    assert duck.eligible is False
+
+    broom = evaluate_candidate_relevance(
+        "indian city municipal building",
+        "sweeper, broom, brush, bristle, cleaning, yellow, street, municipal",
+        description=(
+            "A close-up view of a yellow and black municipal street sweeper brush."
+        ),
+    )
+    assert broom.eligible is False
+    assert "structural building/place" in broom.reason
+
+    real_hall = evaluate_candidate_relevance(
+        "indian city municipal building",
+        "municipal, city hall, architecture, building, facade",
+        description="Exterior view of a municipal building facade.",
+    )
+    assert real_hall.eligible is True

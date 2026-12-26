@@ -5,6 +5,15 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 45] - 2026-12-23 (Instagram News and Explainer Channel Review)
+- **Feature Added / Modified**: Added a competitor and format review with recommendations for TubeProject Instagram exports.
+- **Files Affected**: docs/instagram_competitor_review.md, Changes_logs.md, docs/Changes_logs_old.md.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 45] - 2026-12-24 (Meta Graph API Scheduler & GitHub Actions IG Queue Worker)
 - **Feature Added / Modified**:
   - Added optional Meta Graph API & Cloudflare R2 config fields in [`src/config_loader.py`](src/config_loader.py) and placeholder keys in [`.env.example`](.env.example).

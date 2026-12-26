@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import logging
 import math
 from pathlib import Path
 from typing import Callable, Literal, Optional
@@ -23,6 +24,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.config_loader import AppConfig, load_config
 from src.stock_catalog import StockCatalog
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class VisualQaVerdict(BaseModel):
@@ -265,8 +268,14 @@ def run_visual_qa(
         return check_visual_with_gemini(
             image_path, query, on_screen_text, cfg, client=client
         )
-    except Exception:
+    except Exception as exc:
         # Fail open to passed pixel heuristics on transient API/429 outages.
+        _LOGGER.warning(
+            "Gemini visual QA failed for %s (%s: %s); falling back to heuristics",
+            image_path.name,
+            type(exc).__name__,
+            exc,
+        )
         return heuristic
 
 

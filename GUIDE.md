@@ -16,7 +16,7 @@
 
 **TubeProject** powers a daily automated YouTube briefing & Instagram Reels/Shorts news channel using the active **`nafo_cobalt_redesign`** identity (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `Archivo` fonts — copyright-safe stock visuals, fail-closed branded local cards, hard-cut overlays, and mandatory Hinglish/Hindi voiceover):
 - **6:00 PM**: Gather & deduplicate last-24h news from curated RSS/API feeds (`config/sources.yaml`).
-- **6:05–6:15 PM**: Generate fact-grounded batched beat script (`skip_intro_card: true` cold open) + human verification checkpoint.
+- **6:05–6:15 PM**: Generate fact-grounded batched beat script (`skip_intro_card: true` cold open, optional `english_text` per beat) + human verification checkpoint.
 - **6:15–6:35 PM**: Synthesize TTS narration (`gemini-3.8-flash-tts`), fetch copyright-safe stock images (strict relevance + Vision QA, fail-closed to `local_card`), render branded cards, and assemble `final.mp4` + captions + thumbnail via Pillow + `ffmpeg` (`-1.2 dB` true-peak limiter) while indexing run/media metadata into `logs/run_logs.db`.
 - **6:35–6:45 PM**: Mandatory AI pre-handoff review (lowest-token contact sheets + `thumbnail.png` + `qa_report.json`) -> Human QA sign-off.
 - **6:45–7:00 PM**: Upload early and schedule for **7:00 PM** release so YouTube HD processing finishes on time.
@@ -89,15 +89,15 @@ TubeProject/
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── theme.py                     # Theme palettes, font stack resolver & NAFO brand asset generator
-│   ├── schemas.py                   # Core Pydantic stage contracts (stories, script, manifest)
+│   ├── schemas.py                   # Core Pydantic stage contracts (stories, script + english_text, manifest)
 │   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
 │   ├── scriptwriter.py              # Stage 2: Fact-grounded batched script & metadata generation
 │   ├── tts.py                       # Stage 3: Pronunciation pass + Gemini TTS + ffprobe durations
-│   ├── visuals.py                   # Stage 4: Strict relevance stock resolver & fail-closed cards
-│   ├── cards.py                     # Stage 4: Pillow cobalt/navy stat, quote, split & key-points cards
+│   ├── visuals.py                   # Stage 4: Strict relevance stock resolver (filename/India-US guards) & fail-closed cards
+│   ├── cards.py                     # Stage 4: Pillow cobalt/navy cards (adaptive compact sizing with english_text)
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
-│   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, hard-cut overlays, limiter & final.mp4
+│   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, card hard-cuts, full-sentence english_text box, limiter & final.mp4
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
@@ -110,7 +110,7 @@ TubeProject/
 │   └── run_logs.db                  # pipeline_runs, activity_logs, media_files + summary views
 │
 ├── output/                          # Daily generated episode folders [GIT-IGNORED]
-│   ├── samples/                     # 15 verified style/format/voice prototypes (sample1..sample15)
+│   ├── samples/                     # 15 verified prototypes (sample1..sample15) + english_lines_test/ (16:9 & 9:16)
 │   └── YYYY-MM-DD/                  # Isolated workspace per daily run
 │       ├── stories.json             # Raw deduplicated news items from Stage 1
 │       ├── script.json              # Approved beat-by-beat script & source URLs

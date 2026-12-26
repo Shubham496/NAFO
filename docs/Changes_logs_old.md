@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 39] - 2026-12-19 (DP Silence-Valley Fix for Mid-Beat Cuts & 9:16 Card Rendering Fix)
+- **Feature Added / Modified**:
+  - Updated `split_pcm_by_dp_silences` in [`src/tts.py`](src/tts.py) to combine `+/-2` frame (`100ms`) and `+/-4` frame (`180ms`) energy windows with strong active-speech penalties (`300.0 * smooth_energy^2 + 120.0 * wide_energy^2`) and segment-span + global-target cost (`0.1 * seg_err + 0.3 * glob_err`), preventing slow beats from splitting at brief internal pauses across story boundaries (`02_49064f389592` `beat_05` no longer cuts mid-sentence after *"44 percent"*).
+  - Updated [`src/social_export.py`](src/social_export.py) (`export_story_short`) to render `mews_9x16` branded cards natively whenever `beat.visual_type != "stock_photo"` (fixing `stat_card`/`quote_card` beats inherited with `16:9` Unsplash photos) and lowered the `mews_9x16` stat accent bar from `y=1130` to `y=1090` in [`src/assembler.py`](src/assembler.py) above the `SOURCE:` line.
+  - Added regression test in [`tests/test_tts.py`](tests/test_tts.py) and updated [`tests/test_social_export.py`](tests/test_social_export.py) (`77` total tests passing; `flake8` and `black --check` clean); re-split `batch_00.wav` (`0` extra TTS calls), re-rendered `output/2026-12-19_test/final.mp4` (`60.97s`, QA pass), and re-exported all 4 Shorts (`02_49064f389592` now `18.56s`).
+  - Archived `[Entry 24]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/tts.py`, `src/social_export.py`, `src/assembler.py`, `tests/test_tts.py`, `tests/test_social_export.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Fixed mid-beat DP audio cuts across story boundaries and un-rendered `16:9`-photo `stat_card`/`quote_card` beats in `9:16` Shorts.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 38] - 2026-12-19 (Shorts 0.5s Lead Delay & Channel-Branded Outro End-Card)
 - **Feature Added / Modified**:
   - Updated `render_beat_card` in [`src/cards.py`](src/cards.py) so `chapter_card` beats with `section in {"intro", "outro"}` render the logo-bearing channel branding card (`_render_intro_welcome_card`).

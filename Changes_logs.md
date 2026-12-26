@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 53] - 2026-12-26 (`media_files` SQL Table, Attribution Credits & Episode Indexer)
+- **Feature Added / Modified**:
+  - Extended [`src/run_log.py`](src/run_log.py) (`logs/run_logs.db`) with the `media_files` table (file path, type, MIME, extension, size, duration, dimensions, codec, sample rate, `thumbnail_path`, provider, license, `source_url`, `attribution_text`, `credit_required`, `approved`), 4 indexes, and the `v_episode_media_overview` view.
+  - Added `upsert_media_file`, `register_episode_media`, `list_media_files`, `episode_media_overview`, and `attribution_credits` plus CLI commands `index`, `media`, `episodes`, and `credits`; wired auto-indexing into `run_pipeline` in [`src/pipeline.py`](src/pipeline.py) after `visuals`/`render`/`qa` runs.
+  - Added unit test `test_media_files_indexing_overview_and_credits` in [`tests/test_run_log.py`](tests/test_run_log.py), indexed `output/2026-12-26/` into `logs/run_logs.db`, and archived `[Entry 39]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/run_log.py`, `src/pipeline.py`, `tests/test_run_log.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `logs/run_logs.db` adds `media_files` + `v_episode_media_overview` (idempotent migration on existing DB).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 52] - 2026-12-26 (SQLite Run & Activity Log Table — `src/run_log.py`)
 - **Feature Added / Modified**:
   - Added [`src/run_log.py`](src/run_log.py) with stdlib `sqlite3` schema (`logs/run_logs.db`, git-ignored under `logs/`): `pipeline_runs`, `activity_logs`, 6 indexes, and `v_stage_timing_summary` view, plus `RunLogDB`, `track_action` context manager, `get_git_short_sha`, and CLI (`init`, `runs`, `logs`, `summary`, `log`).
@@ -186,17 +198,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/stock_catalog.py`, `src/visuals.py`, `src/visual_qa.py`, `config/channel.yaml`, `tests/test_stock_catalog.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `assets/stock/catalog.db` (`stock_assets` + `stock_assets_fts`) now stores and indexes `description` for every stock asset.
 - **Bugs Fixed**: Eliminated 15-minute sequential Vision QA stalls on off-topic remote result pages and stopped poorly matching unused photos from outranking well-matching previously used photos.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 39] - 2026-12-19 (DP Silence-Valley Fix for Mid-Beat Cuts & 9:16 Card Rendering Fix)
-- **Feature Added / Modified**:
-  - Updated `split_pcm_by_dp_silences` in [`src/tts.py`](src/tts.py) to combine `+/-2` frame (`100ms`) and `+/-4` frame (`180ms`) energy windows with strong active-speech penalties (`300.0 * smooth_energy^2 + 120.0 * wide_energy^2`) and segment-span + global-target cost (`0.1 * seg_err + 0.3 * glob_err`), preventing slow beats from splitting at brief internal pauses across story boundaries (`02_49064f389592` `beat_05` no longer cuts mid-sentence after *"44 percent"*).
-  - Updated [`src/social_export.py`](src/social_export.py) (`export_story_short`) to render `mews_9x16` branded cards natively whenever `beat.visual_type != "stock_photo"` (fixing `stat_card`/`quote_card` beats inherited with `16:9` Unsplash photos) and lowered the `mews_9x16` stat accent bar from `y=1130` to `y=1090` in [`src/assembler.py`](src/assembler.py) above the `SOURCE:` line.
-  - Added regression test in [`tests/test_tts.py`](tests/test_tts.py) and updated [`tests/test_social_export.py`](tests/test_social_export.py) (`77` total tests passing; `flake8` and `black --check` clean); re-split `batch_00.wav` (`0` extra TTS calls), re-rendered `output/2026-12-19_test/final.mp4` (`60.97s`, QA pass), and re-exported all 4 Shorts (`02_49064f389592` now `18.56s`).
-  - Archived `[Entry 24]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/tts.py`, `src/social_export.py`, `src/assembler.py`, `tests/test_tts.py`, `tests/test_social_export.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: Fixed mid-beat DP audio cuts across story boundaries and un-rendered `16:9`-photo `stat_card`/`quote_card` beats in `9:16` Shorts.
 - **Breaking Changes**: None.

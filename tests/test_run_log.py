@@ -120,3 +120,81 @@ def test_run_log_status_check_constraint_and_cli(
             "created_at) VALUES ('agent', 'bad', 'invalid_status', 'now', 'now')"
         )
     conn.close()
+
+
+def test_media_files_indexing_overview_and_credits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import wave
+
+    ep = tmp_path / "output" / "2026-12-26"
+    (ep / "visuals").mkdir(parents=True)
+    (ep / "audio").mkdir(parents=True)
+    (ep / "render").mkdir(parents=True)
+    (ep / "final.mp4").write_bytes(b"mp4data" * 10)
+    (ep / "thumbnail.png").write_bytes(b"png")
+    (ep / "captions.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n")
+    (ep / "qa_report.json").write_text(
+        json.dumps(
+            {
+                "strict_approved": False,
+                "stream_info": {
+                    "duration_sec": 509.97,
+                    "width": 1920,
+                    "height": 1080,
+                    "video_codec": "h264",
+                    "sample_rate": 44100,
+                },
+            }
+        )
+    )
+    (ep / "script.json").write_text(
+        json.dumps(
+            {"approved": False, "beats": [{"beat_id": "beat_01", "story_id": "s1"}]}
+        )
+    )
+    stock = tmp_path / "stock_img.jpg"
+    stock.write_bytes(b"jpg")
+    (ep / "visuals" / "visuals.json").write_text(
+        json.dumps(
+            {
+                "assets": [
+                    {
+                        "beat_id": "beat_01",
+                        "local_path": str(stock),
+                        "provider": "wikimedia",
+                        "license": "CC-BY-4.0",
+                        "source_url": (
+                            "https://commons.wikimedia.org/wiki/File:Example.jpg"
+                        ),
+                        "width": 1920,
+                        "height": 1080,
+                    }
+                ]
+            }
+        )
+    )
+    wav_path = ep / "audio" / "beat_01.wav"
+    with wave.open(str(wav_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(24000)
+        wf.writeframes(b"\x00\x00" * 24000)
+
+    db_path = tmp_path / "logs" / "run_logs.db"
+    with RunLogDB(db_path) as db:
+        count = db.register_episode_media(ep, episode_date="2026-12-26")
+        assert count >= 6
+        overview = db.episode_media_overview()
+        assert len(overview) == 1
+        assert overview[0]["final_duration_sec"] == 509.97
+        assert overview[0]["thumbnail_path"] == str((ep / "thumbnail.png").resolve())
+        assert overview[0]["credit_required_count"] == 1
+        wav_rows = db.list_media_files(episode_date="2026-12-26", role="beat_audio")
+        assert wav_rows[0]["duration_sec"] == 1.0
+        assert wav_rows[0]["sample_rate"] == 24000
+        assert wav_rows[0]["story_id"] == "s1"
+
+    assert main(["--db", str(db_path), "credits", "--date", "2026-12-26"]) == 0
+    out = capsys.readouterr().out
+    assert "wikimedia (CC-BY-4.0)" in out

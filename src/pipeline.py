@@ -588,6 +588,10 @@ def run_pipeline(
         raise
 
     if run_log is not None and run_id is not None:
+        if any(s in result.executed_stages for s in ("visuals", "render", "qa")):
+            run_log.register_episode_media(
+                episode_dir, episode_date=ep_date_str, run_id=run_id
+            )
         run_log.finish_run(run_id, status="success")
     return result
 

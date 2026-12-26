@@ -198,3 +198,40 @@ def test_media_files_indexing_overview_and_credits(
     assert main(["--db", str(db_path), "credits", "--date", "2026-12-26"]) == 0
     out = capsys.readouterr().out
     assert "wikimedia (CC-BY-4.0)" in out
+
+
+def test_reconcile_stale_runs_and_social_indexing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ep = tmp_path / "output" / "2026-12-26"
+    reel_dir = ep / "social" / "shorts" / "01_abc"
+    car_dir = ep / "social" / "posts" / "01_abc"
+    reel_dir.mkdir(parents=True)
+    car_dir.mkdir(parents=True)
+    (reel_dir / "final.mp4").write_bytes(b"mp4")
+    (car_dir / "slide_01_cover.png").write_bytes(b"png")
+    (ep / "social" / "social_queue.json").write_text("[]", encoding="utf-8")
+
+    db_path = tmp_path / "logs" / "run_logs.db"
+    with RunLogDB(db_path) as db:
+        rid = db.start_run(
+            episode_date="2026-12-26",
+            target="social",
+            episode_dir=str(ep),
+            run_id="stale_run_1",
+        )
+        db._conn.execute(
+            "UPDATE pipeline_runs SET started_at = ? WHERE run_id = ?",
+            ("2020-01-01T00:00:00.000+00:00", rid),
+        )
+        db._conn.commit()
+        count = db.register_episode_media(ep, episode_date="2026-12-26")
+        assert count == 3
+        assert db.list_media_files(episode_date="2026-12-26", role="social_reel")
+        assert db.list_media_files(episode_date="2026-12-26", role="social_carousel")
+        assert db.list_media_files(episode_date="2026-12-26", role="social_queue")
+        assert db.reconcile_stale_runs(max_age_minutes=60) == 1
+        assert db.recent_runs(1)[0]["status"] == "failed"
+
+    assert main(["--db", str(db_path), "reconcile", "--max-age-min", "60"]) == 0
+    assert "reconciled 0" in capsys.readouterr().out

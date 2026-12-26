@@ -15,15 +15,21 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import re
 import sqlite3
 import subprocess
 import time
 import uuid
 import wave
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator, Optional
+
+_VID_DUR_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
+_VID_STREAM_RE = re.compile(
+    r"Stream\s+#\d+:\d+[^:]*:\s*Video:\s*([A-Za-z0-9_]+).*?(\d{3,5})x(\d{3,5})\b"
+)
 
 DEFAULT_LOG_DB_REL = Path("logs") / "run_logs.db"
 
@@ -209,6 +215,46 @@ def _image_dimensions(path: Path) -> tuple[Optional[int], Optional[int]]:
         return None, None
 
 
+def _probe_video_meta(
+    path: Path,
+) -> tuple[Optional[float], Optional[int], Optional[int], Optional[str]]:
+    """Fast header-only video probe via bundled ``ffmpeg`` (no full decode)."""
+    try:
+        import imageio_ffmpeg
+
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        proc = subprocess.run(
+            [exe, "-hide_banner", "-i", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except Exception:
+        return None, None, None, None
+    stderr = proc.stderr or ""
+    dur: Optional[float] = None
+    m_dur = _VID_DUR_RE.search(stderr)
+    if m_dur:
+        dur = round(
+            int(m_dur.group(1)) * 3600
+            + int(m_dur.group(2)) * 60
+            + float(m_dur.group(3)),
+            3,
+        )
+    width = height = None
+    codec: Optional[str] = None
+    for line in stderr.splitlines():
+        if "Video:" in line:
+            m_vid = _VID_STREAM_RE.search(line)
+            if m_vid:
+                codec = m_vid.group(1)
+                width = int(m_vid.group(2))
+                height = int(m_vid.group(3))
+                break
+    return dur, width, height, codec
+
+
 def _infer_file_type_and_mime(path: Path) -> tuple[str, Optional[str]]:
     ext = path.suffix.lower()
     mime, _ = mimetypes.guess_type(str(path))
@@ -366,6 +412,46 @@ class RunLogDB:
             ),
         )
         self._conn.commit()
+
+    def reconcile_stale_runs(self, *, max_age_minutes: int = 120) -> int:
+        """Mark abandoned ``running`` rows older than ``max_age_minutes`` as failed."""
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
+        now_iso = _utc_now_iso()
+        rows = self._conn.execute(
+            "SELECT run_id, started_at FROM pipeline_runs WHERE status = 'running'"
+        ).fetchall()
+        updated = 0
+        for row in rows:
+            try:
+                started = datetime.fromisoformat(row["started_at"])
+            except ValueError:
+                continue
+            if started.tzinfo is None:
+                started = started.replace(tzinfo=timezone.utc)
+            if started <= cutoff:
+                dur = round(
+                    (datetime.fromisoformat(now_iso) - started).total_seconds(), 3
+                )
+                self._conn.execute(
+                    """
+                    UPDATE pipeline_runs
+                       SET status = 'failed',
+                           finished_at = ?,
+                           duration_sec = ?,
+                           error_message = ?
+                     WHERE run_id = ?
+                    """,
+                    (
+                        now_iso,
+                        dur,
+                        f"Reconciled stale running entry (>{max_age_minutes}m old)",
+                        row["run_id"],
+                    ),
+                )
+                updated += 1
+        if updated:
+            self._conn.commit()
+        return updated
 
     def log_action(
         self,
@@ -565,6 +651,7 @@ class RunLogDB:
         dur = duration_sec
         srate = sample_rate
         w, h = width, height
+        vcodec = codec
         if p.is_file():
             if ftype == "audio" and p.suffix.lower() == ".wav" and dur is None:
                 dur, wav_rate = _wav_duration_and_rate(p)
@@ -574,6 +661,12 @@ class RunLogDB:
                 iw, ih = _image_dimensions(p)
                 w = w if w is not None else iw
                 h = h if h is not None else ih
+            if ftype == "video" and (dur is None or w is None or h is None):
+                vdur, vw, vh, vc = _probe_video_meta(p)
+                dur = dur if dur is not None else vdur
+                w = w if w is not None else vw
+                h = h if h is not None else vh
+                vcodec = vcodec or vc
         needs_credit = (
             credit_required
             if credit_required is not None
@@ -646,7 +739,7 @@ class RunLogDB:
                 round(dur, 3) if dur is not None else None,
                 w,
                 h,
-                codec,
+                vcodec,
                 srate,
                 thumbnail_path,
                 provider,
@@ -822,6 +915,47 @@ class RunLogDB:
             )
             count += 1
 
+        social_dir = ep / "social"
+        if social_dir.is_dir():
+            for reel_mp4 in sorted(social_dir.glob("shorts/*/final.mp4")):
+                self.upsert_media_file(
+                    file_path=reel_mp4,
+                    role="social_reel",
+                    episode_date=ep_date,
+                    run_id=run_id,
+                    story_id=reel_mp4.parent.name,
+                    thumbnail_path=thumb_str,
+                    provider="local",
+                    license_name="Original",
+                    approved=approved,
+                )
+                count += 1
+            for slide_png in sorted(social_dir.glob("posts/*/slide_*.png")):
+                self.upsert_media_file(
+                    file_path=slide_png,
+                    role="social_carousel",
+                    episode_date=ep_date,
+                    run_id=run_id,
+                    story_id=slide_png.parent.name,
+                    thumbnail_path=thumb_str,
+                    provider="local",
+                    license_name="Original",
+                    approved=approved,
+                )
+                count += 1
+            q_file = social_dir / "social_queue.json"
+            if q_file.is_file():
+                self.upsert_media_file(
+                    file_path=q_file,
+                    role="social_queue",
+                    episode_date=ep_date,
+                    run_id=run_id,
+                    provider="local",
+                    license_name="Original",
+                    approved=approved,
+                )
+                count += 1
+
         return count
 
     def list_media_files(
@@ -927,6 +1061,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_cred = sub.add_parser("credits", help="Print attribution lines for an episode")
     p_cred.add_argument("--date", required=True)
     p_cred.add_argument("--required-only", action="store_true")
+    p_rec = sub.add_parser(
+        "reconcile", help="Mark abandoned stale 'running' rows as failed"
+    )
+    p_rec.add_argument("--max-age-min", type=int, default=120)
     return parser
 
 
@@ -986,6 +1124,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 args.date, only_required=args.required_only
             ):
                 print(line)
+        elif args.cmd == "reconcile":
+            n = db.reconcile_stale_runs(max_age_minutes=args.max_age_min)
+            print(f"[run_log] reconciled {n} stale running row(s) -> {db.db_path}")
     return 0
 
 

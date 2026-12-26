@@ -411,6 +411,7 @@ class StockCatalog:
             "a.visual_ok = 1",
             "a.width >= ?",
             "a.height >= ?",
+            "a.source_url LIKE 'http%'",
         ]
         params: list[object] = [fts_expr, min_width, min_height]
 

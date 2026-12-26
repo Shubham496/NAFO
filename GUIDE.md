@@ -53,6 +53,10 @@ TubeProject/
 ├── .env                             # Local secrets [GIT-IGNORED — never read/commit secrets]
 ├── .gitignore                       # Excludes .env, .venv/, output/, assets/cache/, media files
 │
+├── .github/                         # GitHub Actions automation
+│   └── workflows/
+│       └── social_publish.yml       # Scheduled Instagram queue publisher (every 15 min)
+│
 ├── .agents/                         # Antigravity workspace customizations (auto-discovered)
 │   └── skills/
 │       ├── daily-news-runbook/      # 6:00 PM -> 7:00 PM daily production runbook
@@ -110,7 +114,7 @@ TubeProject/
 │   └── run_logs.db                  # pipeline_runs, activity_logs, media_files + summary views
 │
 ├── output/                          # Daily generated episode folders [GIT-IGNORED]
-│   ├── samples/                     # 15 verified prototypes (sample1..sample15) + english_lines_test/ (16:9 & 9:16)
+│   ├── design_kit/                  # Exported brand kit, frames & sample renders
 │   └── YYYY-MM-DD/                  # Isolated workspace per daily run
 │       ├── stories.json             # Raw deduplicated news items from Stage 1
 │       ├── script.json              # Approved beat-by-beat script & source URLs

@@ -296,6 +296,7 @@ def test_real_ffmpeg_probe_and_ebur128_measurement(tmp_path: Path) -> None:
     info = probe_video_streams(mp4_path, verify_decode=True)
     assert info.video_codec == "h264"
     assert (info.width, info.height) == (640, 360)
+    assert info.fps == 30.0
     assert info.audio_codec == "aac"
     assert info.sample_rate == 44100
     assert info.decode_errors == []

@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 61] - 2026-12-26 (Fix QA fps Probe, DB Hygiene Guards & Sync Outdated Docs)
+- **Feature Added / Modified**:
+  - Fixed `_VIDEO_RE` backtracking bug in [`src/qa.py`](src/qa.py) by extracting a dedicated `_FPS_RE` matched on the `Video:` stream line (fixes `fps: 0.0` in `qa_report.json`); added `assert info.fps == 30.0` in [`tests/test_qa.py`](tests/test_qa.py).
+  - Hardened [`src/run_log.py`](src/run_log.py): added header-only `_probe_video_meta` so `chapter_*.mp4` and social Reels populate `duration_sec`/`width`/`height`/`codec`; added social indexing (`social/shorts/*/final.mp4`, `social/posts/*/slide_*.png`, `social/social_queue.json`); added `reconcile_stale_runs` + CLI `reconcile` subcommand; added regression test `test_reconcile_stale_runs_and_social_indexing` in [`tests/test_run_log.py`](tests/test_run_log.py).
+  - Added `a.source_url LIKE 'http%'` filter in `StockCatalog.search_local` ([`src/stock_catalog.py`](src/stock_catalog.py)) with regression assertion in [`tests/test_stock_catalog.py`](tests/test_stock_catalog.py) so unverifiable local-path `Cached Stock` imports can never leak into episodes.
+  - Repaired live SQLite DBs: reconciled stuck `running` row `2026-12-26_9253fa51` as `failed`, re-indexed `output/2026-12-26/` (all video/image/audio rows now have full metadata; `12` Reels, `72` carousel slides, `social_queue.json` indexed), and rejected `6` legacy non-HTTP `Cached Stock` rows (`1–6`) + `1` short-height row (`10`, `1080×508`) in `assets/stock/catalog.db`.
+  - Synced outdated docs ([`GUIDE.md`](GUIDE.md), [`README.md`](README.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), [`docs/architecture.md`](docs/architecture.md), [`docs/README.md`](docs/README.md), [`docs/tasks/nafo_reels_improvement_tasks.md`](docs/tasks/nafo_reels_improvement_tasks.md)) to reflect `nafo_cobalt_redesign`, `english_text`, `skip_intro_card`, `run_logs.db`, `meta_uploader.py`, `.github/workflows/social_publish.yml`, and removal of `output/samples/`.
+  - Archived `[Entry 46]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/qa.py`, `src/run_log.py`, `src/stock_catalog.py`, `tests/test_qa.py`, `tests/test_run_log.py`, `tests/test_stock_catalog.py`, `GUIDE.md`, `README.md`, `docs/CURRENT_STATE.md`, `docs/architecture.md`, `docs/README.md`, `docs/tasks/nafo_reels_improvement_tasks.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `run_log.py` CLI adds `reconcile`; `media_files` now indexes `social_reel`, `social_carousel`, and `social_queue` roles.
+- **Bugs Fixed**: Fixed `qa_report.json` `fps: 0.0` regex bug, missing `chapter_video` duration/dims in `media_files`, unindexed `social/` artifacts, stale `running` pipeline run row, and unverifiable legacy `Cached Stock` local-path eligibility in `catalog.db`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 60] - 2026-12-26 (Block Framing-Word & Missing-Place Stock False Positives + Log Vision QA Fallbacks)
 - **Feature Added / Modified**:
   - Added framing/composition stop-words (`close`, `closeup`, `shot`, `wide`, `angle`, `macro`, `focus`, `background`, `detail`, `texture`, `overhead`, `aerial`, `portrait`, `landscape`, `indoor`, `outdoor`, etc.) to `_GENERIC_QUERY_TOKENS` in [`src/visuals.py`](src/visuals.py) so generic photography terms cannot spoof 2-token subject overlap.
@@ -185,18 +200,3 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: None (prompt rules & pure validator helper only; existing `script.json` schema preserved).
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
-
----
-
-## [Entry 46] - 2026-12-26 (NAFO Cobalt Redesign Theme, Archivo Fonts & Brand Assets)
-- **Feature Added / Modified**:
-  - Bundled static `Archivo` TTF fonts (`Archivo-Medium.ttf`, `Archivo-Bold.ttf`, `Archivo-Black.ttf`) in `assets/fonts/` for offline Pillow rendering.
-  - Added and activated the `nafo_cobalt_redesign` theme preset in `config/theme.yaml`, `config/channel.yaml`, and `assets/templates/briefing_16x9.yaml` matching `docs/DESIGN_GUIDE.md` (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `#FFFFFF` white; all WCAG contrast checks passing).
-  - Updated `render_logo_badge`, `render_news_frame_16x9`, and `render_news_frame_9x16` in `src/theme.py` to render the flat `NAFO ■` wordmark + signal yellow square mark (keeping existing dimensions and signatures intact).
-  - Regenerated all reusable video & social brand assets under `assets/brand/` (`logo.png`, `logo_badge.png`, `theme_preview.png`, `frames/frame_news_16x9.png`, `frames/frame_news_9x16.png`, and `assets/brand/social/*`).
-  - Organized root markdown/task docs into `docs/tasks/`, `docs/research/`, and `docs/archive/`, extracted `docs/DESIGN_GUIDE.md` from `docs/NAFO redesign.html`, and updated `AGENTS.md` with Rule #21 (Fix Once, Never Regress) and Rule #11 (targeted test gate).
-  - Updated `tests/test_theme.py` assertions for `nafo_cobalt_redesign` (`14 passed` in targeted `test_theme.py` + `test_config_loader.py`; `flake8` and `black` clean).
-- **Files Affected**: `assets/fonts/Archivo-*.ttf`, `assets/brand/*`, `assets/templates/briefing_16x9.yaml`, `config/theme.yaml`, `config/channel.yaml`, `src/theme.py`, `tests/test_theme.py`, `docs/DESIGN_GUIDE.md`, `AGENTS.md`, `GUIDE.md`, `README.md`, `docs/README.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `.agents/skills/slice-workflow/SKILL.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Default active theme switched from `nafo_crimson_wire` to `nafo_cobalt_redesign`; legacy presets remain preserved in `config/theme.yaml`.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None (existing theme presets and function signatures preserved).

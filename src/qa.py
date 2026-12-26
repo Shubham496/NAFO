@@ -34,10 +34,10 @@ from src.scriptwriter import (
 
 _DURATION_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
 _VIDEO_RE = re.compile(
-    r"Stream\s+#\d+:\d+[^:]*:\s*Video:\s*([A-Za-z0-9_]+).*?"
-    r"(\d{3,5})x(\d{3,5})\b.*?(?:(\d+(?:\.\d+)?)\s*fps)?",
+    r"Stream\s+#\d+:\d+[^:]*:\s*Video:\s*([A-Za-z0-9_]+).*?" r"(\d{3,5})x(\d{3,5})\b",
     re.DOTALL,
 )
+_FPS_RE = re.compile(r"(\d+(?:\.\d+)?)\s*fps\b")
 _AUDIO_RE = re.compile(
     r"Stream\s+#\d+:\d+[^:]*:\s*Audio:\s*([A-Za-z0-9_]+).*?" r"(\d+)\s*Hz,\s*([^,\n]+)",
     re.DOTALL,
@@ -144,7 +144,8 @@ def probe_video_streams(
                 video_codec = m_vid.group(1)
                 width = int(m_vid.group(2))
                 height = int(m_vid.group(3))
-                fps = float(m_vid.group(4)) if m_vid.group(4) else 0.0
+                m_fps = _FPS_RE.search(line)
+                fps = float(m_fps.group(1)) if m_fps else 0.0
 
     audio_codec: Optional[str] = None
     sample_rate = 0

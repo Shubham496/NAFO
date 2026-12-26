@@ -31,9 +31,11 @@
    timings.json + visuals.json + assets/music/*
                                     ──> manifest.json + final.mp4 + captions.srt
                                        │
-[Stage 6: thumbnail.py, social_export.py, qa.py, uploader.py] (6:35 - 6:45 PM QA -> 7:00 PM)
+[Stage 6: thumbnail.py, social_export.py, qa.py, uploader.py, meta_uploader.py] (6:35 - 6:45 PM QA -> 7:00 PM)
    script.json + manifest.json      ──> thumbnail.png + social/* + qa_report.json
                                     ──> upload_result.json (private / scheduled 19:00 IST)
+                                    ──> social_queue.json (R2 + .github/workflows/social_publish.yml)
+[Ops Index: run_log.py]          ──> logs/run_logs.db (pipeline_runs, activity_logs, media_files)
 ```
 
 ---
@@ -69,6 +71,7 @@ Fact-grounded episode blueprint reviewed before audio/video generation:
   - `narration`: raw spoken text
   - `tts_text`: pronunciation-normalized text (from `config/pronunciation.json`)
   - `caption_text`: spoken caption text for karaoke/subtitles (defaults to `narration`)
+  - `english_text`: optional complete English translation of the beat shown in one clean reading box per beat
   - `on_screen_headline`: concise English headline shown in lower-thirds and cards
   - `visual_type`: `"stock_photo"` | `"headline_card"` | `"chapter_card"` | `"stat_card"` | `"quote_card"`
   - `stock_query`: topic search string (set only when `visual_type == "stock_photo"`)
@@ -119,16 +122,15 @@ Merged by Stage 5 (`assembler.py`: `merge_stage_manifests`) from `audio/timings.
 
 ## 4. Visual Templates & `ffmpeg` Assembly Guidelines
 
+Active theme preset: **`nafo_cobalt_redesign`** (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `#FFFFFF` pure white; `Archivo` typography; flat `NAFO ■` wordmark; hard-cut card boundaries via `concat=n=2`). Legacy `mews_9x16` maroon/magenta styling remains archived in `config/theme.yaml`.
+
 ### `mews_9x16` Shorts / Reels Preset (`1080x1920`, `30 fps`)
-1. **Top Visual Zone (`y = 0..1240`, ~65%)**: Topic-matched stock photos/clips (Ken Burns zoom/pan), optional AI editorial hooks, and **dark maroon text-story cards** (`#2C060E`) with centered white bold + yellow italic emphasis, switching every `3–4s`.
-2. **Word-by-Word Karaoke Captions (`y ~ 1095`)**: 2–4 word chunks in bold white text with a **magenta active-word highlight pill** (`#D926AA`), synced to active speech windows via WAV RMS envelope (or optional `faster-whisper` alignment).
-3. **Solid Black Lower-Third (`y = 1240..1906`, ~35%)**:
-   - Crisp white-bordered **`[BRAND]`** rectangular badge.
-   - Left-aligned **per-line white highlight-strip headline** (bold black sans-serif text on tight per-line `#FFFFFF` bars).
-4. **Bottom Gradient Accent (`y = 1906..1920`)**: `14px` horizontal **red → magenta → purple** bar.
+1. **Top Visual Zone**: Topic-matched stock photos (Ken Burns motion) and fail-closed cobalt/navy emphasis cards (hero stat, before-vs-after, 3 key points), switching every `3–6s`.
+2. **Reading Strip & Captions**: Complete-sentence `english_text` overlay box (with `#FFD23F` accent bar) and optional word-by-word synced captions.
+3. **Source Bar & Safe Zone**: Flat **`NAFO ■`** wordmark and crisp `#FFFFFF` rectangular source bar (`#0C1747` bold text) inside the `220px 80px 380px` Instagram Reel safe zone.
 
 ### `briefing_16x9` Long-Form Evening Briefing Preset (`1920x1080`, `30 fps`)
-1. **Structure (`@PowerTrain`-inspired clean chapters)**: Branded Intro Card -> **3–5 Non-Celebrity Stories** (Black Chapter Divider Card + Ken Burns stock photos + maroon stat callout card with lower-third source tag + bottom caption pill) -> Branded Outro & `1280x720` 4-panel collage thumbnail.
+1. **Structure (`skip_intro_card: true` cold open)**: Opens directly on Story 1 -> curated non-celebrity stories (hard-cut branded chapter/stat/quote cards + Ken Burns stock photos + left-panel overlay with `#FFFFFF` source bar) -> Branded Outro & `1280x720` thumbnail.
 2. **TTS Pacing & Rate-Limit Guard**: Generate narration per story using `models.generate_content` with an explicit `httpx.Client(timeout=30.0)` and `HttpRetryOptions(attempts=1)` (preventing `interactions.create` from stalling on `429` quota exhaustion), falling back cleanly across `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview` (wrapping raw `s16le` PCM into a RIFF WAV header when needed). Measure exact WAV duration via `wave` stdlib and subdivide story audio across visual beats cleanly so narration flows naturally without inter-sentence pauses.
 3. **Language Mode**: Follows the mandatory audio/text language rule in [`AGENTS.md`](../AGENTS.md).
 

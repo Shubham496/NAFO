@@ -1,7 +1,7 @@
 # TubeProject — Daily Stock-Visual & Voiceover News Channel Engine
 
 An automated, human-reviewed daily YouTube Shorts / Reels & news briefing pipeline built in Python.  
-Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **`@mewsinsta`-inspired 70/30 visual template**, **copyright-safe stock images, locally rendered branded graphics, `ffmpeg` motion/mixing, and expressive Gemini TTS voiceover**.
+Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using the active **`nafo_cobalt_redesign`** identity (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `Archivo` fonts), **copyright-safe stock images, fail-closed branded graphics, `ffmpeg` motion/mixing, and expressive Gemini TTS voiceover**.
 
 > **Roadmap & Status**: See [`docs/ROADMAP.md`](docs/ROADMAP.md) for phased build status and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) for verified commands and technical patterns.
 
@@ -10,12 +10,12 @@ Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using a **
 ## Core Formats & Audio Modes
 
 ### 1. `mews_9x16` Shorts / Reels (`1080×1920`, Single-Story Bite)
-* **Top ~65% Visual Zone (`1080×1240`)**: Fast 3–4s visual cuts cycling between topic-matched stock photos (Ken Burns pan/zoom), optional AI editorial hooks, and **dark maroon text-story cards** with bold white + yellow italic emphasis.
-* **Synced Captions**: Centered bold white captions where the active word is highlighted in a **magenta pill**.
-* **Bottom ~35% Black Lower-Third**: Crisp white-bordered **`[BRAND]`** badge, per-line tight **white highlight-strip headline** (black bold sans-serif), and a **red → magenta → purple** bottom gradient bar.
+* **Top Visual Zone**: Fast 3–6s cuts cycling between topic-matched stock photos (Ken Burns motion) and **`nafo_cobalt_redesign` branded cards** (hero stat, before-vs-after, 3 key points, quote/headline) with optional complete-sentence `english_text` reading strip.
+* **Lower-Third & Branding**: Deep navy/cobalt layout with flat **`NAFO ■`** wordmark, crisp `#FFFFFF` source strip inside the Instagram Reel safe zone (`220px 80px 380px`), and synced captions.
 
 ### 2. `briefing_16x9` Long-Form Evening Briefing (`1920×1080`, Multi-Story Roundup)
-* **Complete Daily Episode (`@PowerTrain`-inspired clean structure)**: Intro card → **3–5 curated non-celebrity stories** separated by bold black chapter divider cards → Ken Burns stock photos + lower-third source bars + maroon stat callouts → outro + synced `.srt` captions + `1280×720` 4-panel collage thumbnail.
+* **Complete Daily Episode (`skip_intro_card: true` cold open)**: Opens directly on Story 1 → curated non-celebrity stories with hard-cut branded chapter/stat/quote cards, Ken Burns stock photos, full-sentence `english_text` overlay box, white source bar → outro + synced `.srt` captions + `1280×720` thumbnail.
+* **Ops & Social Distribution**: Execution timings & media/attribution index live in `logs/run_logs.db` ([`src/run_log.py`](src/run_log.py)); Instagram/Facebook scheduling uses [`src/meta_uploader.py`](src/meta_uploader.py) + [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml).
 
 ### Voice & Text Mode
 See [`AGENTS.md`](AGENTS.md) for the mandatory default audio/text language rule and [`config/channel.yaml`](config/channel.yaml) for configuration.

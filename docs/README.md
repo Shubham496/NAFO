@@ -9,7 +9,7 @@ Central index for **TubeProject** governance, architecture, policy, and implemen
 | **[`CURRENT_STATE.md`](CURRENT_STATE.md)** | AI Coding Assistants | Verified `.venv` commands, technical patterns, and session-start protocol. |
 | **[`../Changes_logs.md`](../Changes_logs.md)** | Developers & AI Agents | Active rolling changelog (latest 15 entries only). |
 | **[`Changes_logs_old.md`](Changes_logs_old.md)** | Maintainers | Archived changelog history (Entries 16+). |
-| **[`ROADMAP.md`](ROADMAP.md)** | Product & Engineering | Phased implementation checklist (Phases 0–6). |
+| **[`ROADMAP.md`](ROADMAP.md)** | Product & Engineering | Phased implementation checklist (Phases 0–7 & A–G). |
 | **[`architecture.md`](architecture.md)** | Engineers | Stage contracts, JSON data models, and `ffmpeg` assembly architecture. |
 | **[`copyright_and_policy.md`](copyright_and_policy.md)** | Channel Owner & AI | Copyright-safe image rules, YouTube Reused Content prevention, and disclosure guidelines. |
 | **[`DESIGN_GUIDE.md`](DESIGN_GUIDE.md)** | Design & Engineering | Official future NAFO visual design guide extracted from [`NAFO redesign.html`](NAFO%20redesign.html) (Cobalt/Navy/Yellow/White + `Archivo`). |

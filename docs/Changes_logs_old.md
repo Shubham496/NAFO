@@ -30,6 +30,21 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 46] - 2026-12-26 (NAFO Cobalt Redesign Theme, Archivo Fonts & Brand Assets)
+- **Feature Added / Modified**:
+  - Bundled static `Archivo` TTF fonts (`Archivo-Medium.ttf`, `Archivo-Bold.ttf`, `Archivo-Black.ttf`) in `assets/fonts/` for offline Pillow rendering.
+  - Added and activated the `nafo_cobalt_redesign` theme preset in `config/theme.yaml`, `config/channel.yaml`, and `assets/templates/briefing_16x9.yaml` matching `docs/DESIGN_GUIDE.md` (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `#FFFFFF` white; all WCAG contrast checks passing).
+  - Updated `render_logo_badge`, `render_news_frame_16x9`, and `render_news_frame_9x16` in `src/theme.py` to render the flat `NAFO ■` wordmark + signal yellow square mark (keeping existing dimensions and signatures intact).
+  - Regenerated all reusable video & social brand assets under `assets/brand/` (`logo.png`, `logo_badge.png`, `theme_preview.png`, `frames/frame_news_16x9.png`, `frames/frame_news_9x16.png`, and `assets/brand/social/*`).
+  - Organized root markdown/task docs into `docs/tasks/`, `docs/research/`, and `docs/archive/`, extracted `docs/DESIGN_GUIDE.md` from `docs/NAFO redesign.html`, and updated `AGENTS.md` with Rule #21 (Fix Once, Never Regress) and Rule #11 (targeted test gate).
+  - Updated `tests/test_theme.py` assertions for `nafo_cobalt_redesign` (`14 passed` in targeted `test_theme.py` + `test_config_loader.py`; `flake8` and `black` clean).
+- **Files Affected**: `assets/fonts/Archivo-*.ttf`, `assets/brand/*`, `assets/templates/briefing_16x9.yaml`, `config/theme.yaml`, `config/channel.yaml`, `src/theme.py`, `tests/test_theme.py`, `docs/DESIGN_GUIDE.md`, `AGENTS.md`, `GUIDE.md`, `README.md`, `docs/README.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `.agents/skills/slice-workflow/SKILL.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Default active theme switched from `nafo_crimson_wire` to `nafo_cobalt_redesign`; legacy presets remain preserved in `config/theme.yaml`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None (existing theme presets and function signatures preserved).
+
+---
+
 ## [Entry 44] - 2026-12-23 (Efficiency Task List)
 - **Feature Added / Modified**: Added prioritized efficiency tasks and verification criteria in TASK_efficiency.md.
 - **Files Affected**: TASK_efficiency.md, Changes_logs.md, docs/Changes_logs_old.md.

@@ -51,7 +51,7 @@ Overall, ChatGPT’s review is the safer base. Gemini’s is more useful for spe
 ## Keep as it is
 
 - Hinglish narration with the Puck voice and English on-screen text.
-- The maroon, magenta and black look.
+- The `nafo_cobalt_redesign` look (`#1A3FD4` cobalt, `#0C1747` navy, `#FFD23F` yellow, `Archivo`; legacy maroon/magenta archived).
 - The rule against scraped news images. Use licensed, public-domain or your own visuals.
 - The longer briefing as the full roundup.
 

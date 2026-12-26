@@ -116,6 +116,22 @@ def test_register_dedup_fts_search_and_lru_reuse(tmp_path: Path) -> None:
         assert [h.id for h in hits_after_reject] == [rec1.id]
         assert cat.stats() == {"total": 2, "usable": 1, "rejected": 1}
 
+        # Non-HTTP legacy local paths must never be returned by search_local.
+        local_rec = cat.register_asset(
+            provider="pixabay",
+            provider_asset_id="legacy_local",
+            category="infra",
+            rel_path="infra/infra__legacy-bridge__16x9__pixabay_legacy_local.jpg",
+            width=1920,
+            height=1080,
+            tags="suspension bridge river",
+            query="suspension bridge",
+            license_name="Cached Stock",
+            source_url=r"f:\missing\output\samples\bridge.jpg",
+        )
+        hits_no_local = cat.search_local("bridge", aspect="16x9", min_width=1920)
+        assert local_rec.id not in [h.id for h in hits_no_local]
+
 
 def test_search_handles_punctuation_and_aspect_filters(tmp_path: Path) -> None:
     """FTS5 query sanitizer ignores special chars and filters aspect/resolution."""

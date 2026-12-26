@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 53] - 2026-12-26 (`media_files` SQL Table, Attribution Credits & Episode Indexer)
+- **Feature Added / Modified**:
+  - Extended [`src/run_log.py`](src/run_log.py) (`logs/run_logs.db`) with the `media_files` table (file path, type, MIME, extension, size, duration, dimensions, codec, sample rate, `thumbnail_path`, provider, license, `source_url`, `attribution_text`, `credit_required`, `approved`), 4 indexes, and the `v_episode_media_overview` view.
+  - Added `upsert_media_file`, `register_episode_media`, `list_media_files`, `episode_media_overview`, and `attribution_credits` plus CLI commands `index`, `media`, `episodes`, and `credits`; wired auto-indexing into `run_pipeline` in [`src/pipeline.py`](src/pipeline.py) after `visuals`/`render`/`qa` runs.
+  - Added unit test `test_media_files_indexing_overview_and_credits` in [`tests/test_run_log.py`](tests/test_run_log.py), indexed `output/2026-12-26/` into `logs/run_logs.db`, and archived `[Entry 39]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/run_log.py`, `src/pipeline.py`, `tests/test_run_log.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `logs/run_logs.db` adds `media_files` + `v_episode_media_overview` (idempotent migration on existing DB).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 52] - 2026-12-26 (SQLite Run & Activity Log Table — `src/run_log.py`)
 - **Feature Added / Modified**:
   - Added [`src/run_log.py`](src/run_log.py) with stdlib `sqlite3` schema (`logs/run_logs.db`, git-ignored under `logs/`): `pipeline_runs`, `activity_logs`, 6 indexes, and `v_stage_timing_summary` view, plus `RunLogDB`, `track_action` context manager, `get_git_short_sha`, and CLI (`init`, `runs`, `logs`, `summary`, `log`).

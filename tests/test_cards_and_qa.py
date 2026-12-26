@@ -188,18 +188,18 @@ def test_render_beat_cards_16x9_and_9x16_all_variants(tmp_path: Path) -> None:
     with Image.open(tmp_path / "mews_9x16" / "beat_01.png") as hl_img:
         # Full-bleed Cobalt Blue (#1A3FD4) opening card backdrop in margin.
         assert hl_img.getpixel((980, 300)) == (26, 63, 212)
-        # High-contrast white source strip inside 380px Reel safe zone (bottom y=1540).
-        strip_px = hl_img.getpixel((980, 1525))
+        # High-contrast white source strip inside 440px safe zone (bottom y=1480).
+        strip_px = hl_img.getpixel((980, 1455))
         assert strip_px == (255, 255, 255)
     with Image.open(tmp_path / "mews_9x16" / "beat_02.png") as stat_img:
         # Full-bleed Deep Navy (#0C1747) hero number card backdrop in margin.
         assert stat_img.getpixel((980, 300)) == (12, 23, 71)
         # White source strip anchored inside safe zone.
-        assert stat_img.getpixel((980, 1525)) == (255, 255, 255)
+        assert stat_img.getpixel((980, 1455)) == (255, 255, 255)
     with Image.open(tmp_path / "mews_9x16" / "beat_05.png") as kp_img:
         # Full-bleed Cobalt Blue 3-key-points card with white source strip.
         assert kp_img.getpixel((980, 300)) == (26, 63, 212)
-        assert kp_img.getpixel((980, 1525)) == (255, 255, 255)
+        assert kp_img.getpixel((980, 1455)) == (255, 255, 255)
 
 
 def test_visual_qa_heuristics_and_gemini_vision_checks(tmp_path: Path) -> None:

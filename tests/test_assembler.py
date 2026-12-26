@@ -727,3 +727,84 @@ def test_english_text_one_line_at_a_time_splitting_and_filter(tmp_path: Path) ->
     )
     assert "[ov0c0]setpts=PTS-STARTPTS[ovc0]" in ch0_filter
     assert "[en1c0]setpts=PTS-STARTPTS[ec1]" in ch0_filter
+
+
+def test_bottom_safe_zones_clear_youtube_and_shorts_ui(tmp_path: Path) -> None:
+    """Text & source strips stay clear of YT player bar (16:9) & Shorts UI (9:16)."""
+    from src.assembler import (
+        _render_card_english_overlay,
+        _render_lower_third_overlay,
+        _render_split_left_overlay,
+    )
+    from src.theme import load_theme_config, resolve_theme
+
+    cfg = load_config()
+    theme = resolve_theme(
+        load_theme_config(cfg.project_root / "config" / "theme.yaml"),
+        project_root=cfg.project_root,
+    )
+    beat = ScriptBeat(
+        beat_id="b1",
+        story_id="s1",
+        section="story",
+        chapter_title="Policy",
+        narration="RBI ne repo rate steady rakha hai.",
+        on_screen_text="RBI Holds Repo Rate",
+        english_text="RBI kept the repo rate unchanged today.",
+        visual_type="stock_photo",
+        stock_query="reserve bank building",
+        on_screen_source="Source: Livemint",
+        source_url="https://example.com/rbi",
+    )
+
+    # 9:16 lower-third: zero light/text pixels in bottom 440px UI zone (y=1480..1900).
+    lt_9 = _render_lower_third_overlay(
+        beat,
+        "mews_9x16",
+        1080,
+        1920,
+        theme,
+        tmp_path / "lt_9.png",
+        english_line=beat.english_text,
+        visual_zone_h=920,
+    )
+    with Image.open(lt_9) as im:
+        bg_px = im.getpixel((540, 1700))
+        zone_pixels = list(im.crop((40, 1480, 1040, 1900)).get_flattened_data())
+        assert all(px == bg_px for px in zone_pixels)
+
+    # 9:16 card english_text overlay: completely transparent below y=1380.
+    ce_9 = _render_card_english_overlay(
+        beat.english_text or "",
+        "mews_9x16",
+        1080,
+        1920,
+        theme,
+        tmp_path / "ce_9.png",
+    )
+    with Image.open(ce_9) as im:
+        assert all(
+            px[3] == 0 for px in im.crop((0, 1380, 1080, 1920)).get_flattened_data()
+        )
+
+    # 16:9 split_left source strip ends above y=950 (>=130px above bottom bar).
+    sl_16 = _render_split_left_overlay(
+        beat,
+        1920,
+        1080,
+        theme,
+        tmp_path / "sl_16.png",
+        english_line=beat.english_text,
+    )
+    with Image.open(sl_16) as im:
+        bg_px = im.getpixel((480, 1000))
+        band = list(im.crop((60, 955, 880, 1060)).get_flattened_data())
+        assert all(px == bg_px for px in band)
+
+    # 16:9 lower-third white highlight strip ends above y=960 (>=120px clearance).
+    lt_16 = _render_lower_third_overlay(
+        beat, "briefing_16x9", 1920, 1080, theme, tmp_path / "lt_16.png"
+    )
+    with Image.open(lt_16) as im:
+        band = list(im.crop((60, 960, 1860, 1060)).get_flattened_data())
+        assert all(px[:3] != (255, 255, 255) for px in band)

@@ -529,8 +529,8 @@ def _render_card_english_overlay(
             theme,
             x_left=int(round(80 * sx)),
             x_right=width - int(round(80 * sx)),
-            y_top=int(round(1120 * sy)),
-            y_bottom=int(round(1435 * sy)),
+            y_top=int(round(1070 * sy)),
+            y_bottom=int(round(1360 * sy)),
             font_size=max(28, int(round(44 * sy))),
             step_idx=step_idx,
             step_total=step_total,
@@ -545,9 +545,9 @@ def _render_card_english_overlay(
             theme,
             x_left=int(round(80 * sx)),
             x_right=width - int(round(80 * sx)),
-            y_top=int(round(670 * sy)),
-            y_bottom=int(round(920 * sy)),
-            font_size=max(28, int(round(46 * sy))),
+            y_top=int(round(636 * sy)),
+            y_bottom=int(round(846 * sy)),
+            font_size=max(28, int(round(44 * sy))),
             step_idx=step_idx,
             step_total=step_total,
             bg_alpha=245,
@@ -568,6 +568,7 @@ def _render_lower_third_overlay(
     english_line: Optional[str] = None,
     step_idx: int = 0,
     step_total: int = 1,
+    visual_zone_h: int = 920,
 ) -> Path:
     """Render transparent RGBA lower-third PNG for ``stock_photo`` beats."""
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -575,11 +576,15 @@ def _render_lower_third_overlay(
 
     if style_preset == "mews_9x16":
         scale = theme.typography.scale_9x16
+        # Leave bottom 440px solid navy with no text so YT Shorts / IG Reels
+        # channel name, caption, and video bar never cover any copy.
+        panel_top = max(600, min(visual_zone_h, 1080))
         draw.rectangle(
-            [(0, 1240), (width, 1906)], fill=theme.rgba("bg_lower_third", 255)
+            [(0, panel_top), (width, 1906)], fill=theme.rgba("bg_lower_third", 255)
         )
         draw.rectangle(
-            [(0, 1240), (width, 1244)], fill=theme.rgba("accent_primary", 255)
+            [(0, panel_top), (width, panel_top + 4)],
+            fill=theme.rgba("accent_primary", 255),
         )
         _draw_horizontal_gradient(
             img,
@@ -589,20 +594,20 @@ def _render_lower_third_overlay(
             theme.rgb("gradient_end"),
         )
         draw.rectangle(
-            [(56, 1274), (196, 1328)],
+            [(56, panel_top + 28), (196, panel_top + 80)],
             fill=theme.rgba("badge_bg", 255),
             outline=theme.rgba("badge_border", 255),
             width=3,
         )
         draw.text(
-            (126, 1301),
+            (126, panel_top + 54),
             theme.brand.badge_text,
             font=theme.font("display", 30),
             fill=theme.rgba("accent_primary", 255),
             anchor="mm",
         )
         draw.text(
-            (218, 1301),
+            (218, panel_top + 54),
             (beat.category or theme.brand.tagline).upper(),
             font=theme.font("mono", 22),
             fill=theme.rgba("accent_primary", 255),
@@ -622,9 +627,9 @@ def _render_lower_third_overlay(
                 theme.palette.text_on_light,
             )
         )
-        cy = 1356 if english_line else 1368
-        strip_h = 58 if english_line else 72
-        strip_step = 68 if english_line else 84
+        cy = panel_top + (102 if english_line else 114)
+        strip_h = 56 if english_line else 72
+        strip_step = 64 if english_line else 84
         for line in lines:
             lw = int(draw.textlength(line, font=hl_font)) + 28
             draw.rectangle([(56, cy), (56 + lw, cy + strip_h)], fill=(*bar_rgb, 255))
@@ -643,23 +648,24 @@ def _render_lower_third_overlay(
                 theme,
                 x_left=56,
                 x_right=width - 56,
-                y_top=max(cy + 18, 1500),
-                y_bottom=1828,
-                font_size=42,
+                y_top=max(cy + 16, panel_top + 240),
+                y_bottom=1416,
+                font_size=40,
                 step_idx=step_idx,
                 step_total=step_total,
                 bg_alpha=245,
             )
         draw.text(
-            (56, 1858),
+            (56, 1442),
             beat.on_screen_source.upper(),
             font=theme.font("mono", scale.source_tag),
             fill=theme.rgba("text_muted", 255),
         )
     else:
         scale = theme.typography.scale_16x9
-        draw.rectangle([(0, 884), (width, 1068)], fill=theme.palette.lower_third_rgba)
-        draw.rectangle([(0, 884), (width, 888)], fill=theme.rgba("accent_primary", 240))
+        # Lift 16:9 lower-third text above YouTube's bottom player bar (~130px).
+        draw.rectangle([(0, 796), (width, 1068)], fill=theme.palette.lower_third_rgba)
+        draw.rectangle([(0, 796), (width, 800)], fill=theme.rgba("accent_primary", 240))
         _draw_horizontal_gradient(
             img,
             (0, 1068, width, height),
@@ -668,13 +674,13 @@ def _render_lower_third_overlay(
             theme.rgb("gradient_end"),
         )
         draw.rectangle(
-            [(64, 912), (204, 962)],
+            [(64, 818), (204, 868)],
             fill=theme.rgba("badge_bg", 255),
             outline=theme.rgba("badge_border", 255),
             width=3,
         )
         draw.text(
-            (134, 937),
+            (134, 843),
             theme.brand.badge_text,
             font=theme.font("display", 30),
             fill=theme.rgba("accent_primary", 255),
@@ -686,7 +692,7 @@ def _render_lower_third_overlay(
             raw_kicker = beat.category or beat.chapter_title or "VERIFIED BRIEFING"
             kicker = raw_kicker.upper()
         draw.text(
-            (226, 937),
+            (226, 843),
             kicker,
             font=theme.font("mono", 22),
             fill=theme.rgba("accent_primary", 255),
@@ -705,16 +711,16 @@ def _render_lower_third_overlay(
                 )
             )
             box_w = int(draw.textlength(lines[0], font=hl_font)) + 34
-            draw.rectangle([(64, 974), (64 + box_w, 1044)], fill=(*bar_rgb, 255))
+            draw.rectangle([(64, 880), (64 + box_w, 950)], fill=(*bar_rgb, 255))
             draw.text(
-                (81, 1009),
+                (81, 915),
                 lines[0],
                 font=hl_font,
                 fill=(*fg_rgb, 255),
                 anchor="lm",
             )
         draw.text(
-            (width - 64, 937),
+            (width - 64, 843),
             beat.on_screen_source.upper(),
             font=theme.font("mono", scale.source_tag),
             fill=theme.rgba("text_muted", 255),
@@ -776,7 +782,8 @@ def _render_split_left_overlay(
         draw.textbbox((0, 0), "Ag", font=src_font)[3]
         - draw.textbbox((0, 0), "Ag", font=src_font)[1]
     ) + src_pad_v * 2
-    src_bottom = height - bar_h - max(24, int(round(44 * sy)))
+    # Keep source strip above YouTube's bottom player progress bar (~136px).
+    src_bottom = height - bar_h - max(72, int(round(124 * sy)))
     src_top = src_bottom - src_box_h
     draw.rectangle(
         [(pad, src_top), (half_w - pad - div_w, src_bottom)],
@@ -1251,6 +1258,7 @@ def render_chapter_segment(
                     english_line=c_text,
                     step_idx=c_i,
                     step_total=len(eng_timings),
+                    visual_zone_h=photo_zone_h,
                 )
                 inputs.extend(_loop_image_args(ov_path, c_dur, fps))
                 c_in = next_in_idx
@@ -1277,6 +1285,7 @@ def render_chapter_segment(
                 height,
                 theme,
                 render_dir / f"{beat.beat_id}_overlay.png",
+                visual_zone_h=photo_zone_h,
             )
             inputs.extend(_loop_image_args(ov_path, ov_dur, fps))
             ov_idx = next_in_idx

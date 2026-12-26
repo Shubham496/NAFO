@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 68] - 2026-12-27 (Raise Bottom Text Safe Zones Above YouTube Bar & Shorts/Reels UI)
+- **Feature Added / Modified**:
+  - Updated `visual_zone_height` (`1240 -> 920`) in [`config/channel.yaml`](config/channel.yaml) and refactored `mews_9x16` `_render_lower_third_overlay` in [`src/assembler.py`](src/assembler.py) to accept `visual_zone_h` and keep all badge/headline/`english_text`/source copy above `y=1480` (`>=440px` clear of the bottom edge; previously source sat at `y=1858`, only `62px` from bottom!).
+  - Updated `src/cards.py` `_safe_margins` (`9:16` `bottom_pad`: `380 -> 440`, `16:9` `bottom_pad`: `64 -> 136`), `_render_intro_welcome_card` (`height - 74 -> height - 136`), and `16:9` `eng_reserve` (`255 -> 220`).
+  - Lifted `16:9` overlays in [`src/assembler.py`](src/assembler.py) above YouTube's bottom video bar (~`130–136px`): `_render_split_left_overlay` source strip (`height - bar_h - 124 = 944`), `_render_lower_third_overlay` band (`y=796..1068`, headline `y=880..950`), and `_render_card_english_overlay` (`9:16` `1070..1360`, `16:9` `636..846`).
+  - Updated [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py) (`y=1525 -> 1455`) and added pixel regression test `test_bottom_safe_zones_clear_youtube_and_shorts_ui` in [`tests/test_assembler.py`](tests/test_assembler.py) (`20 passed, 5 warnings`, `flake8` & `black --check` clean; visually inspected `9:16` and `16:9` mockups).
+  - Archived `[Entry 53]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `src/cards.py`, `src/assembler.py`, `tests/test_cards_and_qa.py`, `tests/test_assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `mews_9x16` `visual_zone_height` is now `920`; `_render_lower_third_overlay` accepts optional `visual_zone_h`.
+- **Bugs Fixed**: Prevented bottom source/headline/`english_text` copy from being covered by the YouTube player bar (`16:9`) and Shorts/Reels channel name, caption, and progress bar (`9:16`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 67] - 2026-12-27 (Complete NAFO Cobalt Logo Suite, Fix Preview Clipping & Refresh `output/design_kit/`)
 - **Feature Added / Modified**:
   - Added `render_wordmark_logo` and `render_logo_variants` in [`src/theme.py`](src/theme.py) and wired them into `generate_brand_assets` so `python -m src.theme` generates the full `nafo_cobalt_redesign` logo suite in `assets/brand/`: `logo.png`, `logo_light.png`, `logo_navy.png`, `logo_transparent_white.png`, `logo_transparent_dark.png`, and `logo_badge.png`.
@@ -184,16 +198,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/assembler.py`, `src/visuals.py`, `tests/test_assembler.py`, `tests/test_visuals.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None (filter-graph transition logic and local stock scoring tightened only).
 - **Bugs Fixed**: Eliminated `b39 -> b40` `"llion"` `xfade` ghosting, 9:16 `stat_card` yellow divider strikethrough, and filename-spoofed local stock matches (`b52` handcuffs for cyber analyst, `b30` US *Milford Police HQ* for Indian platform laws).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 53] - 2026-12-26 (`media_files` SQL Table, Attribution Credits & Episode Indexer)
-- **Feature Added / Modified**:
-  - Extended [`src/run_log.py`](src/run_log.py) (`logs/run_logs.db`) with the `media_files` table (file path, type, MIME, extension, size, duration, dimensions, codec, sample rate, `thumbnail_path`, provider, license, `source_url`, `attribution_text`, `credit_required`, `approved`), 4 indexes, and the `v_episode_media_overview` view.
-  - Added `upsert_media_file`, `register_episode_media`, `list_media_files`, `episode_media_overview`, and `attribution_credits` plus CLI commands `index`, `media`, `episodes`, and `credits`; wired auto-indexing into `run_pipeline` in [`src/pipeline.py`](src/pipeline.py) after `visuals`/`render`/`qa` runs.
-  - Added unit test `test_media_files_indexing_overview_and_credits` in [`tests/test_run_log.py`](tests/test_run_log.py), indexed `output/2026-12-26/` into `logs/run_logs.db`, and archived `[Entry 39]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/run_log.py`, `src/pipeline.py`, `tests/test_run_log.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `logs/run_logs.db` adds `media_files` + `v_episode_media_overview` (idempotent migration on existing DB).
-- **Bugs Fixed**: None.
 - **Breaking Changes**: None.

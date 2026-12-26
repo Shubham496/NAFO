@@ -253,11 +253,12 @@ def _draw_source_strip(
 
 
 def _safe_margins(is_portrait: bool) -> tuple[int, int, int]:
-    """Return ``(pad_x, top_y, bottom_pad)`` per docs/DESIGN_GUIDE.md."""
+    """Return ``(pad_x, top_y, bottom_pad)`` clear of player & social UI bars."""
     if is_portrait:
-        # Keep text clear of Instagram Reels top bar (220px) and caption UI (380px).
-        return 80, 220, 380
-    return 96, 64, 64
+        # Clear IG Reels / YT Shorts top bar (220px) and bottom UI/bar (440px).
+        return 80, 220, 440
+    # Clear YouTube 16:9 video progress bar & player controls (~136px).
+    return 96, 64, 136
 
 
 def _draw_highlight_strips(
@@ -595,7 +596,7 @@ def _render_intro_welcome_card(
             sy += int(scale.headline * 1.25)
 
     draw.text(
-        (width // 2, height - 74),
+        (width // 2, height - 136),
         beat.on_screen_source,
         font=theme.font("mono", scale.source_tag),
         fill=theme.rgba("text_muted", 255),
@@ -716,7 +717,7 @@ def _render_maroon_stat_card(
 
     # Reserve bottom reading space only when the assembler will overlay english_text.
     has_eng = bool((beat.english_text or "").strip())
-    eng_reserve = (340 if is_portrait else 255) if has_eng else 0
+    eng_reserve = (340 if is_portrait else 220) if has_eng else 0
     content_bottom = strip_top - eng_reserve
 
     raw_stat = (beat.stat_value or beat.on_screen_text or "KEY FACT").strip()
@@ -824,7 +825,7 @@ def _render_headline_or_quote_card(
 
     # Shrink headline/quote sizes when english_text shares the lower safe area.
     has_eng = bool((beat.english_text or "").strip())
-    eng_reserve = (340 if is_portrait else 255) if has_eng else 0
+    eng_reserve = (340 if is_portrait else 220) if has_eng else 0
     content_bottom = strip_top - eng_reserve
 
     main_text = (beat.on_screen_text or beat.chapter_title or beat.visual_query).strip()

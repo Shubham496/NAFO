@@ -29,7 +29,7 @@ video:
   style_preset: "briefing_16x9"
   width: 1080
   height: 1920
-  visual_zone_height: 1240 # Used by mews_9x16 (top ~65% visual, bottom ~35% black lower-third)
+  visual_zone_height: 920 # Used by mews_9x16 (leaves 440px bottom safe zone for YT Shorts / IG Reels UI)
   long_form_width: 1920
   long_form_height: 1080
   fps: 30

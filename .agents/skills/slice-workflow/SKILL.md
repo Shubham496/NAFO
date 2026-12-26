@@ -8,9 +8,9 @@ description: >-
 # TubeProject Incremental Slice Workflow
 
 1. **Read First**: Inspect [`GUIDE.md`](../../../GUIDE.md) (for exact file locations) and the top of [`Changes_logs.md`](../../../Changes_logs.md) (latest 15 entries only).
-2. **Pick 1–2 Subtasks**: Open [`docs/ROADMAP.md`](../../../docs/ROADMAP.md) (via `task_new.md`), select the next 1–2 unchecked `[ ]` subtasks, and state the slice scope explicitly.
+2. **Pick 1–2 Subtasks**: Open [`docs/ROADMAP.md`](../../../docs/ROADMAP.md), select the next 1–2 unchecked `[ ]` subtasks, and state the slice scope explicitly.
 3. **Edit Surgically**: Implement cleanly in `src/` with `<50`-line edit blocks. Keep secrets in `.env` and tuning parameters in `config/`.
-4. **Verify**: Run targeted `pytest` tests first, then `python -m pytest -v`.
+4. **Verify**: Run targeted `pytest` tests **only** for the modified modules/contracts; ignore unrelated tests whose code was not touched. Run the full suite (`python -m pytest -v`) only for shared core changes or when explicitly requested.
 5. **Document & Roll Logs**:
    - Mark completed items `[x]` in `docs/ROADMAP.md`.
    - Prepend a structured entry to `Changes_logs.md`.

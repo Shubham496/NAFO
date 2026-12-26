@@ -22,7 +22,7 @@
 
 1. **Read [`../GUIDE.md`](../GUIDE.md)** to jump directly to exact file paths instead of scanning the repo.
 2. **Read only the top 15 entries of [`../Changes_logs.md`](../Changes_logs.md)**; ignore [`Changes_logs_old.md`](Changes_logs_old.md) unless tracing legacy decisions.
-3. **Check [`ROADMAP.md`](ROADMAP.md)** (via [`../task_new.md`](../task_new.md)) and select strictly **1–2 pending `[ ]` subtasks** per turn.
+3. **Check [`ROADMAP.md`](ROADMAP.md)** and select strictly **1–2 pending `[ ]` subtasks** per turn.
 4. **Check Git status** (`git status`) and inspect only the files relevant to your scoped slice before editing.
 5. **Consult workspace skills** under `.agents/skills/` when relevant:
    - [`slice-workflow`](../.agents/skills/slice-workflow/SKILL.md) — bounded 1–2 subtask coding & changelog discipline
@@ -45,7 +45,7 @@ All Python tooling runs inside `.venv/` (do not assume global PATH binaries).
 .\.venv\Scripts\black.exe --check src tests
 ```
 
-- **Two-tier test gate**: Run targeted `pytest` tests while iterating, then run full `pytest -v`, `flake8`, and `black --check` before completing a slice.
+- **Targeted test gate**: Run `pytest` only on tests covering the modified modules/contracts (skip unrelated test files that were not touched). Run `flake8`/`black --check` on the modified files; run the full `pytest -v` suite only for shared core changes or when explicitly requested.
 - **Keep edits surgical**: Prefer compact edit blocks (`<50` lines), reuse [`../src/config_loader.py`](../src/config_loader.py) (`load_config`, `AppConfig`, `EnvSettings`, `ChannelConfig`, `SourcesConfig`, `PronunciationConfig`), and do not refactor working code or change manifest schemas unless requested.
 
 ---
@@ -67,6 +67,9 @@ Key verified technical constraints from prototype runs:
 - **Audio-First Assembly (`ffmpeg 9.0.2` via `imageio-ffmpeg`, 100% Local Python)**:
   - All video rendering/editing runs locally on CPU—never call AI video-generation APIs. Pre-fit stock photos once (`1.10x`) before Ken Burns cropping, measure WAV durations via `wave` stdlib/`ffprobe`, pipe Pillow `RGB` frames directly into `ffmpeg` (`-f rawvideo -pix_fmt rgb24 -i pipe:0`), duck background music (`assets/music/`) at `-22 dB`, and normalize with `loudnorm=I=-14:TP=-1.0:LRA=7,aresample=44100`.
   - For Devanagari text overlays on Windows where Pillow lacks `raqm`, use headless Microsoft Edge (`--headless=new --default-background-color=00000000`).
+- **Post-Render AI Video Review Token Cost (Verified against Gemini API Docs)**:
+  - For an ~8m 30s (`510s`, 74-beat, 14-chapter) episode, `sum(chapter_*.mp4)` = `509.98s` ≈ `final.mp4` (`509.97s`), and `chapter_*.mp4` are video-only (no audio). Under static 1 FPS tokenization (`70 tok/s` default/low, `280 tok/s` high on Gemini 3/4; `263 tok/s` classic + `25–32 tok/s` audio), reviewing all 14 parts costs the **same or more** tokens than watching `final.mp4` once (extra per-call overhead, no audio).
+  - **Preferred lowest-token visual review**: extract 1 mid-beat frame per beat (+ transition boundaries) into ~6 contact sheets via `ffmpeg` (`~3.4K–6.7K` tokens on Gemini 3/4 medium/high vs `~35.7K–142.8K` visual tokens for 1 FPS video, ~80–95% savings) plus `thumbnail.png` and `qa_report.json`; use individual `chapter_XX.mp4` only to re-check a single edited chapter. Add full audio (`~12.8K–16.3K` tokens) or targeted `beat_XX.wav` spot-checks when audio QA is needed.
 
 ---
 

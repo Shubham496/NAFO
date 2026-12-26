@@ -41,7 +41,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ---
 
-## Structure Fixes & Hinglish Audio Migration (see `TASK_structure_and_hinglish_fixes.md`)
+## Structure Fixes & Hinglish Audio Migration (see `docs/tasks/TASK_structure_and_hinglish_fixes.md`)
 
 ### Phase A: Documentation Consistency
 - [x] **T-A1**: Reconcile project status across docs so `docs/ROADMAP.md` is the single status source and test/file counts match reality.

@@ -5,6 +5,60 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 37] - 2026-12-19 (Per-Stage Manifests for Parallel Stages 3 & 4 and Stage 3 Contract Docs — T-C1 & T-A3)
+- **Feature Added / Modified**:
+  - Added `VisualsManifest` (`visuals/visuals.json`) in [`src/schemas.py`](src/schemas.py) and isolated Stages 3 and 4 so [`src/tts.py`](src/tts.py) (`generate_tts_for_episode` -> `(timings_report, timings_path)`) writes only `audio/timings.json` and [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode` -> `(assets, visuals_manifest, visuals_path)`) writes only `visuals/visuals.json`, with neither stage touching `manifest.json` or the other's artifact (**T-C1**).
+  - Added `merge_stage_manifests` in [`src/assembler.py`](src/assembler.py) (called by `assemble_episode`) to merge `audio/timings.json` + `visuals/visuals.json` into `output/YYYY-MM-DD/manifest.json` regardless of Stage 3/4 execution order, with legacy read-compat fallback for pre-T-C1 `manifest.json`-only directories, and updated [`src/pipeline.py`](src/pipeline.py) (`_run_tts`, `_run_visuals`, `_run_render`) and [`GUIDE.md`](GUIDE.md).
+  - Documented the Stage 3 batched/per-story synthesis, `O(K * M)` DP silence-split tolerances (`hop_ms=20`, `min_segment_sec=0.5`, segment count mismatch fallbacks), `trim_pcm_silence`, `audio/narration_full.wav`, `audio/timings.json`, and `visuals/visuals.json` schemas in [`docs/architecture.md`](docs/architecture.md) (**T-A3**).
+  - Updated [`tests/test_tts.py`](tests/test_tts.py), [`tests/test_visuals.py`](tests/test_visuals.py), and [`tests/test_pipeline.py`](tests/test_pipeline.py) and added `test_stage3_and_stage4_order_independent_and_isolated` in [`tests/test_assembler.py`](tests/test_assembler.py) (`77` total tests passing; `flake8` and `black --check` on modified files clean).
+  - Checked off **T-C1** and **T-A3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 22]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/schemas.py`, `src/tts.py`, `src/visuals.py`, `src/assembler.py`, `src/pipeline.py`, `docs/architecture.md`, `GUIDE.md`, `tests/test_tts.py`, `tests/test_visuals.py`, `tests/test_pipeline.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 3 writes `audio/timings.json`, Stage 4 writes `visuals/visuals.json`, and Stage 5 merges both into `manifest.json` (while preserving legacy `manifest.json` read compatibility).
+- **Bugs Fixed**: Eliminated Stage 3/Stage 4 race condition on shared `manifest.json`.
+- **Breaking Changes**: `generate_tts_for_episode` now returns `(TtsTimingsReport, Path)` and `resolve_visuals_for_episode` returns `(list[VisualAsset], VisualsManifest, Path)`.
+
+---
+
+## [Entry 36] - 2026-12-19 (Stage 2 Scriptwriter Roman-Script Hinglish Prompt, Validator & Caption Sync — T-B2)
+- **Feature Added / Modified**:
+  - Updated [`src/scriptwriter.py`](src/scriptwriter.py) (`build_scriptwriter_prompt`, `_LlmBeatDraft`, `_LlmEpisodeDraft`, `_INTRO_PREVIEW_RE`, `_sanitize_intro_welcome`, `_apply_beat_edit`) so `hinglish_audio_en_text` generates natural Roman-script Hinglish narration (`10-18 words`, ~3–6s per beat) with 3 few-shot Hinglish examples while keeping numbers, names, organizations, technical terms, and all on-screen fields (`on_screen_text`, `chapter_title`, `category`, `stat_value`, `stat_label`, `visual_query`, `on_screen_source`) in crisp English and setting `caption_text` to the Hinglish narration (including during interactive review edits).
+  - Added `check_hinglish_narration` and `validate_hinglish_narration` in [`src/scriptwriter.py`](src/scriptwriter.py) and enforced them in `assemble_episode_script` when `language_mode == "hinglish_audio_en_text"`, rejecting Devanagari characters (`[\u0900-\u097F]`), empty narration, or purely English narration lacking common Hindi function words (`hai`, `ke`, `ki`, `ka`, `ne`, `par`, `aur`, `se`, `mein`, etc.), while still allowing English narration under explicit `en_audio_en_text`.
+  - Updated existing mock drafts/assertions in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) to Hinglish and added `test_validate_hinglish_narration_rejects_devanagari_and_pure_english` and `test_assemble_episode_script_enforces_hinglish_and_allows_explicit_english` (`76` total tests passing; `flake8` and `black --check` on modified files clean).
+  - Checked off **T-B2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 21]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 2 `assemble_episode_script` rejects Devanagari or purely English narration when `language_mode == "hinglish_audio_en_text"`.
+- **Bugs Fixed**: Synced `caption_text` with edited `narration` inside `_apply_beat_edit` and added Hinglish topic-preview phrases to `_INTRO_PREVIEW_RE`.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 35] - 2026-12-19 (Schema v2: Discriminated Visual Spec, Caption/Headline Split & Context-Window Rule — T-C2 & T-C3)
+- **Feature Added / Modified**:
+  - Split polymorphic `visual_query` into explicit `stock_query` and `card` (`CardSpec`) validated by `BeatVisualSpec` (`StockPhotoVisual | BrandedCardVisual`, Pydantic discriminated union on `visual_type`) in [`src/schemas.py`](src/schemas.py) (`ScriptBeat`) with backward-compatible `_upgrade_legacy_beat` loader and `visual_query` / `on_screen_text` accessors (**T-C2**).
+  - Added `caption_text`, `on_screen_headline`, `schema_version=2` across [`src/schemas.py`](src/schemas.py) (`StoriesBundle`, `EpisodeScript`, `EpisodeManifest`), [`src/scriptwriter.py`](src/scriptwriter.py) (`EpisodeMetadata`, `assemble_episode_script`), and [`src/tts.py`](src/tts.py) (`TtsTimingsReport`), added `voice_style_prompt`, and documented `metadata.json` + clarified `voice_id` vs `voice_style_prompt` in [`docs/architecture.md`](docs/architecture.md) (**T-C3**).
+  - Added the proactive 60–70% context-window alert rule to [`AGENTS.md`](AGENTS.md) (`TL;DR #8` & `Golden Rule #20`).
+  - Added `test_v2_discriminated_visuals_schema_version_and_legacy_loader` in [`tests/test_config_and_schemas.py`](tests/test_config_and_schemas.py) (74 total tests passing; `flake8` and `black` clean).
+  - Checked off **T-C2** and **T-C3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 20]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `AGENTS.md`, `src/schemas.py`, `src/scriptwriter.py`, `src/tts.py`, `docs/architecture.md`, `tests/test_config_and_schemas.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Episode JSON contracts default to `schema_version=2` with explicit `stock_query`/`card`, `caption_text`, `on_screen_headline`, and `voice_style_prompt` while remaining legacy-compatible with v1 JSONs.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None (legacy v1 shapes upgrade via `ScriptBeat._upgrade_legacy_beat`).
+
+---
+
+## [Entry 34] - 2026-12-19 (Hinglish Language Mode Default, Legacy Alias & Pronunciation Map — T-B1 & T-B3)
+- **Feature Added / Modified**:
+  - Implemented `NormalizedLanguageMode` (`normalize_language_mode`) in [`src/schemas.py`](src/schemas.py) making `hinglish_audio_en_text` the default across [`config/channel.yaml`](config/channel.yaml), [`src/config_loader.py`](src/config_loader.py), [`src/schemas.py`](src/schemas.py), [`src/tts.py`](src/tts.py), [`src/scriptwriter.py`](src/scriptwriter.py), [`src/assembler.py`](src/assembler.py), [`src/qa.py`](src/qa.py), [`src/uploader.py`](src/uploader.py), and [`AGENTS.md`](AGENTS.md), while keeping `hi_audio_en_text` as a deprecated alias that maps to `hinglish_audio_en_text` with a logged + `DeprecationWarning` alert (**T-B1**).
+  - Extended [`config/pronunciation.json`](config/pronunciation.json) (`exact_replacements`) with Hinglish-friendly expansions for acronyms (`ISRO`, `IPO`, `GST`, `EV`, `EVs`, `IT`, `US`, `UK`, `EU`, `UN`, `NDA`, `MLA`, `MLAs`, `CEO`, `CFO`, `GPU`, `LLM`, `5G`, `6G`), units/currency (`GW`, `MW`, `kW`, `km`, `Rs`, `INR`), and tech names (`OpenAI`, `GitHub`) while keeping lowercase Hindi words untouched (**T-B3**).
+  - Added tests across [`tests/test_config_loader.py`](tests/test_config_loader.py), [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py), [`tests/test_config_and_schemas.py`](tests/test_config_and_schemas.py), and [`tests/test_tts.py`](tests/test_tts.py) (73 total tests passing; `flake8` and `black --check` clean).
+  - Checked off **T-B1** and **T-B3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 19]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `AGENTS.md`, `config/channel.yaml`, `config/pronunciation.json`, `src/schemas.py`, `src/config_loader.py`, `src/tts.py`, `src/scriptwriter.py`, `src/qa.py`, `src/assembler.py`, `src/uploader.py`, `tests/test_config_and_schemas.py`, `tests/test_config_loader.py`, `tests/test_scriptwriter.py`, `tests/test_tts.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Default `language_mode` is now `hinglish_audio_en_text` (`hi_audio_en_text` remains accepted as a deprecated alias).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 31] - 2026-12-19 (Per-Beat TTS Audio Cache & Script Reuse on Video Regeneration — Task 7.1)
 - **Feature Added / Modified**:
   - Added Phase 7 (**Tasks 7.1–7.4**) to [`docs/ROADMAP.md`](docs/ROADMAP.md) covering TTS audio reuse, trending India topic gathering, per-story Reels/Shorts export, and per-story Instagram carousel generation.
@@ -416,3 +470,34 @@ For entries older than the latest 15 implementations, see:
 - **Breaking Changes**: `agent.md` moved to `docs/CURRENT_STATE.md`.
 
 ---
+
+---
+
+## [Entry 32] - 2026-12-19 (Trending India Twitter/X & Google Trends Priority Gathering — Task 7.2)
+- **Feature Added / Modified**:
+  - Added `TrendSource` and `TrendsConfig` to [`src/config_loader.py`](src/config_loader.py) (`SourcesConfig.trends`, `enabled_trend_sources`) and configured `Twitter/X Trends - India` (`trends24.in/india/`) and `Google Trends - India` (`trends.google.com/trending/rss?geo=IN`) plus expanded celebrity/gossip `blocked_keywords` in [`config/sources.yaml`](config/sources.yaml).
+  - Added optional `trending_topic`, `trending_region`, and `trend_rank` fields to `StoryItem` in [`src/schemas.py`](src/schemas.py).
+  - Implemented `TrendingTopic`, `fetch_trending_topics`, `_parse_trends24_html`, `_parse_google_trends_rss`, `_match_trend_to_story`, and `_fetch_trend_news_items` in [`src/gather.py`](src/gather.py) to fetch public Indian trends, silently drop celebrity/gossip topics, cross-match curated RSS stories, resolve fact-grounded 24h news articles for uncovered clean Indian trends, and apply an Indian priority boost (`+6.0` for `IN` vs `+3.0` global) in `cluster_and_rank_stories`.
+  - Added unit test `test_gather_news_prioritizes_clean_indian_trends_and_drops_gossip` in [`tests/test_gather.py`](tests/test_gather.py) (69 total tests passing; `flake8` and `black --check` clean).
+  - Checked off **Task 7.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 17]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/schemas.py`, `src/config_loader.py`, `config/sources.yaml`, `src/gather.py`, `tests/test_gather.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `StoryItem` adds optional `trending_topic`, `trending_region`, and `trend_rank` fields; `SourcesConfig` adds optional `trends` configuration.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
+---
+
+## [Entry 33] - 2026-12-19 (Per-Story Reels/Shorts & 4:5 Instagram Carousel Exporter — Tasks 7.3 & 7.4, Phase 7 Complete)
+- **Feature Added / Modified**:
+  - Implemented [`src/social_export.py`](src/social_export.py) (`export_episode_social`, `export_story_short`, `export_story_carousel`, `extract_story_groups`, `StoryShortExport`, `StoryPostExport`, `SocialExportReport`, and `python -m src.social_export` CLI) reusing existing `audio/beat_*.wav` (`0` extra Gemini TTS calls) and resolved `manifest.json` visuals.
+  - **Per-story Reels / YouTube Shorts (`Task 7.3`)**: exports `output/YYYY-MM-DD/social/shorts/<idx>_<story_id>/final.mp4` (`1080x1920`, `mews_9x16`, capped `<= 59s` for the 60s Shorts limit), re-rendering `local_card` beats natively at `1080x1920` and writing `captions.srt` + `caption.txt`.
+  - **Per-story Instagram Carousel Posts (`Task 7.4`)**: exports `output/YYYY-MM-DD/social/posts/<idx>_<story_id>/slide_*.png` (`1080x1350` 4:5 cover headline slide + beat/stat slides + branded verified-source slide + `caption.txt`) and writes `social/social_export.json`.
+  - Wired `"social"` stage and `--social` hook into [`src/pipeline.py`](src/pipeline.py) (`_run_social`, `PipelineStageRunners.social_fn`).
+  - Added tests across [`tests/test_social_export.py`](tests/test_social_export.py) and [`tests/test_pipeline.py`](tests/test_pipeline.py) (72 total tests passing; `flake8` and `black --check` clean).
+  - Checked off **Tasks 7.3 & 7.4** (completing Phase 7) in [`docs/ROADMAP.md`](docs/ROADMAP.md), synced [`GUIDE.md`](GUIDE.md), and archived `[Entry 18]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/social_export.py`, `src/pipeline.py`, `tests/test_social_export.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 6 adds `social` stage / `--social` writing `output/YYYY-MM-DD/social/social_export.json`, `shorts/`, and `posts/`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.

@@ -17,6 +17,8 @@
 > 6. **News & Copyright Safety**: Never scrape copyrighted news-article photos and never auto-publish unverified facts.
 > 7. **Mandatory Hinglish/Hindi Audio (Hardline Rule)**: Every generated video MUST use **Hinglish/Hindi voiceover** (`hinglish_audio_en_text`, `Puck`; `hi_audio_en_text` accepted as deprecated alias) unless the owner explicitly instructs otherwise. Never default or fall back to English TTS.
 > 8. **Context Window Alert**: Inform the user once the conversation's context window is ~60–70% full and recommend starting a new chat so quality never degrades.
+> 9. **Prevent Repeat Issues**: Whenever a system bug or issue is fixed in any chat, preserve the fix with a regression test (when code-testable), record the root cause in `Changes_logs.md`, and note any recurring gotcha in `docs/CURRENT_STATE.md` (or `AGENTS.md`) so future chats never reintroduce it.
+> 10. **Mandatory AI Video Review (Lowest-Token Method)**: Before presenting any generated video to the user, review it using **beat-level keyframe contact sheets** (`ffmpeg`: 1 mid-beat frame per beat + transition boundaries) + `thumbnail.png` + `qa_report.json` (plus targeted audio/clip checks when needed) rather than watching full 1 FPS video or all `chapter_*.mp4` clips separately.
 
 ---
 
@@ -32,7 +34,7 @@
 8. **Avoid unnecessary refactoring**: Do not rename working modules or alter stable manifest schemas unless explicitly requested.
 9. **Never delete working functionality without approval**: Preserve working stages, configs, and test coverage.
 10. **Keep edits surgical and compact (`<50` lines)**: Read exact line ranges before editing and avoid massive monolithic rewrites.
-11. **Two-tier test gate**: Run targeted `pytest` tests during iteration and the full test suite (`python -m pytest -v`) as the final gate before completing a slice.
+11. **Targeted test gate**: Run `pytest` **only** for the modules/tests affected by your changes (plus shared callers/contracts if changed). Ignore/skip unrelated test files whose code was not touched. Run the full suite (`python -m pytest -v`) only when shared core configs/schemas change or when explicitly requested.
 12. **Never expose credentials or API keys**: Keep secrets strictly in `.env`. Never hardcode, log, or commit `GEMINI_API_KEY`, `PEXELS_API_KEY`, `PIXABAY_API_KEY`, or YouTube OAuth tokens.
 13. **Never commit rendered media or temp caches**: `output/`, `assets/cache/`, `*.mp4`, `*.wav`, and `*.mp3` stay git-ignored.
 14. **Update `Changes_logs.md` after every meaningful change**: Use the standardized entry format (`Feature Added / Modified`, `Files Affected`, `Breaking Changes`, etc.).
@@ -42,6 +44,8 @@
 18. **Mandatory Hinglish/Hindi Narration (Hardline Rule)**: All generated videos MUST have **Hinglish/Hindi spoken audio** (`language_mode: "hinglish_audio_en_text"`, voice `Puck`, paired with English on-screen cards/headlines/captions; `hi_audio_en_text` is kept as a deprecated alias with a logged warning). Never generate English voiceover or fall back to an English local voice unless the user explicitly asks for English audio in that request.
 19. **No Celebrity News & Clean On-Screen Copy**: Filter out celebrity/gossip items during gathering/selection (`config/sources.yaml`); never write meta-exclusion labels (e.g., *"no celeb news"*) in video cards or narration.
 20. **Proactive Context Window Warning (60–70% Threshold)**: Monitor session length and proactively inform the user when your context window reaches ~60–70% capacity, advising them to start a new chat (or compact) before continuing long multi-slice work.
+21. **Fix Once, Never Regress (Persistent Issue Prevention)**: Whenever a bug, failure mode, or system issue is discovered and fixed during *any* chat, lock the lesson in permanently so it cannot recur in future chats: (a) add or update a regression test in `tests/` when the issue is code-testable, (b) document the root cause and fix under `Bugs Fixed` in `Changes_logs.md`, and (c) record any durable constraint, workaround, or pitfall in `docs/CURRENT_STATE.md` (or as a rule in `AGENTS.md` if it governs agent behavior). Before modifying related modules in later chats, review those recorded fixes and avoid reverting or reintroducing them.
+22. **Mandatory Pre-Handoff AI Video Review (Lowest-Token Strategy)**: From now on, every generated video must be visually reviewed by the agent **before** reporting it as ready to the user. Use the lowest-token complete strategy: (a) extract beat-level keyframe **contact sheets** via `ffmpeg` (1 mid-beat frame per beat + key transition boundaries) and inspect them plus `thumbnail.png` and `qa_report.json` via `read_file` (~80–95% fewer visual tokens than 1 FPS full video); (b) **never** watch all `chapter_*.mp4` parts separately for a full first pass (same summed duration as `final.mp4`, extra per-call overhead, and no audio stream — watching `final.mp4` once is cheaper than all parts combined); (c) use an individual `chapter_XX.mp4` clip **only** for targeted re-review after regenerating that single chapter; and (d) spot-check audio (`read_file` on `narration_full.wav` or flagged `beat_XX.wav` files) whenever pronunciation, sync, or clipping needs ear verification.
 
 ---
 
@@ -58,7 +62,7 @@
 
 ```text
 Step 1: Slice Scoping
-  ├─ Inspect docs/ROADMAP.md (via task_new.md pointer) to find the next pending task(s)
+  ├─ Inspect docs/ROADMAP.md to find the next pending task(s)
   ├─ Select strictly 1–2 pending subtasks and state them explicitly
   └─ Do NOT run ahead to later subtasks in the same turn
 

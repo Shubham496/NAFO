@@ -44,10 +44,7 @@ TubeProject/
 ├── GUIDE.md                         # THIS FILE — single-source-of-truth resource layout & specs
 ├── AGENTS.md                        # Authoritative AI Golden Rules, slicing protocol & safety invariants
 ├── README.md                        # Top-level project overview, setup & quick navigation
-├── TASK_structure_and_hinglish_fixes.md  # Active structure & Hinglish migration task list
 ├── Changes_logs.md                  # Active rolling changelog (latest 15 entries ONLY)
-├── Changes_logs_old.md              # Pointer to docs/Changes_logs_old.md
-├── task_new.md                      # Quick pointer to docs/ROADMAP.md
 ├── requirements.txt                 # Production Python dependencies
 ├── requirements-dev.txt             # Dev & test Python dependencies
 ├── pyproject.toml                   # Black & pytest tool configuration
@@ -83,7 +80,10 @@ TubeProject/
 │   ├── copyright_and_policy.md      # Safe visuals, Fair Use risks, YouTube Reused/Synthetic policies
 │   ├── CURRENT_STATE.md             # Verified commands, technical patterns & session-start protocol
 │   ├── ROADMAP.md                   # Phased implementation checklist (canonical task status)
-│   └── Changes_logs_old.md          # Archived changelog entries (Entry 16+ oldest records)
+│   ├── Changes_logs_old.md          # Archived changelog entries (Entry 16+ oldest records)
+│   ├── tasks/                       # Focused task lists (Reels, efficiency, Hinglish fixes)
+│   ├── research/                    # Competitor reviews & strategy notes
+│   └── archive/                     # Archived root pointer stubs
 │
 ├── src/                             # Application source code (16 pipeline & helper modules)
 │   ├── __init__.py                  # Package marker
@@ -144,11 +144,12 @@ TubeProject/
 | :--- | :--- |
 | Agent rules, git limits, or invariants | [`AGENTS.md`](AGENTS.md) |
 | Verified commands & technical patterns | [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) |
-| Current pending development task | [`docs/ROADMAP.md`](docs/ROADMAP.md) (via [`task_new.md`](task_new.md)) |
+| Current pending development task | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
 | Recent changes (latest 15) | [`Changes_logs.md`](Changes_logs.md) |
 | Older implementation history | [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) |
 | Pipeline stages & JSON schemas | [`docs/architecture.md`](docs/architecture.md) |
 | Copyright & YouTube monetization rules | [`docs/copyright_and_policy.md`](docs/copyright_and_policy.md) |
+| Official future visual design guide | [`docs/DESIGN_GUIDE.md`](docs/DESIGN_GUIDE.md) (from [`docs/NAFO redesign.html`](docs/NAFO%20redesign.html)) |
 | Changing news feeds or trust tiers | [`config/sources.yaml`](config/sources.yaml) |
 | Fixing TTS acronym pronunciation | [`config/pronunciation.json`](config/pronunciation.json) |
 | Changing resolution, FPS, LUFS, or schedule | [`config/channel.yaml`](config/channel.yaml) |

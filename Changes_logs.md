@@ -5,6 +5,89 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 51] - 2026-12-26 (Mandatory Lowest-Token AI Video Review Policy)
+- **Feature Added / Modified**:
+  - Added `AGENTS.md` TL;DR #10 and Rule #22 mandating pre-handoff AI visual review of every generated video using the lowest-token strategy verified against official Gemini API tokenization docs (`tokens.md`, `media-resolution.md`): beat-level `ffmpeg` keyframe contact sheets + transition boundaries + `thumbnail.png` + `qa_report.json` (~80–95% fewer visual tokens than 1 FPS full video), with `final.mp4` preferred over watching all `chapter_*.mp4` parts separately (same duration, extra overhead, no audio) and single `chapter_XX.mp4` reserved for targeted single-chapter re-checks.
+  - Recorded the exact 510s/74-beat/14-chapter token breakdown in `docs/CURRENT_STATE.md` and updated Step 4 of `.agents/skills/daily-news-runbook/SKILL.md`.
+  - Archived `[Entry 37]` to `docs/Changes_logs_old.md` (15-entry rolling window preserved).
+- **Files Affected**: `AGENTS.md`, `docs/CURRENT_STATE.md`, `.agents/skills/daily-news-runbook/SKILL.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Process/governance rule only; no code or manifest schema changes.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 50] - 2026-12-26 (Review Fixes: Cold Open, Numeric Stats, Left Panel, Hard-Cut Text, Peak Limiter & Batching — Slices 2-6)
+- **Feature Added / Modified**:
+  - **Slice 2 — Numeric `stat_card` gate & cold-open start**: Added `skip_intro_card` (`true` in [`config/channel.yaml`](config/channel.yaml)) in [`src/config_loader.py`](src/config_loader.py) and `is_numeric_stat_value` in [`src/scriptwriter.py`](src/scriptwriter.py). Stage 2 now opens directly on Story 1 (no 3s intro screen) and downgrades digit-less `stat_card` beats (like `"High Endurance"`) to `headline_card`; [`src/cards.py`](src/cards.py) enforces the same defensive digit check and uses `stat_note` instead of repeating `chapter_title`.
+  - **Slice 3 — Left-panel dedup & mobile-first typography**: Redesigned `_render_split_left_overlay` in [`src/assembler.py`](src/assembler.py) to drop repeated `chapter_title` lines above/below, show only `CATEGORY` next to `NAFO ■`, vertically center larger typography (`148px` hero stat, `58px` headline, `50px` label, `34–36px` fact), and render a high-contrast `#FFFFFF` source bar (`30px` bold `#0C1747` text).
+  - **Slice 4 — Hard-cut text transitions**: Refactored `render_chapter_segment` in [`src/assembler.py`](src/assembler.py) so `xfade` crossfades **only** the base photo layer (`b{idx}`), while text/card overlays (`ovc{idx}`) concatenate with hard cuts (`concat=n=N:v=1:a=0`), eliminating text-on-text dissolves.
+  - **Slice 5 — True-peak audio limiter**: Updated `mix_episode_audio` in [`src/assembler.py`](src/assembler.py) to leave `-1.5 dBTP` `loudnorm` headroom and append `alimiter=limit=-1.2dB:attack=5:release=50:level=disabled`, and tightened `src/qa.py` true-peak warning threshold to `target_peak` (`-1.0 dBFS`).
+  - **Slice 6 — Batching, fallback hygiene & celeb/dup filter**: Pruned dead/slow scripting fallbacks in [`config/channel.yaml`](config/channel.yaml) (`gemini-3.1-flash-lite` only), added `_generate_batched_production_draft` (chunks of 3 stories) in [`src/scriptwriter.py`](src/scriptwriter.py), lowered `dedup_similarity_threshold` to `0.62`, and added film-promo keywords in [`config/sources.yaml`](config/sources.yaml).
+  - Updated [`tests/test_thumbnail.py`](tests/test_thumbnail.py) (`#0C1747` navy assertion) and added regression tests in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) and [`tests/test_assembler.py`](tests/test_assembler.py) (`45 passed`, `flake8` and `black --check` clean).
+  - Archived `[Entry 36]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `config/channel.yaml`, `config/sources.yaml`, `src/config_loader.py`, `src/scriptwriter.py`, `src/cards.py`, `src/assembler.py`, `src/qa.py`, `tests/test_scriptwriter.py`, `tests/test_assembler.py`, `tests/test_thumbnail.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `VideoConfig.skip_intro_card` defaults to `False` in code and is `true` in `config/channel.yaml`; production scripting runs in 3-story batches.
+- **Bugs Fixed**: Eliminated 3s welcome bumper, vague non-numeric stat cards, repeated chapter label lines, small phone-unreadable source text, text-on-text `xfade` dissolves (`$105 BILLION` overlap), `-0.8 dBFS` AAC peak overshoot, dead/slow Gemini fallbacks, and single-call 2-story truncation.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 49] - 2026-12-26 (Strict Stock Relevance Gate, Beat-Level Vision QA & Fail-Closed Cards — Slice 1)
+- **Feature Added / Modified**:
+  - Added `_GENERIC_QUERY_TOKENS` exclusion set in [`src/visuals.py`](src/visuals.py) and tightened `evaluate_candidate_relevance` to score strictly against `query` tokens (not noisy `story_context`), reject generic-only overlaps (e.g., `indian`, `technology`, `house`, `modern`), and require `>= 2` subject-token matches when a query has `>= 2` subject tokens.
+  - Updated `resolve_stock_image_for_beat` in [`src/visuals.py`](src/visuals.py) to stop bypassing beat-level Vision QA on reused local assets with non-empty `description`, and removed the loose `_broaden_stock_query` local fallback so unmatched beats fail closed to branded `local_card` PNGs.
+  - Updated `resolve_visuals_for_episode` in [`src/visuals.py`](src/visuals.py) so only `beat.visual_type == "stock_photo"` requests photos (keeping `stat_card`/`quote_card`/`headline_card` beats clean on `briefing_16x9`).
+  - Added regression test `test_generic_single_token_overlap_fails_closed_to_local_card` in [`tests/test_visuals.py`](tests/test_visuals.py) covering the `2026-12-26` review mismatches, mandatory local Vision QA, fail-closed `local_card` fallback, and card preservation (`8 passed`; `flake8` and `black --check` clean).
+  - Archived `[Entry 35]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/visuals.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Stage 4 no longer forces stock photos onto non-photo card beats in `briefing_16x9` and fails closed to `local_card` when no strict match passes QA.
+- **Bugs Fixed**: Prevented off-topic reused stock photos (RBI notes for Bal Puraskar, child with phone for DRDO drone, alarm clock for DRDO stat card, farmhouse bathtub for solar, cash bundles for elections, lab workers for coal mine blast).
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 48] - 2026-12-26 (Cobalt Redesign Cards, Before-vs-After & 3 Key Points Layouts)
+- **Feature Added / Modified**:
+  - Redesigned `src/cards.py` to follow `docs/DESIGN_GUIDE.md` (`nafo_cobalt_redesign` palette: `#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `#FFFFFF` pure white; `Archivo` typography; flat `NAFO ■` wordmark with half-height yellow square; high-contrast `#FFFFFF` rectangular source strip with `#0C1747` bold text; `220px 80px 380px` Instagram Reel safe zone on `1080×1920`).
+  - Upgraded **Big-Number Hero Stat** card (`_render_maroon_stat_card`) with `_fit_hero_stat_font` auto-scaling up to `340px` on `9:16` (`220px` on `16:9`) on full-bleed Deep Navy.
+  - Upgraded **Before vs After** comparison card (`render_timeline_split_card`) to flat sharp-cornered Navy/Cobalt blocks with `#FFD23F` tags.
+  - Added **3 Key Points** summary card (`render_key_points_card` + `_extract_key_points`) auto-dispatched from `render_beat_card` when 3 bullet/semicolon/newline points are supplied in `stat_note` or `on_screen_text`.
+  - Removed redundant lower-third frame composite on redesigned `9:16` cards so the white source strip sits cleanly inside the `380px` Reel safe zone.
+  - Updated `tests/test_cards_and_qa.py` for `nafo_cobalt_redesign` color/safe-zone assertions and added 3-key-points coverage (`3 passed` in targeted `tests/test_cards_and_qa.py`; `flake8` and `black --check` clean).
+- **Files Affected**: `src/cards.py`, `tests/test_cards_and_qa.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (`ScriptBeat` schema unchanged; `render_beat_card` signature preserved).
+- **Bugs Fixed**: Removed unused `best_contrast_text`/`hex_to_rgb` imports in `src/cards.py`.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 47] - 2026-12-26 (Reel Hook <=10 Words & Standalone 5-Part Arc in Scriptwriter)
+- **Feature Added / Modified**:
+  - Updated `build_scriptwriter_prompt` in `src/scriptwriter.py` (Week 1 Slice 1 of `docs/tasks/nafo_reels_improvement_tasks.md`) to enforce a consequence/question-first Reel opening hook (`<= 10` words, no intro/greeting, placed on frame 1's `on_screen_text`), a standalone 5-part Reel arc (`Hook -> What happened -> Why it matters -> Takeaway -> Source`, targeting `25-40s`), conversational Hinglish with varied transitions across stories, and conditional comment/share cues only when a real question fits.
+  - Added `check_reel_hook_words` helper in `src/scriptwriter.py` and regression test `test_reel_hook_and_standalone_arc_rules_in_prompt` in `tests/test_scriptwriter.py` (`14 passed` in targeted `tests/test_scriptwriter.py`; `flake8` and `black --check` clean).
+- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (prompt rules & pure validator helper only; existing `script.json` schema preserved).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 46] - 2026-12-26 (NAFO Cobalt Redesign Theme, Archivo Fonts & Brand Assets)
+- **Feature Added / Modified**:
+  - Bundled static `Archivo` TTF fonts (`Archivo-Medium.ttf`, `Archivo-Bold.ttf`, `Archivo-Black.ttf`) in `assets/fonts/` for offline Pillow rendering.
+  - Added and activated the `nafo_cobalt_redesign` theme preset in `config/theme.yaml`, `config/channel.yaml`, and `assets/templates/briefing_16x9.yaml` matching `docs/DESIGN_GUIDE.md` (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `#FFFFFF` white; all WCAG contrast checks passing).
+  - Updated `render_logo_badge`, `render_news_frame_16x9`, and `render_news_frame_9x16` in `src/theme.py` to render the flat `NAFO ■` wordmark + signal yellow square mark (keeping existing dimensions and signatures intact).
+  - Regenerated all reusable video & social brand assets under `assets/brand/` (`logo.png`, `logo_badge.png`, `theme_preview.png`, `frames/frame_news_16x9.png`, `frames/frame_news_9x16.png`, and `assets/brand/social/*`).
+  - Organized root markdown/task docs into `docs/tasks/`, `docs/research/`, and `docs/archive/`, extracted `docs/DESIGN_GUIDE.md` from `docs/NAFO redesign.html`, and updated `AGENTS.md` with Rule #21 (Fix Once, Never Regress) and Rule #11 (targeted test gate).
+  - Updated `tests/test_theme.py` assertions for `nafo_cobalt_redesign` (`14 passed` in targeted `test_theme.py` + `test_config_loader.py`; `flake8` and `black` clean).
+- **Files Affected**: `assets/fonts/Archivo-*.ttf`, `assets/brand/*`, `assets/templates/briefing_16x9.yaml`, `config/theme.yaml`, `config/channel.yaml`, `src/theme.py`, `tests/test_theme.py`, `docs/DESIGN_GUIDE.md`, `AGENTS.md`, `GUIDE.md`, `README.md`, `docs/README.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `.agents/skills/slice-workflow/SKILL.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Default active theme switched from `nafo_crimson_wire` to `nafo_cobalt_redesign`; legacy presets remain preserved in `config/theme.yaml`.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None (existing theme presets and function signatures preserved).
+
+---
+
 ## [Entry 45] - 2026-12-23 (Instagram News and Explainer Channel Review)
 - **Feature Added / Modified**: Added a competitor and format review with recommendations for TubeProject Instagram exports.
 - **Files Affected**: docs/instagram_competitor_review.md, Changes_logs.md, docs/Changes_logs_old.md.
@@ -118,88 +201,3 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: Each exported Short under `social/shorts/<idx>_<story_id>/` now includes a `0.5s` audio lead-in delay and a trailing `beat_outro` branding card.
 - **Bugs Fixed**: Prevented Shorts from starting speech abruptly at `0.000s` and ending without channel branding.
 - **Breaking Changes**: None.
-
----
-
-## [Entry 37] - 2026-12-19 (Per-Stage Manifests for Parallel Stages 3 & 4 and Stage 3 Contract Docs — T-C1 & T-A3)
-- **Feature Added / Modified**:
-  - Added `VisualsManifest` (`visuals/visuals.json`) in [`src/schemas.py`](src/schemas.py) and isolated Stages 3 and 4 so [`src/tts.py`](src/tts.py) (`generate_tts_for_episode` -> `(timings_report, timings_path)`) writes only `audio/timings.json` and [`src/visuals.py`](src/visuals.py) (`resolve_visuals_for_episode` -> `(assets, visuals_manifest, visuals_path)`) writes only `visuals/visuals.json`, with neither stage touching `manifest.json` or the other's artifact (**T-C1**).
-  - Added `merge_stage_manifests` in [`src/assembler.py`](src/assembler.py) (called by `assemble_episode`) to merge `audio/timings.json` + `visuals/visuals.json` into `output/YYYY-MM-DD/manifest.json` regardless of Stage 3/4 execution order, with legacy read-compat fallback for pre-T-C1 `manifest.json`-only directories, and updated [`src/pipeline.py`](src/pipeline.py) (`_run_tts`, `_run_visuals`, `_run_render`) and [`GUIDE.md`](GUIDE.md).
-  - Documented the Stage 3 batched/per-story synthesis, `O(K * M)` DP silence-split tolerances (`hop_ms=20`, `min_segment_sec=0.5`, segment count mismatch fallbacks), `trim_pcm_silence`, `audio/narration_full.wav`, `audio/timings.json`, and `visuals/visuals.json` schemas in [`docs/architecture.md`](docs/architecture.md) (**T-A3**).
-  - Updated [`tests/test_tts.py`](tests/test_tts.py), [`tests/test_visuals.py`](tests/test_visuals.py), and [`tests/test_pipeline.py`](tests/test_pipeline.py) and added `test_stage3_and_stage4_order_independent_and_isolated` in [`tests/test_assembler.py`](tests/test_assembler.py) (`77` total tests passing; `flake8` and `black --check` on modified files clean).
-  - Checked off **T-C1** and **T-A3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 22]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/schemas.py`, `src/tts.py`, `src/visuals.py`, `src/assembler.py`, `src/pipeline.py`, `docs/architecture.md`, `GUIDE.md`, `tests/test_tts.py`, `tests/test_visuals.py`, `tests/test_pipeline.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 3 writes `audio/timings.json`, Stage 4 writes `visuals/visuals.json`, and Stage 5 merges both into `manifest.json` (while preserving legacy `manifest.json` read compatibility).
-- **Bugs Fixed**: Eliminated Stage 3/Stage 4 race condition on shared `manifest.json`.
-- **Breaking Changes**: `generate_tts_for_episode` now returns `(TtsTimingsReport, Path)` and `resolve_visuals_for_episode` returns `(list[VisualAsset], VisualsManifest, Path)`.
-
----
-
-## [Entry 36] - 2026-12-19 (Stage 2 Scriptwriter Roman-Script Hinglish Prompt, Validator & Caption Sync — T-B2)
-- **Feature Added / Modified**:
-  - Updated [`src/scriptwriter.py`](src/scriptwriter.py) (`build_scriptwriter_prompt`, `_LlmBeatDraft`, `_LlmEpisodeDraft`, `_INTRO_PREVIEW_RE`, `_sanitize_intro_welcome`, `_apply_beat_edit`) so `hinglish_audio_en_text` generates natural Roman-script Hinglish narration (`10-18 words`, ~3–6s per beat) with 3 few-shot Hinglish examples while keeping numbers, names, organizations, technical terms, and all on-screen fields (`on_screen_text`, `chapter_title`, `category`, `stat_value`, `stat_label`, `visual_query`, `on_screen_source`) in crisp English and setting `caption_text` to the Hinglish narration (including during interactive review edits).
-  - Added `check_hinglish_narration` and `validate_hinglish_narration` in [`src/scriptwriter.py`](src/scriptwriter.py) and enforced them in `assemble_episode_script` when `language_mode == "hinglish_audio_en_text"`, rejecting Devanagari characters (`[\u0900-\u097F]`), empty narration, or purely English narration lacking common Hindi function words (`hai`, `ke`, `ki`, `ka`, `ne`, `par`, `aur`, `se`, `mein`, etc.), while still allowing English narration under explicit `en_audio_en_text`.
-  - Updated existing mock drafts/assertions in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) to Hinglish and added `test_validate_hinglish_narration_rejects_devanagari_and_pure_english` and `test_assemble_episode_script_enforces_hinglish_and_allows_explicit_english` (`76` total tests passing; `flake8` and `black --check` on modified files clean).
-  - Checked off **T-B2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 21]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 2 `assemble_episode_script` rejects Devanagari or purely English narration when `language_mode == "hinglish_audio_en_text"`.
-- **Bugs Fixed**: Synced `caption_text` with edited `narration` inside `_apply_beat_edit` and added Hinglish topic-preview phrases to `_INTRO_PREVIEW_RE`.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 35] - 2026-12-19 (Schema v2: Discriminated Visual Spec, Caption/Headline Split & Context-Window Rule — T-C2 & T-C3)
-- **Feature Added / Modified**:
-  - Split polymorphic `visual_query` into explicit `stock_query` and `card` (`CardSpec`) validated by `BeatVisualSpec` (`StockPhotoVisual | BrandedCardVisual`, Pydantic discriminated union on `visual_type`) in [`src/schemas.py`](src/schemas.py) (`ScriptBeat`) with backward-compatible `_upgrade_legacy_beat` loader and `visual_query` / `on_screen_text` accessors (**T-C2**).
-  - Added `caption_text`, `on_screen_headline`, `schema_version=2` across [`src/schemas.py`](src/schemas.py) (`StoriesBundle`, `EpisodeScript`, `EpisodeManifest`), [`src/scriptwriter.py`](src/scriptwriter.py) (`EpisodeMetadata`, `assemble_episode_script`), and [`src/tts.py`](src/tts.py) (`TtsTimingsReport`), added `voice_style_prompt`, and documented `metadata.json` + clarified `voice_id` vs `voice_style_prompt` in [`docs/architecture.md`](docs/architecture.md) (**T-C3**).
-  - Added the proactive 60–70% context-window alert rule to [`AGENTS.md`](AGENTS.md) (`TL;DR #8` & `Golden Rule #20`).
-  - Added `test_v2_discriminated_visuals_schema_version_and_legacy_loader` in [`tests/test_config_and_schemas.py`](tests/test_config_and_schemas.py) (74 total tests passing; `flake8` and `black` clean).
-  - Checked off **T-C2** and **T-C3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 20]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `AGENTS.md`, `src/schemas.py`, `src/scriptwriter.py`, `src/tts.py`, `docs/architecture.md`, `tests/test_config_and_schemas.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Episode JSON contracts default to `schema_version=2` with explicit `stock_query`/`card`, `caption_text`, `on_screen_headline`, and `voice_style_prompt` while remaining legacy-compatible with v1 JSONs.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None (legacy v1 shapes upgrade via `ScriptBeat._upgrade_legacy_beat`).
-
----
-
-## [Entry 34] - 2026-12-19 (Hinglish Language Mode Default, Legacy Alias & Pronunciation Map — T-B1 & T-B3)
-- **Feature Added / Modified**:
-  - Implemented `NormalizedLanguageMode` (`normalize_language_mode`) in [`src/schemas.py`](src/schemas.py) making `hinglish_audio_en_text` the default across [`config/channel.yaml`](config/channel.yaml), [`src/config_loader.py`](src/config_loader.py), [`src/schemas.py`](src/schemas.py), [`src/tts.py`](src/tts.py), [`src/scriptwriter.py`](src/scriptwriter.py), [`src/assembler.py`](src/assembler.py), [`src/qa.py`](src/qa.py), [`src/uploader.py`](src/uploader.py), and [`AGENTS.md`](AGENTS.md), while keeping `hi_audio_en_text` as a deprecated alias that maps to `hinglish_audio_en_text` with a logged + `DeprecationWarning` alert (**T-B1**).
-  - Extended [`config/pronunciation.json`](config/pronunciation.json) (`exact_replacements`) with Hinglish-friendly expansions for acronyms (`ISRO`, `IPO`, `GST`, `EV`, `EVs`, `IT`, `US`, `UK`, `EU`, `UN`, `NDA`, `MLA`, `MLAs`, `CEO`, `CFO`, `GPU`, `LLM`, `5G`, `6G`), units/currency (`GW`, `MW`, `kW`, `km`, `Rs`, `INR`), and tech names (`OpenAI`, `GitHub`) while keeping lowercase Hindi words untouched (**T-B3**).
-  - Added tests across [`tests/test_config_loader.py`](tests/test_config_loader.py), [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py), [`tests/test_config_and_schemas.py`](tests/test_config_and_schemas.py), and [`tests/test_tts.py`](tests/test_tts.py) (73 total tests passing; `flake8` and `black --check` clean).
-  - Checked off **T-B1** and **T-B3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`TASK_structure_and_hinglish_fixes.md`](TASK_structure_and_hinglish_fixes.md), and archived `[Entry 19]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `AGENTS.md`, `config/channel.yaml`, `config/pronunciation.json`, `src/schemas.py`, `src/config_loader.py`, `src/tts.py`, `src/scriptwriter.py`, `src/qa.py`, `src/assembler.py`, `src/uploader.py`, `tests/test_config_and_schemas.py`, `tests/test_config_loader.py`, `tests/test_scriptwriter.py`, `tests/test_tts.py`, `docs/ROADMAP.md`, `TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Default `language_mode` is now `hinglish_audio_en_text` (`hi_audio_en_text` remains accepted as a deprecated alias).
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 33] - 2026-12-19 (Per-Story Reels/Shorts & 4:5 Instagram Carousel Exporter — Tasks 7.3 & 7.4, Phase 7 Complete)
-- **Feature Added / Modified**:
-  - Implemented [`src/social_export.py`](src/social_export.py) (`export_episode_social`, `export_story_short`, `export_story_carousel`, `extract_story_groups`, `StoryShortExport`, `StoryPostExport`, `SocialExportReport`, and `python -m src.social_export` CLI) reusing existing `audio/beat_*.wav` (`0` extra Gemini TTS calls) and resolved `manifest.json` visuals.
-  - **Per-story Reels / YouTube Shorts (`Task 7.3`)**: exports `output/YYYY-MM-DD/social/shorts/<idx>_<story_id>/final.mp4` (`1080x1920`, `mews_9x16`, capped `<= 59s` for the 60s Shorts limit), re-rendering `local_card` beats natively at `1080x1920` and writing `captions.srt` + `caption.txt`.
-  - **Per-story Instagram Carousel Posts (`Task 7.4`)**: exports `output/YYYY-MM-DD/social/posts/<idx>_<story_id>/slide_*.png` (`1080x1350` 4:5 cover headline slide + beat/stat slides + branded verified-source slide + `caption.txt`) and writes `social/social_export.json`.
-  - Wired `"social"` stage and `--social` hook into [`src/pipeline.py`](src/pipeline.py) (`_run_social`, `PipelineStageRunners.social_fn`).
-  - Added tests across [`tests/test_social_export.py`](tests/test_social_export.py) and [`tests/test_pipeline.py`](tests/test_pipeline.py) (72 total tests passing; `flake8` and `black --check` clean).
-  - Checked off **Tasks 7.3 & 7.4** (completing Phase 7) in [`docs/ROADMAP.md`](docs/ROADMAP.md), synced [`GUIDE.md`](GUIDE.md), and archived `[Entry 18]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/social_export.py`, `src/pipeline.py`, `tests/test_social_export.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Stage 6 adds `social` stage / `--social` writing `output/YYYY-MM-DD/social/social_export.json`, `shorts/`, and `posts/`.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 32] - 2026-12-19 (Trending India Twitter/X & Google Trends Priority Gathering — Task 7.2)
-- **Feature Added / Modified**:
-  - Added `TrendSource` and `TrendsConfig` to [`src/config_loader.py`](src/config_loader.py) (`SourcesConfig.trends`, `enabled_trend_sources`) and configured `Twitter/X Trends - India` (`trends24.in/india/`) and `Google Trends - India` (`trends.google.com/trending/rss?geo=IN`) plus expanded celebrity/gossip `blocked_keywords` in [`config/sources.yaml`](config/sources.yaml).
-  - Added optional `trending_topic`, `trending_region`, and `trend_rank` fields to `StoryItem` in [`src/schemas.py`](src/schemas.py).
-  - Implemented `TrendingTopic`, `fetch_trending_topics`, `_parse_trends24_html`, `_parse_google_trends_rss`, `_match_trend_to_story`, and `_fetch_trend_news_items` in [`src/gather.py`](src/gather.py) to fetch public Indian trends, silently drop celebrity/gossip topics, cross-match curated RSS stories, resolve fact-grounded 24h news articles for uncovered clean Indian trends, and apply an Indian priority boost (`+6.0` for `IN` vs `+3.0` global) in `cluster_and_rank_stories`.
-  - Added unit test `test_gather_news_prioritizes_clean_indian_trends_and_drops_gossip` in [`tests/test_gather.py`](tests/test_gather.py) (69 total tests passing; `flake8` and `black --check` clean).
-  - Checked off **Task 7.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 17]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/schemas.py`, `src/config_loader.py`, `config/sources.yaml`, `src/gather.py`, `tests/test_gather.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `StoryItem` adds optional `trending_topic`, `trending_region`, and `trend_rank` fields; `SourcesConfig` adds optional `trends` configuration.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----

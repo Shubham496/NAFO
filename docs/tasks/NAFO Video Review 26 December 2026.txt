@@ -1,0 +1,41 @@
+NAFO Video Review: 26 December 2026
+
+For Shubham · final.mp4
+
+Verdict
+
+The new look is working, but don’t publish this cut yet: several photos don’t match their stories. If it’s already up, fix these for the next one.
+
+Fix first: wrong photos
+
+| Time | Story | Photo shown |
+| 0:03–0:08 | President honours young heroes | Reserve Bank of India banknote |
+| 1:46 | DRDO underwater vehicle | A small child with a phone |
+| 2:12 | DRDO “high endurance” | An old alarm clock |
+| 8:16 | Meghalaya coal mine blast | People working in a lab |
+
+The first one is the worst, because it’s the opening story.
+
+- [ ] In src/visuals.py, use a text card when no photo clearly matches. A plain card is better than a misleading picture.
+
+Then improve
+
+- [ ] Start with the news. The “Welcome to NAFO” screen takes about the first 3 seconds. Open on your strongest story and move the branding to a corner.
+- [ ] Remove the repeated line. The small yellow label and the line under the headline often say the same thing. Use that space for one useful fact.
+- [ ] Make text bigger. The source and labels are hard to read on a phone, and much of the left panel is empty.
+- [ ] Clean up transitions. At about 4:48, “$105 BILLION” and the next headline fade over each other. Cut the text straight across and fade only the photo.
+- [ ] Replace vague stat cards. “High endurance” isn’t a number. Use that card only when you have a real figure.
+
+Technical check
+
+| Item | Result |
+| Picture | 1920×1080 at 30 fps |
+| Length | 8 min 30 sec |
+| Loudness | -15.1 LUFS, which is good |
+| Peak | -0.8 dBFS, slightly high, so limit it to -1 |
+
+This is a YouTube briefing, so don’t post it as it is on Instagram. Export single stories in 9:16 instead.
+
+Not checked
+
+This review used sample frames, so there may be other mismatches. The narration wasn’t listened to, so check the facts and pronunciation yourself.

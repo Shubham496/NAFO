@@ -12,3 +12,7 @@ Central index for **TubeProject** governance, architecture, policy, and implemen
 | **[`ROADMAP.md`](ROADMAP.md)** | Product & Engineering | Phased implementation checklist (Phases 0–6). |
 | **[`architecture.md`](architecture.md)** | Engineers | Stage contracts, JSON data models, and `ffmpeg` assembly architecture. |
 | **[`copyright_and_policy.md`](copyright_and_policy.md)** | Channel Owner & AI | Copyright-safe image rules, YouTube Reused Content prevention, and disclosure guidelines. |
+| **[`DESIGN_GUIDE.md`](DESIGN_GUIDE.md)** | Design & Engineering | Official future NAFO visual design guide extracted from [`NAFO redesign.html`](NAFO%20redesign.html) (Cobalt/Navy/Yellow/White + `Archivo`). |
+| **[`tasks/`](tasks/)** | Product & Engineering | Active task lists (`nafo_reels_improvement_tasks.md`, `TASK_efficiency.md`, `TASK_structure_and_hinglish_fixes.md`). |
+| **[`research/`](research/)** | Channel Owner & Strategy | Competitor reviews & format analysis (`instagram_competitor_review.md`). |
+| **[`archive/`](archive/)** | Maintainers | Archived pointer stubs moved out of the repository root. |

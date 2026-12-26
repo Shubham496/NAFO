@@ -14,11 +14,11 @@
 
 ## 1. Project Purpose & Daily Schedule
 
-**TubeProject** powers a daily automated YouTube Shorts / Reels & news briefing channel built around a **`@mewsinsta`-inspired 70/30 template** (**copyright-safe stock visuals + locally rendered branded/maroon cards + magenta-pill karaoke captions + expressive AI voiceover**):
+**TubeProject** powers a daily automated YouTube briefing & Instagram Reels/Shorts news channel using the active **`nafo_cobalt_redesign`** identity (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `Archivo` fonts — copyright-safe stock visuals, fail-closed branded local cards, hard-cut overlays, and mandatory Hinglish/Hindi voiceover):
 - **6:00 PM**: Gather & deduplicate last-24h news from curated RSS/API feeds (`config/sources.yaml`).
-- **6:05–6:15 PM**: Generate fact-grounded beat script + human verification checkpoint.
-- **6:15–6:35 PM**: Synthesize TTS narration (`gemini-3.8-flash-tts`), fetch copyright-safe stock images, render branded headline & maroon context cards, and assemble `final.mp4` + captions + thumbnail via Pillow + `ffmpeg`.
-- **6:35–6:45 PM**: Human QA watch-through.
+- **6:05–6:15 PM**: Generate fact-grounded batched beat script (`skip_intro_card: true` cold open) + human verification checkpoint.
+- **6:15–6:35 PM**: Synthesize TTS narration (`gemini-3.8-flash-tts`), fetch copyright-safe stock images (strict relevance + Vision QA, fail-closed to `local_card`), render branded cards, and assemble `final.mp4` + captions + thumbnail via Pillow + `ffmpeg` (`-1.2 dB` true-peak limiter) while indexing run/media metadata into `logs/run_logs.db`.
+- **6:35–6:45 PM**: Mandatory AI pre-handoff review (lowest-token contact sheets + `thumbnail.png` + `qa_report.json`) -> Human QA sign-off.
 - **6:45–7:00 PM**: Upload early and schedule for **7:00 PM** release so YouTube HD processing finishes on time.
 
 ---
@@ -31,7 +31,7 @@
 - **HTML/CSS Overlay Renderer *(optional)*:** Microsoft Edge headless (`--headless=new --default-background-color=00000000`) for multi-script/CSS sprite sheets when complex text shaping is needed
 - **Language Modes**: Configured in [`config/channel.yaml`](config/channel.yaml); mandatory default and override rules live in [`AGENTS.md`](AGENTS.md).
 - **News & HTTP**: `feedparser`, `httpx`, `beautifulsoup4` (text extraction only—never scraping article photos), `pyyaml`, `python-dotenv`, `pydantic`
-- **Graphics & Alignment**: `Pillow` (70/30 lower-thirds, white-strip headlines, maroon emphasis cards, karaoke pills, thumbnails), optional `faster-whisper` (word-level timestamps)
+- **Graphics, Alignment & Logging**: `Pillow` (cobalt/navy/yellow cards, left-panel overlays, lower-thirds, karaoke pills, thumbnails), `sqlite3` stdlib (`assets/stock/catalog.db` + `logs/run_logs.db`), optional `faster-whisper` (word-level timestamps)
 - **Testing**: `pytest`
 
 ---
@@ -85,25 +85,29 @@ TubeProject/
 │   ├── research/                    # Competitor reviews & strategy notes
 │   └── archive/                     # Archived root pointer stubs
 │
-├── src/                             # Application source code (16 pipeline & helper modules)
+├── src/                             # Application source code (19 Python modules)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── theme.py                     # Theme palettes, font stack resolver & NAFO brand asset generator
 │   ├── schemas.py                   # Core Pydantic stage contracts (stories, script, manifest)
 │   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
-│   ├── scriptwriter.py              # Stage 2: Fact-grounded beat script & metadata generation
+│   ├── scriptwriter.py              # Stage 2: Fact-grounded batched script & metadata generation
 │   ├── tts.py                       # Stage 3: Pronunciation pass + Gemini TTS + ffprobe durations
-│   ├── visuals.py                   # Stage 4: Local-first diversity stock resolver & PD/CC lookup
-│   ├── cards.py                     # Stage 4: Pillow branded chapter, maroon stat, quote & split cards
+│   ├── visuals.py                   # Stage 4: Strict relevance stock resolver & fail-closed cards
+│   ├── cards.py                     # Stage 4: Pillow cobalt/navy stat, quote, split & key-points cards
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
-│   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, ducked audio, captions & final.mp4
+│   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, hard-cut overlays, limiter & final.mp4
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
-│   ├── run_log.py                   # SQLite execution & timing log (logs/run_logs.db)
+│   ├── run_log.py                   # SQLite run, timing & media_files log (logs/run_logs.db)
 │   ├── uploader.py                  # Stage 6: YouTube Data API v3 private/scheduled uploader
-│   └── pipeline.py                  # CLI orchestrator & stage runner
+│   ├── meta_uploader.py             # Stage 6: Meta Graph API Instagram Reels/carousel scheduler
+│   └── pipeline.py                  # CLI orchestrator, stage runner & auto-log integration
+│
+├── logs/                            # Local SQLite execution & media index [GIT-IGNORED]
+│   └── run_logs.db                  # pipeline_runs, activity_logs, media_files + summary views
 │
 ├── output/                          # Daily generated episode folders [GIT-IGNORED]
 │   ├── samples/                     # 15 verified style/format/voice prototypes (sample1..sample15)
@@ -119,12 +123,14 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (15 test files)
+└── tests/                           # Automated pytest suite (17 test files)
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
+    ├── test_meta_uploader.py        # Unit tests for Meta Graph API IG scheduler & retry logic
     ├── test_pipeline.py             # Unit tests for Stage 6 CLI orchestrator & human gate
     ├── test_qa.py                   # Unit & ffmpeg tests for Stage 6 pre-publish QA checks
+    ├── test_run_log.py              # Unit tests for SQLite run logs, media_files & credits CLI
     ├── test_scriptwriter.py         # Unit tests for Stage 2 scriptwriter, pronunciation & metadata
     ├── test_social_export.py        # Unit & ffmpeg tests for per-story Shorts & IG carousels
     ├── test_stock_catalog.py        # Unit tests for SQLite FTS5 stock catalog & nomenclature
@@ -150,7 +156,8 @@ TubeProject/
 | Older implementation history | [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) |
 | Pipeline stages & JSON schemas | [`docs/architecture.md`](docs/architecture.md) |
 | Copyright & YouTube monetization rules | [`docs/copyright_and_policy.md`](docs/copyright_and_policy.md) |
-| Official future visual design guide | [`docs/DESIGN_GUIDE.md`](docs/DESIGN_GUIDE.md) (from [`docs/NAFO redesign.html`](docs/NAFO%20redesign.html)) |
+| Official visual design guide (active) | [`docs/DESIGN_GUIDE.md`](docs/DESIGN_GUIDE.md) (from [`docs/NAFO redesign.html`](docs/NAFO%20redesign.html)) |
+| Run timings, episode media index & credits | [`src/run_log.py`](src/run_log.py) (`logs/run_logs.db`) |
 | Changing news feeds or trust tiers | [`config/sources.yaml`](config/sources.yaml) |
 | Fixing TTS acronym pronunciation | [`config/pronunciation.json`](config/pronunciation.json) |
 | Changing resolution, FPS, LUFS, or schedule | [`config/channel.yaml`](config/channel.yaml) |

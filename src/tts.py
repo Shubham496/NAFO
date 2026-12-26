@@ -120,6 +120,7 @@ def resolve_tts_voice(
     if script.language_mode == "hinglish_audio_en_text":
         candidate = script.voice.strip()
         en_voice = cfg.channel.audio.tts_voice_en.strip()
+        # Never accidentally synthesize Hinglish scripts with the English speaker.
         if not candidate or candidate == en_voice:
             return cfg.channel.audio.tts_voice_hi, False
         return candidate, False
@@ -155,6 +156,7 @@ def create_gemini_tts_client(
         api_key=api_key,
         http_options=types.HttpOptions(
             timeout=max(1, int(timeout_sec * 1000)),
+            # Single SDK attempt so 429/timeout falls back immediately to next tier.
             retry_options=types.HttpRetryOptions(attempts=1),
             httpx_client=http_client,
         ),
@@ -197,6 +199,7 @@ def ensure_wav_bytes(
 
     sample_rate = _parse_sample_rate(mime_type, default=default_sample_rate)
     if len(audio_bytes) % 2 != 0:
+        # Drop any trailing odd byte so 16-bit PCM unpacking never raises ValueError.
         audio_bytes = audio_bytes[:-1]
     if not audio_bytes:
         raise ValueError("Raw PCM payload contained zero complete 16-bit samples")
@@ -446,6 +449,7 @@ def detect_speech_windows(
         raw_windows.append((start_idx, len(envelope)))
 
     if not raw_windows:
+        # Fall back to the full clip so caption sync always has at least one window.
         return [
             SpeechWindow(
                 start_sec=0.0,
@@ -612,6 +616,7 @@ def split_pcm_by_dp_silences(
         + _seg_cost(float(m - idx), expected_frames[-1]),
     )
     if dp[last_layer][best_last] >= inf * 0.5:
+        # Fall back to proportional text targets if no valid frame chain existed.
         cut_frames = [int(round(t)) for t in targets]
     else:
         cut_frames = [0] * num_cuts
@@ -653,6 +658,7 @@ def trim_pcm_silence(
     start_sample = max(0, active[0] * hop_len - lead_samples)
     end_sample = min(len(samples), (active[-1] + 1) * hop_len + tail_samples)
     if end_sample <= start_sample + int(0.05 * sample_rate):
+        # Refuse to trim down below 50 ms so quiet clips aren't wiped out.
         return samples
     return samples[start_sample:end_sample]
 
@@ -916,6 +922,7 @@ def generate_tts_for_episode(
                 "fingerprint": fingerprints[beat.beat_id],
                 "tts_model": used_model,
             }
+        # Save cache after each batch so completed audio survives mid-run failures.
         _save_tts_cache(cache_path, cache)
 
     if len(resolved) == len(script.beats) and not cache_path.is_file():

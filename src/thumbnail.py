@@ -153,6 +153,7 @@ def select_thumbnail_visuals(
             if path is None:
                 continue
             priority = 0 if beat.visual_type == "stock_photo" else 1
+            # Demote failed-closed local_card fallbacks below real stock photos.
             if timing.visual_asset.provider == "local_card" and priority == 0:
                 priority = 1
             candidates.append((beat, path, priority))
@@ -331,12 +332,8 @@ def render_collage_thumbnail(
     draw = ImageDraw.Draw(canvas)
     grid_color = theme.rgba("accent_primary", 255)
     divider_px = 6
-    draw.line(
-        [(half_w, 0), (half_w, height)], fill=grid_color, width=divider_px
-    )
-    draw.line(
-        [(0, half_h), (width, half_h)], fill=grid_color, width=divider_px
-    )
+    draw.line([(half_w, 0), (half_w, height)], fill=grid_color, width=divider_px)
+    draw.line([(0, half_h), (width, half_h)], fill=grid_color, width=divider_px)
 
     # Top-left compact [NAFO] badge.
     _draw_brand_badge(draw, theme, 36, 26, "", badge_h=44)
@@ -536,6 +533,7 @@ def generate_episode_thumbnail(
         max_panels=4,
     )
 
+    # Keep auto collage strictly for 16:9 episodes with at least 4 distinct assets.
     use_collage = layout == "collage" or (
         layout == "auto"
         and script.style_preset == "briefing_16x9"
@@ -548,12 +546,8 @@ def generate_episode_thumbnail(
                 "Collage thumbnail requested, but fewer than 4 distinct "
                 f"visuals were found ({len(selected)})"
             )
-        kicker = build_thumbnail_kicker(
-            script, selected, override=kicker_override
-        )
-        subtitle = _build_collage_subtitle(
-            script, theme, override=title_override
-        )
+        kicker = build_thumbnail_kicker(script, selected, override=kicker_override)
+        subtitle = _build_collage_subtitle(script, theme, override=title_override)
         img = render_collage_thumbnail(
             [path for _, path in selected[:4]],
             kicker,
@@ -576,12 +570,9 @@ def generate_episode_thumbnail(
     img.convert("RGB").save(thumb_path, format="PNG")
 
     if manifest is not None:
-        manifest = manifest.model_copy(
-            update={"thumbnail_path": str(thumb_path)}
-        )
-        manifest_path.write_text(
-            manifest.model_dump_json(indent=2), encoding="utf-8"
-        )
+        # Persist thumbnail_path back into manifest.json for QA and upload stages.
+        manifest = manifest.model_copy(update={"thumbnail_path": str(thumb_path)})
+        manifest_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
 
     return thumb_path, manifest
 
@@ -621,11 +612,7 @@ def main() -> None:
 
     cfg = load_config()
     tz = resolve_timezone(cfg.channel.channel.timezone)
-    run_date = (
-        date.fromisoformat(args.date)
-        if args.date
-        else datetime.now(tz).date()
-    )
+    run_date = date.fromisoformat(args.date) if args.date else datetime.now(tz).date()
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     thumb_path, _ = generate_episode_thumbnail(
         script_path=episode_dir / "script.json",

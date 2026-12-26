@@ -25,10 +25,12 @@ FontRole = Literal[
 
 
 def _default_project_root() -> Path:
+    """Resolve repository root relative to ``src/theme.py``."""
     return Path(__file__).resolve().parent.parent
 
 
 def _default_system_font_dirs() -> list[Path]:
+    """Return existing OS font directories searched after repo-local font paths."""
     dirs: list[Path] = []
     win_dir = os.environ.get("WINDIR")
     if win_dir:
@@ -62,6 +64,8 @@ def hex_to_rgba(value: str, alpha: int = 255) -> tuple[int, int, int, int]:
 
 
 def _relative_luminance(hex_color: str) -> float:
+    """Compute WCAG 2.1 relative luminance (0.0 black .. 1.0 white) for sRGB hex."""
+
     def _channel(c: int) -> float:
         srgb = c / 255.0
         return srgb / 12.92 if srgb <= 0.03928 else ((srgb + 0.055) / 1.055) ** 2.4
@@ -267,6 +271,7 @@ class ResolvedTheme:
         """Return `(R, G, B, A)` for a named palette color token."""
         return hex_to_rgba(getattr(self.palette, token), alpha=alpha)
 
+    # Check preset-specific font overrides before falling back to shared font stack.
     def font_path(self, role: FontRole) -> Path:
         """Resolve the active font file path, checking preset overrides first."""
         spec = self.preset.font_overrides.get(role) or self.fonts.for_role(role)
@@ -280,6 +285,7 @@ class ResolvedTheme:
 
 @lru_cache(maxsize=128)
 def _cached_truetype(font_path: str, size: int) -> ImageFont.FreeTypeFont:
+    """Cache loaded Pillow TrueType fonts to avoid repeated disk reads per card."""
     return ImageFont.truetype(font_path, size=size)
 
 
@@ -353,6 +359,7 @@ def _draw_horizontal_gradient(
     c3: tuple[int, int, int],
     alpha: int = 255,
 ) -> None:
+    """Paint a 3-stop horizontal RGB gradient bar across ``box``."""
     x0, y0, x1, y1 = box
     width = max(1, x1 - x0)
     draw = ImageDraw.Draw(img)

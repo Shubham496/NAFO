@@ -430,6 +430,7 @@ class RelevanceResult(BaseModel):
 
 
 def _tokenize(text: str) -> set[str]:
+    """Extract lowercase alphanumeric/hyphen tokens for relevance matching."""
     return set(_TOKEN_RE.findall(text.lower()))
 
 
@@ -529,6 +530,8 @@ def evaluate_candidate_relevance(
         {"architecture", "facade", "tower", "house", "palace", "courthouse", "campus"}
     )
     if (q_only_tokens & place_nouns) and len(subject_overlap) < 2:
+        # Block unrelated objects (e.g. a broom) when a building/court query hits only
+        # a single adjective like "municipal".
         if not (c_tokens & place_matches):
             return RelevanceResult(
                 eligible=False,
@@ -581,6 +584,7 @@ def _matches_orientation_and_size(
     min_width: int,
     min_height: int,
 ) -> bool:
+    """Verify minimum pixel bounds and requested orientation (16:9 vs 9:16)."""
     if width < min_width or height < min_height:
         return False
     if aspect == "16x9":
@@ -721,6 +725,7 @@ def _search_pixabay(
     http_client: httpx.Client,
     limit: int = 15,
 ) -> list[StockCandidate]:
+    """Search Pixabay photos filtered by safe-search, orientation, and size."""
     orientation = "horizontal" if aspect == "16x9" else "vertical"
     resp = http_client.get(
         "https://pixabay.com/api/",
@@ -773,6 +778,7 @@ def _search_unsplash(
     http_client: httpx.Client,
     limit: int = 15,
 ) -> list[StockCandidate]:
+    """Search Unsplash photos using high content filtering and orientation lock."""
     orientation = "landscape" if aspect == "16x9" else "portrait"
     resp = http_client.get(
         "https://api.unsplash.com/search/photos",
@@ -834,6 +840,7 @@ def _search_pexels(
     http_client: httpx.Client,
     limit: int = 15,
 ) -> list[StockCandidate]:
+    """Search Pexels large photos matching the target orientation."""
     orientation = "landscape" if aspect == "16x9" else "portrait"
     resp = http_client.get(
         "https://api.pexels.com/v1/search",
@@ -876,6 +883,7 @@ def _search_pexels(
 
 
 def _provider_order(cfg: AppConfig) -> list[str]:
+    """Return deduplicated stock API priority order from primary/fallback config."""
     vis = cfg.channel.visuals
     ordered: list[str] = []
     candidates = (
@@ -1234,6 +1242,7 @@ def resolve_stock_image_for_beat(
         try:
             dl = http_client.get(cand.image_url)
             if dl.status_code == 429 or b"rate limit" in dl.content[:128].lower():
+                # Some providers return HTTP 200/403 text bodies when rate-limited.
                 limited.add(cand.provider)
                 continue
             dl.raise_for_status()
@@ -1247,6 +1256,7 @@ def resolve_stock_image_for_beat(
                 ext="jpg",
             )
             is_pd = cand.provider == "public_domain"
+            # Wikimedia PD photos often have 4:3/3:2 ratios; skip strict 16:9 lock.
             pd_aspect: AspectLabel = (
                 "any" if is_pd else aspect  # type: ignore[assignment]
             )

@@ -76,6 +76,7 @@ class BeatSlot(BaseModel):
 def select_video_encoder(preferred: VideoEncoder = "h264_amf") -> VideoEncoder:
     """Probe hardware encoder availability and fall back cleanly to ``libx264``."""
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    # Probe hardware encoders once via a tiny 2-frame lavfi render, cached per process.
     if preferred != "libx264":
         probe = subprocess.run(
             [
@@ -254,6 +255,7 @@ def mix_episode_audio(
     output_wav.parent.mkdir(parents=True, exist_ok=True)
     dur = target_duration_sec or probe_audio_duration(narration_wav)
 
+    # Leave -1.5 dBTP headroom before AAC encoding and cap peaks at -1.2 dB.
     tp_headroom = min(audio_cfg.true_peak_db, -1.5)
     limiter = "alimiter=limit=-1.2dB:attack=5:release=50:level=disabled"
     if music_path is not None and music_path.is_file():
@@ -1003,6 +1005,7 @@ def _build_motion_filter(
     z_step = max(0.02, zoom_max - 1.0)
 
     if motion == "zoom_in":
+        # Upscale 2x before zoompan so ffmpeg integer crop stays smooth/jitter-free.
         base = (
             f"[{input_idx}:v]scale={zw * 2}:{zh * 2}:"
             f"force_original_aspect_ratio=increase,crop={zw * 2}:{zh * 2},"
@@ -1043,6 +1046,7 @@ def _build_motion_filter(
 
 
 def _encoder_args(encoder: VideoEncoder, template: dict[str, object]) -> list[str]:
+    """Build ffmpeg H.264 encoder flags for hardware (AMF/NVENC/QSV) or libx264."""
     enc_cfg = template.get("encoding") if isinstance(template, dict) else {}
     enc_map = enc_cfg if isinstance(enc_cfg, dict) else {}
     target_br = str(enc_map.get("target_bitrate", "2500k"))
@@ -1423,6 +1427,7 @@ def render_chapter_segment(
         "yuv420p",
         "-r",
         str(fps),
+        # Lock timescale to 30000 so subsequent -c copy chapter concat never drifts.
         "-video_track_timescale",
         "30000",
         str(out_mp4),
@@ -1666,6 +1671,7 @@ def assemble_episode(
             "aac",
             "-b:a",
             "192k",
+            # +faststart moves moov atom to file front for faster YouTube/web streaming.
             "-movflags",
             "+faststart",
             "-shortest",

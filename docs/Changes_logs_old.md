@@ -5,6 +5,22 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 50] - 2026-12-26 (Review Fixes: Cold Open, Numeric Stats, Left Panel, Hard-Cut Text, Peak Limiter & Batching — Slices 2-6)
+- **Feature Added / Modified**:
+  - **Slice 2 — Numeric `stat_card` gate & cold-open start**: Added `skip_intro_card` (`true` in [`config/channel.yaml`](config/channel.yaml)) in [`src/config_loader.py`](src/config_loader.py) and `is_numeric_stat_value` in [`src/scriptwriter.py`](src/scriptwriter.py). Stage 2 now opens directly on Story 1 (no 3s intro screen) and downgrades digit-less `stat_card` beats (like `"High Endurance"`) to `headline_card`; [`src/cards.py`](src/cards.py) enforces the same defensive digit check and uses `stat_note` instead of repeating `chapter_title`.
+  - **Slice 3 — Left-panel dedup & mobile-first typography**: Redesigned `_render_split_left_overlay` in [`src/assembler.py`](src/assembler.py) to drop repeated `chapter_title` lines above/below, show only `CATEGORY` next to `NAFO ■`, vertically center larger typography (`148px` hero stat, `58px` headline, `50px` label, `34–36px` fact), and render a high-contrast `#FFFFFF` source bar (`30px` bold `#0C1747` text).
+  - **Slice 4 — Hard-cut text transitions**: Refactored `render_chapter_segment` in [`src/assembler.py`](src/assembler.py) so `xfade` crossfades **only** the base photo layer (`b{idx}`), while text/card overlays (`ovc{idx}`) concatenate with hard cuts (`concat=n=N:v=1:a=0`), eliminating text-on-text dissolves.
+  - **Slice 5 — True-peak audio limiter**: Updated `mix_episode_audio` in [`src/assembler.py`](src/assembler.py) to leave `-1.5 dBTP` `loudnorm` headroom and append `alimiter=limit=-1.2dB:attack=5:release=50:level=disabled`, and tightened `src/qa.py` true-peak warning threshold to `target_peak` (`-1.0 dBFS`).
+  - **Slice 6 — Batching, fallback hygiene & celeb/dup filter**: Pruned dead/slow scripting fallbacks in [`config/channel.yaml`](config/channel.yaml) (`gemini-3.1-flash-lite` only), added `_generate_batched_production_draft` (chunks of 3 stories) in [`src/scriptwriter.py`](src/scriptwriter.py), lowered `dedup_similarity_threshold` to `0.62`, and added film-promo keywords in [`config/sources.yaml`](config/sources.yaml).
+  - Updated [`tests/test_thumbnail.py`](tests/test_thumbnail.py) (`#0C1747` navy assertion) and added regression tests in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) and [`tests/test_assembler.py`](tests/test_assembler.py) (`45 passed`, `flake8` and `black --check` clean).
+  - Archived `[Entry 36]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `config/channel.yaml`, `config/sources.yaml`, `src/config_loader.py`, `src/scriptwriter.py`, `src/cards.py`, `src/assembler.py`, `src/qa.py`, `tests/test_scriptwriter.py`, `tests/test_assembler.py`, `tests/test_thumbnail.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `VideoConfig.skip_intro_card` defaults to `False` in code and is `true` in `config/channel.yaml`; production scripting runs in 3-story batches.
+- **Bugs Fixed**: Eliminated 3s welcome bumper, vague non-numeric stat cards, repeated chapter label lines, small phone-unreadable source text, text-on-text `xfade` dissolves (`$105 BILLION` overlap), `-0.8 dBFS` AAC peak overshoot, dead/slow Gemini fallbacks, and single-call 2-story truncation.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 49] - 2026-12-26 (Strict Stock Relevance Gate, Beat-Level Vision QA & Fail-Closed Cards — Slice 1)
 - **Feature Added / Modified**:
   - Added `_GENERIC_QUERY_TOKENS` exclusion set in [`src/visuals.py`](src/visuals.py) and tightened `evaluate_candidate_relevance` to score strictly against `query` tokens (not noisy `story_context`), reject generic-only overlaps (e.g., `indian`, `technology`, `house`, `modern`), and require `>= 2` subject-token matches when a query has `>= 2` subject tokens.

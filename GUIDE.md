@@ -28,7 +28,6 @@
 - **Language / Runtime**: Python `3.10.11` (virtual environment in `.venv/`)
 - **LLM & TTS SDK**: `google-genai` (`gemini-3.5-flash-lite` for fast JSON scripting & relevance filtering; `gemini-3.8-flash-tts` -> `gemini-3.8-flash-lite-tts` -> `gemini-3.1-flash-tts-preview` fallback for narration & Voice Design)
 - **Video & Audio Engine**: `imageio-ffmpeg` (`ffmpeg 9.0.2`) + Python `wave` stdlib (audio-first exact timing, Pillow-to-`ffmpeg` rawvideo frame piping for Ken Burns + karaoke captions, `-14 LUFS` `loudnorm`, music ducking)
-- **HTML/CSS Overlay Renderer *(optional)*:** Microsoft Edge headless (`--headless=new --default-background-color=00000000`) for multi-script/CSS sprite sheets when complex text shaping is needed
 - **Language Modes**: Configured in [`config/channel.yaml`](config/channel.yaml); mandatory default and override rules live in [`AGENTS.md`](AGENTS.md).
 - **News & HTTP**: `feedparser`, `httpx`, `beautifulsoup4` (text extraction only—never scraping article photos), `pyyaml`, `python-dotenv`, `pydantic`
 - **Graphics, Alignment & Logging**: `Pillow` (cobalt/navy/yellow cards, left-panel overlays, lower-thirds, karaoke pills, thumbnails), `sqlite3` stdlib (`assets/stock/catalog.db` + `logs/run_logs.db`), optional `faster-whisper` (word-level timestamps)

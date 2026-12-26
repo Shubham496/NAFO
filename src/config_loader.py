@@ -263,6 +263,10 @@ class AudioConfig(BaseModel):
     language_mode: NormalizedLanguageMode = "hinglish_audio_en_text"
     tts_voice_en: str = Field(min_length=1)
     tts_voice_hi: str = Field(min_length=1)
+    tts_style_prompt: Optional[str] = (
+        "Natural Indian English-Hindi (Hinglish) news-anchor style, "
+        "clear, confident, moderate pace; pronounce English words in English."
+    )
     tts_retry_max: int = Field(ge=0, le=20)
     tts_retry_backoff_sec: float = Field(ge=0.0)
     target_lufs: float = Field(ge=-30.0, le=0.0)

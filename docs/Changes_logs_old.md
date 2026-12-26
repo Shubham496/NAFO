@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 51] - 2026-12-26 (Mandatory Lowest-Token AI Video Review Policy)
+- **Feature Added / Modified**:
+  - Added `AGENTS.md` TL;DR #10 and Rule #22 mandating pre-handoff AI visual review of every generated video using the lowest-token strategy verified against official Gemini API tokenization docs (`tokens.md`, `media-resolution.md`): beat-level `ffmpeg` keyframe contact sheets + transition boundaries + `thumbnail.png` + `qa_report.json` (~80–95% fewer visual tokens than 1 FPS full video), with `final.mp4` preferred over watching all `chapter_*.mp4` parts separately (same duration, extra overhead, no audio) and single `chapter_XX.mp4` reserved for targeted single-chapter re-checks.
+  - Recorded the exact 510s/74-beat/14-chapter token breakdown in `docs/CURRENT_STATE.md` and updated Step 4 of `.agents/skills/daily-news-runbook/SKILL.md`.
+  - Archived `[Entry 37]` to `docs/Changes_logs_old.md` (15-entry rolling window preserved).
+- **Files Affected**: `AGENTS.md`, `docs/CURRENT_STATE.md`, `.agents/skills/daily-news-runbook/SKILL.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Process/governance rule only; no code or manifest schema changes.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 50] - 2026-12-26 (Review Fixes: Cold Open, Numeric Stats, Left Panel, Hard-Cut Text, Peak Limiter & Batching — Slices 2-6)
 - **Feature Added / Modified**:
   - **Slice 2 — Numeric `stat_card` gate & cold-open start**: Added `skip_intro_card` (`true` in [`config/channel.yaml`](config/channel.yaml)) in [`src/config_loader.py`](src/config_loader.py) and `is_numeric_stat_value` in [`src/scriptwriter.py`](src/scriptwriter.py). Stage 2 now opens directly on Story 1 (no 3s intro screen) and downgrades digit-less `stat_card` beats (like `"High Endurance"`) to `headline_card`; [`src/cards.py`](src/cards.py) enforces the same defensive digit check and uses `stat_note` instead of repeating `chapter_title`.

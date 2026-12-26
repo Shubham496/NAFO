@@ -21,11 +21,13 @@ from src.schemas import (
     VisualsManifest,
 )
 from src.tts import (
+    DEFAULT_HINGLISH_STYLE_PROMPT,
     _pcm_to_wav_bytes,
     detect_speech_windows,
     ensure_wav_bytes,
     generate_tts_for_episode,
     measure_wav_duration,
+    resolve_tts_style_prompt,
     resolve_tts_voice,
     split_pcm_by_dp_silences,
     synthesize_speech_bytes,
@@ -435,3 +437,57 @@ def test_generate_tts_reuses_cached_beats_and_resynthesizes_only_edits(
         synthesizer=_fake_synth,
     )
     assert len(synth_texts) == 3
+
+
+def test_tts_style_prompt_metadata_and_legacy_fallback(tmp_path: Path) -> None:
+    cfg = _isolated_cfg(tmp_path)
+    hi_script = _make_script(language_mode="hinglish_audio_en_text", voice="Puck")
+    assert resolve_tts_style_prompt(hi_script, cfg) == DEFAULT_HINGLISH_STYLE_PROMPT
+
+    hi_script.voice_style_prompt = "Calm news briefing tone"
+    assert resolve_tts_style_prompt(hi_script, cfg) == "Calm news briefing tone"
+
+    en_script = _make_script(language_mode="en_audio_en_text", voice="Kore")
+    assert resolve_tts_style_prompt(en_script, cfg) is None
+
+    raw_pcm = _tone_samples(0.2, rate=24000).tobytes()
+    seen: list[tuple[str, object]] = []
+
+    class _FakeModels:
+        def generate_content(
+            self, *, model: str, contents: object, config: object
+        ) -> object:
+            seen.append((model, contents))
+            if model.startswith("gemini-3.8-"):
+                raise RuntimeError("429 RESOURCE_EXHAUSTED")
+            part = SimpleNamespace(
+                inline_data=SimpleNamespace(
+                    data=raw_pcm, mime_type="audio/l16;rate=24000"
+                )
+            )
+            return SimpleNamespace(
+                candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]))]
+            )
+
+    fake_client = SimpleNamespace(models=_FakeModels())
+    _, used = synthesize_speech_bytes(
+        "Aaj RBI ne repo rate stable rakha hai.",
+        "Puck",
+        False,
+        cfg,
+        style_prompt=DEFAULT_HINGLISH_STYLE_PROMPT,
+        client=fake_client,  # type: ignore[arg-type]
+    )
+    assert used == "gemini-3.1-flash-tts-preview"
+    # Gemini 3.8 receives structured speech_metadata.style with verbatim text.
+    first_model, first_contents = seen[0]
+    assert first_model == "gemini-3.8-flash-tts"
+    part = first_contents.parts[0]  # type: ignore[attr-defined]
+    assert part.text == "Aaj RBI ne repo rate stable rakha hai."
+    assert part.speech_metadata.style == DEFAULT_HINGLISH_STYLE_PROMPT
+    # Legacy 3.1 preview fallback prefixes the style prompt in plain text.
+    last_model, last_contents = seen[-1]
+    assert last_model == "gemini-3.1-flash-tts-preview"
+    assert isinstance(last_contents, str)
+    assert last_contents.startswith("Read in a Natural Indian English-Hindi")
+    assert last_contents.endswith("Aaj RBI ne repo rate stable rakha hai.")

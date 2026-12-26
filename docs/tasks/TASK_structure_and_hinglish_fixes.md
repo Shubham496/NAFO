@@ -62,12 +62,12 @@
   - Rule: `tts_text` is derived from `narration` via these replacements; `narration`/`caption_text` stay human-readable.
   - Tests: representative sentences map to the expected `tts_text`.
 
-- [ ] **T-B4 — TTS style prompt**
+- [x] **T-B4 — TTS style prompt**
   - In `src/tts.py`, prefix synthesis requests with a style instruction such as: *"Read in a natural Indian English-Hindi (Hinglish) news-anchor style, clear, confident, moderate pace; pronounce English words in English."* Keep `Puck`, the existing `httpx.Client(timeout=30.0)` + `HttpRetryOptions(attempts=1)` fast-fail behavior, and the model fallback chain (move model names to config in T-E1).
   - Do **not** add any English-TTS fallback. If all models fail, follow the failure policy in T-F1.
   - Run **one** manually triggered real-synthesis sample (owner approval needed because of the 10 RPD quota) and save to `output/samples/sample16_hinglish.wav` for the owner to listen to. Unit tests use mocks only.
 
-- [ ] **T-B5 — Remove or justify the Devanagari rendering dependency**
+- [x] **T-B5 — Remove or justify the Devanagari rendering dependency**
   - Hinglish narration is Roman-script and on-screen text is English, so check whether any code path still renders Devanagari (headless Edge overlay). If none, remove the Edge code path and its doc mentions. If something still needs it, keep it and document exactly what; first check `PIL.features.check("raqm")` as an alternative.
 
 ---

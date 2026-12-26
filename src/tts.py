@@ -47,6 +47,10 @@ from src.schemas import (
 from src.scriptwriter import require_approved_script
 
 _BATCH_PAUSE_MARKER = " <short pause> <short pause> "
+DEFAULT_HINGLISH_STYLE_PROMPT = (
+    "Natural Indian English-Hindi (Hinglish) news-anchor style, "
+    "clear, confident, moderate pace; pronounce English words in English."
+)
 _RATE_RE = re.compile(r"rate=(\d+)", re.IGNORECASE)
 _FFMPEG_DUR_RE = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
 
@@ -129,6 +133,44 @@ def resolve_tts_voice(
         script.voice.strip() or cfg.channel.audio.tts_voice_en,
         False,
     )
+
+
+def resolve_tts_style_prompt(
+    script: EpisodeScript,
+    cfg: AppConfig,
+) -> Optional[str]:
+    """Return the active TTS delivery style prompt, or ``None`` if unset."""
+    if script.voice_style_prompt and script.voice_style_prompt.strip():
+        return script.voice_style_prompt.strip()
+    if script.language_mode == "hinglish_audio_en_text":
+        configured = (cfg.channel.audio.tts_style_prompt or "").strip()
+        return configured or DEFAULT_HINGLISH_STYLE_PROMPT
+    return None
+
+
+def _build_tts_contents(
+    text: str,
+    model_name: str,
+    style_prompt: Optional[str],
+) -> Any:
+    """Attach delivery style cleanly without letting Gemini 3.8 read it aloud."""
+    style = (style_prompt or "").strip()
+    if not style:
+        return text
+    # Gemini 3.8 TTS treats plain text strictly as a verbatim transcript;
+    # sustained style instructions must go in Part.speech_metadata.
+    if model_name.startswith("gemini-3.8-"):
+        return types.Content(
+            role="user",
+            parts=[
+                types.Part(
+                    text=text,
+                    speech_metadata=types.SpeechMetadata(style=style),
+                )
+            ],
+        )
+    prefix = style if style.lower().startswith("read ") else f"Read in a {style}"
+    return f"{prefix}\n\n{text}"
 
 
 def build_tts_model_chain(cfg: AppConfig) -> list[str]:
@@ -266,6 +308,7 @@ def synthesize_speech_bytes(
     is_custom_voice_id: bool,
     cfg: AppConfig,
     *,
+    style_prompt: Optional[str] = None,
     client: Optional[genai.Client] = None,
     models: Optional[list[str]] = None,
     timeout_sec: float = 30.0,
@@ -293,9 +336,10 @@ def synthesize_speech_bytes(
     errors: list[str] = []
     for model_name in model_chain:
         try:
+            contents = _build_tts_contents(cleaned, model_name, style_prompt)
             response = active_client.models.generate_content(
                 model=model_name,
-                contents=cleaned,
+                contents=contents,
                 config=gen_config,
             )
             raw_bytes, mime_type = _extract_audio_part(response)
@@ -840,6 +884,7 @@ def generate_tts_for_episode(
     voice_id, is_custom_voice_id = resolve_tts_voice(
         script, cfg, allow_english=allow_english
     )
+    style_prompt = resolve_tts_style_prompt(script, cfg)
     target_dir = output_dir or script_path.parent
     audio_dir = target_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
@@ -853,7 +898,12 @@ def generate_tts_for_episode(
             text: str, v_id: str, is_custom: bool, app_cfg: AppConfig
         ) -> tuple[bytes, str]:
             return synthesize_speech_bytes(
-                text, v_id, is_custom, app_cfg, client=client
+                text,
+                v_id,
+                is_custom,
+                app_cfg,
+                style_prompt=style_prompt,
+                client=client,
             )
 
         synth_fn = _default_synth
@@ -946,6 +996,7 @@ def generate_tts_for_episode(
     timings_report = TtsTimingsReport(
         run_date=script.run_date,
         voice_id=voice_id,
+        voice_style_prompt=style_prompt,
         language_mode=script.language_mode,
         tts_strategy=strategy,
         total_duration_sec=total_duration_sec,

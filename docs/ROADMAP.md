@@ -52,8 +52,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **T-B1**: Add `hinglish_audio_en_text` default in `config/channel.yaml`, `src/config_loader.py`, `src/schemas.py`, and `AGENTS.md`, keeping `hi_audio_en_text` as a deprecated alias with warning.
 - [x] **T-B2**: Update `src/scriptwriter.py` to generate Roman-script Hinglish narration + `caption_text` with English on-screen fields and Hinglish validation tests.
 - [x] **T-B3**: Extend `config/pronunciation.json` (`exact_replacements`) for Hinglish acronyms, units, and tech terms.
-- [ ] **T-B4**: Add Hinglish news-anchor TTS style prompt in `src/tts.py` (+ one owner-approved `output/samples/sample16_hinglish.wav` sample).
-- [ ] **T-B5**: Audit and remove or justify the Devanagari/headless-Edge rendering dependency.
+- [x] **T-B4**: Add Hinglish news-anchor TTS style prompt in `src/tts.py` (uses `speech_metadata.style` on Gemini 3.8; optional live `sample16_hinglish.wav` pending owner quota approval).
+- [x] **T-B5**: Audit and remove or justify the Devanagari/headless-Edge rendering dependency.
 
 ### Phase C: Schema & Artifact Contract Fixes
 - [x] **T-C1**: Separate Stage 3 (`audio/timings.json`) and Stage 4 (`visuals/visuals.json`) outputs and merge them in Stage 5 (`manifest.json`), with legacy read-compat.

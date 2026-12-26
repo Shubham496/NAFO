@@ -223,6 +223,80 @@ _QUALIFIER_TOKENS: frozenset[str] = frozenset(
     }
 )
 
+_GENERIC_QUERY_TOKENS: frozenset[str] = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "area",
+        "are",
+        "as",
+        "at",
+        "big",
+        "building",
+        "by",
+        "center",
+        "centre",
+        "city",
+        "day",
+        "digital",
+        "exterior",
+        "for",
+        "from",
+        "global",
+        "government",
+        "govt",
+        "high",
+        "house",
+        "image",
+        "in",
+        "india",
+        "indian",
+        "interior",
+        "is",
+        "issue",
+        "large",
+        "local",
+        "low",
+        "modern",
+        "national",
+        "new",
+        "news",
+        "of",
+        "office",
+        "old",
+        "on",
+        "or",
+        "people",
+        "person",
+        "photo",
+        "picture",
+        "plan",
+        "policy",
+        "report",
+        "room",
+        "scene",
+        "scheme",
+        "service",
+        "small",
+        "state",
+        "system",
+        "tech",
+        "technology",
+        "the",
+        "time",
+        "to",
+        "town",
+        "update",
+        "view",
+        "with",
+        "work",
+        "working",
+        "world",
+        "year",
+    }
+)
+
 _SAFE_COMMONS_PREFIXES: tuple[str, ...] = (
     "public domain",
     "pd-",
@@ -341,6 +415,7 @@ def evaluate_candidate_relevance(
                 reason=f"disallowed visual term: {bad}",
             )
 
+    q_only_tokens = _tokenize(query.lower())
     q_lower = f"{query} {story_context}".strip().lower()
     q_tokens = _tokenize(q_lower)
     c_tokens = _tokenize(candidate_text)
@@ -372,21 +447,35 @@ def evaluate_candidate_relevance(
                         reason=f"subtype conflict ({reason}): matched {conflict!r}",
                     )
 
-    overlap = q_tokens & c_tokens
+    subject_q = q_only_tokens - _GENERIC_QUERY_TOKENS
+    subject_overlap = subject_q & c_tokens
+    overlap = q_only_tokens & c_tokens
     if not overlap:
         return RelevanceResult(
             eligible=False, score=0.0, reason="no keyword overlap with query"
         )
+    if subject_q and not subject_overlap:
+        return RelevanceResult(
+            eligible=False,
+            score=0.0,
+            reason="only generic keyword overlap with query",
+        )
+    if len(subject_q) >= 2 and len(subject_overlap) < 2:
+        return RelevanceResult(
+            eligible=False,
+            score=0.0,
+            reason="insufficient subject-token overlap with query",
+        )
 
-    score = float(len(overlap)) * 2.0
+    score = float(len(subject_overlap)) * 3.0 + float(len(overlap - subject_overlap))
     if description:
-        desc_overlap = q_tokens & _tokenize(description)
-        score += float(len(desc_overlap)) * 1.0
+        desc_overlap = subject_q & _tokenize(description)
+        score += float(len(desc_overlap)) * 1.5
     matched_qualifiers = overlap & _QUALIFIER_TOKENS
     score += float(len(matched_qualifiers)) * 3.0
 
     # Mild penalty if query asked for a structural qualifier absent from metadata.
-    requested_qualifiers = q_tokens & _QUALIFIER_TOKENS
+    requested_qualifiers = q_only_tokens & _QUALIFIER_TOKENS
     missing_qualifiers = requested_qualifiers - c_tokens
     score -= float(len(missing_qualifiers)) * 0.5
     return RelevanceResult(eligible=True, score=score, reason="ok")
@@ -999,9 +1088,7 @@ def resolve_stock_image_for_beat(
                 cfg,
                 episode_used_ids,
                 enable_qa=enable_qa,
-                enable_vision_qa=(
-                    enable_vision_qa and not bool(chosen_rec.description.strip())
-                ),
+                enable_vision_qa=enable_vision_qa,
                 vision_checker=vision_checker,
             ):
                 continue
@@ -1141,39 +1228,25 @@ def resolve_stock_image_for_beat(
         except (httpx.HTTPError, ValueError):
             continue
 
-    # Step 3: Graceful fallback to local pool (preferring unused in episode,
-    # then allowing cross-story reuse if relevant, never repeating within story).
+    # Step 3: Allow cross-story reuse only for strict same-query local matches.
+    # Never broaden to loose single-word matches; fail closed to a branded card.
     fallback_pool = local_pool
     if not fallback_pool:
-        fallback_queries = [
+        strict_raw = catalog.search_local(
             effective_query,
-            _broaden_stock_query(effective_query),
-        ]
-        if beat.chapter_title:
-            fallback_queries.append(_broaden_stock_query(beat.chapter_title))
-        for excl in (episode_used_ids, story_seen):
-            for q_try in fallback_queries:
-                if not q_try:
-                    continue
-                relaxed_raw = catalog.search_local(
-                    q_try,
-                    aspect=aspect,
-                    min_width=min_width,
-                    min_height=min_height,
-                    exclude_ids=excl,
-                    cooldown_days=None,
-                    limit=25,
-                )
-                fallback_pool = _filter_local_records(
-                    relaxed_raw,
-                    effective_query,
-                    catalog.stock_root,
-                    story_context=story_ctx,
-                )
-                if fallback_pool:
-                    break
-            if fallback_pool:
-                break
+            aspect=aspect,
+            min_width=min_width,
+            min_height=min_height,
+            exclude_ids=story_seen,
+            cooldown_days=None,
+            limit=25,
+        )
+        fallback_pool = _filter_local_records(
+            strict_raw,
+            effective_query,
+            catalog.stock_root,
+            story_context=story_ctx,
+        )
 
     for chosen_rec, _ in fallback_pool:
         src_file = catalog.stock_root / chosen_rec.rel_path
@@ -1185,9 +1258,7 @@ def resolve_stock_image_for_beat(
             cfg,
             episode_used_ids,
             enable_qa=enable_qa,
-            enable_vision_qa=(
-                enable_vision_qa and not bool(chosen_rec.description.strip())
-            ),
+            enable_vision_qa=enable_vision_qa,
             vision_checker=vision_checker,
         ):
             continue
@@ -1259,10 +1330,7 @@ def resolve_visuals_for_episode(
     try:
         with StockCatalog(resolved_stock_root) as catalog:
             for beat in script.beats:
-                wants_photo = beat.visual_type == "stock_photo" or (
-                    script.style_preset == "briefing_16x9"
-                    and beat.section in {"story", "context"}
-                )
+                wants_photo = beat.visual_type == "stock_photo"
                 if wants_photo:
                     story_key = beat.story_id or beat.beat_id
                     story_seen = story_used_by_id.setdefault(story_key, set())

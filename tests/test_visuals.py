@@ -691,3 +691,158 @@ def test_relevant_used_description_beats_unused_generic_asset(tmp_path: Path) ->
     )
     assert len(assets) == 1
     assert assets[0].source_url == "https://pixabay.com/photos/801/"
+
+
+def test_generic_single_token_overlap_fails_closed_to_local_card(
+    tmp_path: Path,
+) -> None:
+    """Reject generic overlaps & mismatched local descriptions; fall back to card."""
+    # Exact mismatches caught in 2026-12-26 video review.
+    assert (
+        evaluate_candidate_relevance(
+            "indian president award ceremony",
+            "indian bank accounts frozen currency notes",
+            description="Reserve Bank of India banknote stack",
+        ).eligible
+        is False
+    )
+    assert (
+        evaluate_candidate_relevance(
+            "underwater drone technology",
+            "parent child technology screen time digital",
+            description="A small child holding a smartphone",
+        ).eligible
+        is False
+    )
+    assert (
+        evaluate_candidate_relevance(
+            "rooftop solar panels residential house",
+            "large luxury farmhouse compound wall lakefront",
+            description="Luxury house interior with bathtub",
+        ).eligible
+        is False
+    )
+    assert (
+        evaluate_candidate_relevance(
+            "indian election ballot box",
+            "indian currency notes bundles stack",
+        ).eligible
+        is False
+    )
+    assert (
+        evaluate_candidate_relevance(
+            "remote mountain coal mine area",
+            "people working in laboratory research",
+        ).eligible
+        is False
+    )
+
+    cfg = _isolated_cfg(tmp_path)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-26"
+    ep_dir.mkdir(parents=True)
+
+    # Seed a cached photo with a non-empty description that overlaps superficially
+    # but fails beat-level Vision QA; must NOT skip Vision QA and must emit card.
+    with StockCatalog(stock_root) as cat:
+        p = cat.target_path("tech_ai", "underwater drone", 1920, 1080, "pixabay", "901")
+        p.write_bytes(_jpeg_bytes(1920, 1080))
+        cat.register_asset(
+            provider="pixabay",
+            provider_asset_id="901",
+            category="tech_ai",
+            rel_path=p.relative_to(stock_root).as_posix(),
+            width=1920,
+            height=1080,
+            tags="underwater drone ocean navy",
+            description="Vintage alarm clock resting on a wooden shelf.",
+            query="underwater drone ocean",
+            license_name="Pixabay Content License",
+            source_url="https://pixabay.com/photos/901/",
+        )
+
+    from src.visual_qa import VisualQaVerdict
+
+    vision_calls = 0
+
+    def _reject_mismatch(
+        _path: Path, _query: str, _on_screen: str, _cfg: AppConfig
+    ) -> VisualQaVerdict:
+        nonlocal vision_calls
+        vision_calls += 1
+        return VisualQaVerdict(
+            approved=False,
+            matches_query=False,
+            reason="photo shows alarm clock, not underwater drone",
+            source="gemini_vision",
+        )
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="DRDO Underwater Vehicle",
+            category="INDIA",
+            narration="DRDO naya underwater vehicle bana raha hai.",
+            on_screen_text="DRDO Develops Underwater Vehicle",
+            visual_type="stock_photo",
+            visual_query="underwater drone ocean",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/drdo",
+        ),
+        ScriptBeat(
+            beat_id="beat_02",
+            story_id="s1",
+            section="context",
+            chapter_title="DRDO Underwater Vehicle",
+            category="INDIA",
+            narration="Isme high endurance capability hogi.",
+            on_screen_text="High Endurance Vehicle",
+            visual_type="stat_card",
+            visual_query="underwater drone ocean",
+            stat_value="200 km",
+            stat_label="Target Range",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/drdo",
+        ),
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 26),
+        approved=True,
+        style_preset="briefing_16x9",
+        episode_title="DRDO Update",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="DRDO AUV",
+                source_name="The Hindu",
+                url="https://example.com/drdo",
+            )
+        ],
+        beats=beats,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(200, json={"hits": [], "results": []})
+        )
+    )
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=True,
+        vision_checker=_reject_mismatch,
+    )
+    by_id = {a.beat_id: a for a in assets}
+    assert vision_calls >= 1
+    assert by_id["beat_01"].provider == "local_card"
+    assert Path(by_id["beat_01"].local_path).is_file()
+    # stat_card must stay a clean card in briefing_16x9 instead of forcing a photo.
+    assert by_id["beat_02"].provider == "local_card"
+    assert Path(by_id["beat_02"].local_path).is_file()

@@ -419,14 +419,18 @@ def test_assemble_episode_end_to_end_and_gate(tmp_path: Path) -> None:
     assert updated.captions_path == str(srt_path)
     assert probe_audio_duration(final_mp4) == pytest.approx(5.55, abs=0.25)
 
-    # Verify Slice 4: xfade runs ONLY on photo base clips ([b0][b1]), NEVER overlays.
+    # Verify Slice 4 + card boundary fix: ch1 is [photo, local_card, photo], so
+    # both card boundaries hard-cut via concat (never xfade) and cobalt omits bar.
     ch1_filter = (ep_dir / "render" / "chapter_01_filter.txt").read_text(
         encoding="utf-8"
     )
-    assert "[b0][b1]xfade=" in ch1_filter
+    assert "xfade=" not in ch1_filter
+    assert "[bn0][bn1]concat=n=2:v=1:a=0[xf1]" in ch1_filter
+    assert "[xf1][bn2]concat=n=2:v=1:a=0,format=rgba[base_xf]" in ch1_filter
     assert "concat=n=3:v=1:a=0" in ch1_filter
     assert "[ovc" in ch1_filter
     assert "[base_xf][ov_cat]overlay=" in ch1_filter
+    assert "_bar.png" not in ch1_filter
 
     # Confirm both h264 video and aac audio streams exist in final.mp4.
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()

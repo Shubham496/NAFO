@@ -191,6 +191,21 @@ _SUBTYPE_CONFLICT_RULES: tuple[
         ),
         "wildlife/forest/rural topic conflicts with modern glass skyscraper",
     ),
+    (
+        frozenset({"indian", "india"}),
+        frozenset({"flag", "police", "court", "parliament", "building", "government"}),
+        frozenset(
+            {
+                "american-flag",
+                "united states",
+                "massachusetts",
+                "milford",
+                "nypd",
+                "us flag",
+            }
+        ),
+        "Indian civic/flag query conflicts with explicit US landmark/flag",
+    ),
 )
 
 _QUALIFIER_TOKENS: frozenset[str] = frozenset(
@@ -970,12 +985,17 @@ def _filter_local_records(
     for rec in records:
         if not (stock_root / rec.rel_path).is_file():
             continue
+        has_verified_meta = bool(
+            (rec.description or "").strip() or (rec.tags or "").strip()
+        )
         rel = evaluate_candidate_relevance(
             query,
             rec.tags,
-            title=rec.filename,
+            # Do not let legacy mislabeled filenames/query_history spoof subject tokens
+            # once tags/description exist (e.g. Milford Police HQ or handcuffs).
+            title="" if has_verified_meta else rec.filename,
             description=rec.description,
-            query_history=rec.query_history,
+            query_history="" if has_verified_meta else rec.query_history,
             story_context=story_context,
         )
         if rel.eligible:

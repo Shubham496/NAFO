@@ -846,3 +846,64 @@ def test_generic_single_token_overlap_fails_closed_to_local_card(
     # stat_card must stay a clean card in briefing_16x9 instead of forcing a photo.
     assert by_id["beat_02"].provider == "local_card"
     assert Path(by_id["beat_02"].local_path).is_file()
+
+
+def test_local_filename_cannot_spoof_relevance_when_tags_or_desc_exist(
+    tmp_path: Path,
+) -> None:
+    """Mislabeled local filenames must not match queries when tags/desc disagree."""
+    from src.visuals import _filter_local_records
+
+    stock_root = tmp_path / "stock"
+    for cat in ("infra", "cyber_policy"):
+        (stock_root / cat).mkdir(parents=True)
+
+    milford = stock_root / "infra" / "infra__indian-police-station__pixabay_100274.jpg"
+    handcuffs = (
+        stock_root
+        / "cyber_policy"
+        / "cyber_policy__police-custody-handcuffs__pixabay_2122376.jpg"
+    )
+    milford.write_bytes(b"img")
+    handcuffs.write_bytes(b"img")
+
+    catalog = StockCatalog(stock_root / "catalog.db")
+    try:
+        r1 = catalog.register_asset(
+            provider="pixabay",
+            provider_asset_id="100274",
+            category="infra",
+            rel_path="infra/infra__indian-police-station__pixabay_100274.jpg",
+            width=1920,
+            height=1080,
+            tags="milford, massachusetts, police, building, flag, american-flag",
+            query="indian flag on building",
+            license_name="Pixabay Content License",
+            source_url="https://pixabay.com/100274",
+            description=(
+                "Photo showing the Milford Police Headquarters in the United States."
+            ),
+        )
+        r2 = catalog.register_asset(
+            provider="pixabay",
+            provider_asset_id="2122376",
+            category="cyber_policy",
+            rel_path=(
+                "cyber_policy/"
+                "cyber_policy__police-custody-handcuffs__pixabay_2122376.jpg"
+            ),
+            width=1920,
+            height=1080,
+            tags="handcuff, arrest, detention, police, security, investigation",
+            query="cyber security analyst working",
+            license_name="Pixabay Content License",
+            source_url="https://pixabay.com/2122376",
+            description="Person in police custody wearing handcuffs.",
+        )
+    finally:
+        catalog.close()
+
+    assert _filter_local_records([r1], "indian flag on building", stock_root) == []
+    assert (
+        _filter_local_records([r2], "cyber security analyst working", stock_root) == []
+    )

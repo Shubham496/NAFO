@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 54] - 2026-12-26 (Hard-Cut Card Boundaries, Cobalt Stat Bar Fix & Local Filename Relevance Guard)
+- **Feature Added / Modified**:
+  - Updated `render_chapter_segment` in [`src/assembler.py`](src/assembler.py) to normalize base clips (`format=rgba,setsar=1,settb=AVTB,setpts=PTS-STARTPTS`) and run `xfade` **only** between adjacent photo beats (`base_has_photo[idx - 1] and base_has_photo[idx]`); transitions touching a full-screen `local_card` now hard-cut via `concat=n=2:v=1:a=0` with zero `pad_xf` overlap so baked card text (e.g. `"$105 Billion"`) never ghosts across the next beat's photo panel.
+  - Disabled the legacy animated yellow `_render_stat_accent_bar` overlay on `nafo_cobalt_redesign` in [`src/assembler.py`](src/assembler.py) (`theme.name != "nafo_cobalt_redesign"`), removing the strikethrough over `stat_note` on 9:16 Reel `#7` and the floating bar on 16:9 `stat_card`s / downgraded `beat_17`.
+  - Updated `_filter_local_records` in [`src/visuals.py`](src/visuals.py) to stop scoring legacy mislabeled `filename`/`query_history` tokens once `tags` or `description` exist, and added an `india/indian` civic/flag vs. explicit US landmark/flag rule to `_SUBTYPE_CONFLICT_RULES`.
+  - Updated [`tests/test_assembler.py`](tests/test_assembler.py) (`ch1` card boundaries use `concat`, no `_bar.png`) and added `test_local_filename_cannot_spoof_relevance_when_tags_or_desc_exist` in [`tests/test_visuals.py`](tests/test_visuals.py) (`13 passed`; `flake8` and `black` clean).
+  - Archived `[Entry 40]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/assembler.py`, `src/visuals.py`, `tests/test_assembler.py`, `tests/test_visuals.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (filter-graph transition logic and local stock scoring tightened only).
+- **Bugs Fixed**: Eliminated `b39 -> b40` `"llion"` `xfade` ghosting, 9:16 `stat_card` yellow divider strikethrough, and filename-spoofed local stock matches (`b52` handcuffs for cyber analyst, `b30` US *Milford Police HQ* for Indian platform laws).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 53] - 2026-12-26 (`media_files` SQL Table, Attribution Credits & Episode Indexer)
 - **Feature Added / Modified**:
   - Extended [`src/run_log.py`](src/run_log.py) (`logs/run_logs.db`) with the `media_files` table (file path, type, MIME, extension, size, duration, dimensions, codec, sample rate, `thumbnail_path`, provider, license, `source_url`, `attribution_text`, `credit_required`, `approved`), 4 indexes, and the `v_episode_media_overview` view.
@@ -185,17 +199,3 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: `VisualAsset` adds optional `catalog_asset_id`; Stage 4 no longer copies stock/PD files into `output/YYYY-MM-DD/visuals/`.
 - **Bugs Fixed**: Eliminated duplicate per-episode stock image copies across daily output folders.
 - **Breaking Changes**: None (existing episodes and manifests remain readable; `catalog_asset_id` defaults to `None`).
-
----
-
-## [Entry 40] - 2026-12-22 (Stock Catalog `description` Column & Relevance-First Visual Reuse)
-- **Feature Added / Modified**:
-  - Added `description` column and FTS5 indexing (`tags, description, category, filename, query_history`) plus automatic idempotent legacy migration (`_migrate_description_column`) and `update_description` to [`src/stock_catalog.py`](src/stock_catalog.py) (`StockCatalog`, `StockRecord`, `register_asset`).
-  - Modified `search_local` in [`src/stock_catalog.py`](src/stock_catalog.py) and `_filter_local_records`, `fetch_remote_candidates`, `_passes_visual_qa`, and `resolve_stock_image_for_beat` in [`src/visuals.py`](src/visuals.py) to prioritize **best story/query relevance first** (`bm25` / relevance score) ahead of `use_count`, remove `cooldown_days` reuse lockout (`min_local_pool_size: 1`, `primary_provider: "unsplash"` in [`config/channel.yaml`](config/channel.yaml)), skip Wikimedia after `403`/`429`, search card beats by `chapter_title`, cap remote QA attempts at `5`, and preserve clean photos (`visual_ok = 1`) on query-only mismatches while storing Vision descriptions.
-  - Extended [`src/visual_qa.py`](src/visual_qa.py) (`_GeminiQaResponse`, `VisualQaVerdict`, `check_visual_with_gemini`, `audit_stock_catalog`) to resize images (`512px` JPEG) before Vision QA and capture concise descriptions (`assets/stock/catalog.db` migrated, backfilled, and `207` clean query-mismatch assets restored).
-  - Updated [`tests/test_stock_catalog.py`](tests/test_stock_catalog.py) and [`tests/test_visuals.py`](tests/test_visuals.py) (`78` total tests passing; `flake8` clean; `black --check` clean on modified files), and produced today's `8.37 min` (`502.49s`) national episode in `output/2026-12-22/final.mp4` (QA pass).
-  - Archived `[Entry 25]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/stock_catalog.py`, `src/visuals.py`, `src/visual_qa.py`, `config/channel.yaml`, `tests/test_stock_catalog.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `assets/stock/catalog.db` (`stock_assets` + `stock_assets_fts`) now stores and indexes `description` for every stock asset.
-- **Bugs Fixed**: Eliminated 15-minute sequential Vision QA stalls on off-topic remote result pages and stopped poorly matching unused photos from outranking well-matching previously used photos.
-- **Breaking Changes**: None.

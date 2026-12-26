@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 40] - 2026-12-22 (Stock Catalog `description` Column & Relevance-First Visual Reuse)
+- **Feature Added / Modified**:
+  - Added `description` column and FTS5 indexing (`tags, description, category, filename, query_history`) plus automatic idempotent legacy migration (`_migrate_description_column`) and `update_description` to [`src/stock_catalog.py`](src/stock_catalog.py) (`StockCatalog`, `StockRecord`, `register_asset`).
+  - Modified `search_local` in [`src/stock_catalog.py`](src/stock_catalog.py) and `_filter_local_records`, `fetch_remote_candidates`, `_passes_visual_qa`, and `resolve_stock_image_for_beat` in [`src/visuals.py`](src/visuals.py) to prioritize **best story/query relevance first** (`bm25` / relevance score) ahead of `use_count`, remove `cooldown_days` reuse lockout (`min_local_pool_size: 1`, `primary_provider: "unsplash"` in [`config/channel.yaml`](config/channel.yaml)), skip Wikimedia after `403`/`429`, search card beats by `chapter_title`, cap remote QA attempts at `5`, and preserve clean photos (`visual_ok = 1`) on query-only mismatches while storing Vision descriptions.
+  - Extended [`src/visual_qa.py`](src/visual_qa.py) (`_GeminiQaResponse`, `VisualQaVerdict`, `check_visual_with_gemini`, `audit_stock_catalog`) to resize images (`512px` JPEG) before Vision QA and capture concise descriptions (`assets/stock/catalog.db` migrated, backfilled, and `207` clean query-mismatch assets restored).
+  - Updated [`tests/test_stock_catalog.py`](tests/test_stock_catalog.py) and [`tests/test_visuals.py`](tests/test_visuals.py) (`78` total tests passing; `flake8` clean; `black --check` clean on modified files), and produced today's `8.37 min` (`502.49s`) national episode in `output/2026-12-22/final.mp4` (QA pass).
+  - Archived `[Entry 25]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `src/stock_catalog.py`, `src/visuals.py`, `src/visual_qa.py`, `config/channel.yaml`, `tests/test_stock_catalog.py`, `tests/test_visuals.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `assets/stock/catalog.db` (`stock_assets` + `stock_assets_fts`) now stores and indexes `description` for every stock asset.
+- **Bugs Fixed**: Eliminated 15-minute sequential Vision QA stalls on off-topic remote result pages and stopped poorly matching unused photos from outranking well-matching previously used photos.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 39] - 2026-12-19 (DP Silence-Valley Fix for Mid-Beat Cuts & 9:16 Card Rendering Fix)
 - **Feature Added / Modified**:
   - Updated `split_pcm_by_dp_silences` in [`src/tts.py`](src/tts.py) to combine `+/-2` frame (`100ms`) and `+/-4` frame (`180ms`) energy windows with strong active-speech penalties (`300.0 * smooth_energy^2 + 120.0 * wide_energy^2`) and segment-span + global-target cost (`0.1 * seg_err + 0.3 * glob_err`), preventing slow beats from splitting at brief internal pauses across story boundaries (`02_49064f389592` `beat_05` no longer cuts mid-sentence after *"44 percent"*).

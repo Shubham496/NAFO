@@ -809,12 +809,20 @@ def render_chapter_segment(
     inputs: list[str] = []
     filters: list[str] = []
     base_labels: list[str] = []
+    base_has_photo: list[bool] = []
     overlay_labels: list[str] = []
     next_in_idx = 0
 
+    slot_has_photo = [
+        s.timing.visual_asset.provider != "local_card" for s in chapter_slots
+    ]
+
     for idx, slot in enumerate(chapter_slots):
-        is_last = idx == len(chapter_slots) - 1
-        base_dur = slot.slot_duration_sec + (xfade_sec if not is_last else 0.0)
+        has_photo = slot_has_photo[idx]
+        next_has_photo = idx < len(chapter_slots) - 1 and slot_has_photo[idx + 1]
+        base_dur = slot.slot_duration_sec + (
+            xfade_sec if (has_photo and next_has_photo) else 0.0
+        )
         ov_dur = slot.slot_duration_sec
         beat = slot.beat
         vis_path = Path(slot.timing.visual_asset.local_path)
@@ -822,8 +830,6 @@ def render_chapter_segment(
             raise FileNotFoundError(
                 f"Missing beat visual for {beat.beat_id}: {vis_path}"
             )
-
-        has_photo = slot.timing.visual_asset.provider != "local_card"
         is_split_16x9 = is_long and has_photo and beat.section in {"story", "context"}
         is_stock_photo = beat.visual_type == "stock_photo" and has_photo
         if is_split_16x9:
@@ -877,6 +883,7 @@ def render_chapter_segment(
             )
         )
         base_labels.append(base_lbl)
+        base_has_photo.append(has_photo)
 
         # Build hard-cut overlay track separately so text NEVER crossfades over text.
         ov_out = f"ovc{idx}"
@@ -915,7 +922,7 @@ def render_chapter_segment(
                 f"[tr{idx}][ov{idx}]overlay=x=0:y='{slide_y}':shortest=1,"
                 f"format=rgba,setpts=PTS-STARTPTS[{ov_out}]"
             )
-        elif beat.visual_type == "stat_card":
+        elif beat.visual_type == "stat_card" and theme.name != "nafo_cobalt_redesign":
             inputs.extend(_loop_image_args(vis_path, ov_dur, fps))
             card_idx = next_in_idx
             next_in_idx += 1
@@ -951,20 +958,33 @@ def render_chapter_segment(
             )
         overlay_labels.append(ov_out)
 
-    # Crossfade ONLY the base photo/background layer.
+    # Crossfade ONLY between adjacent photo bases; hard-cut full-screen cards so
+    # baked card text (e.g. "$105 Billion") never ghosts onto the next photo.
     if len(base_labels) == 1:
-        filters.append(f"[{base_labels[0]}]setpts=PTS-STARTPTS,format=rgba[base_xf]")
+        filters.append(
+            f"[{base_labels[0]}]setpts=PTS-STARTPTS,format=rgba,setsar=1[base_xf]"
+        )
     else:
-        prev_lbl = base_labels[0]
-        cum_offset = chapter_slots[0].slot_duration_sec
-        for idx in range(1, len(base_labels)):
-            next_lbl = base_labels[idx]
-            out_lbl = "base_xf" if idx == len(base_labels) - 1 else f"xf{idx}"
-            xf_name = f"[{out_lbl}]"
+        norm_labels: list[str] = []
+        for idx, blbl in enumerate(base_labels):
+            nlbl = f"bn{idx}"
             filters.append(
-                f"[{prev_lbl}][{next_lbl}]xfade=transition=fade:"
-                f"duration={xfade_sec:.4f}:offset={cum_offset:.4f}{xf_name}"
+                f"[{blbl}]format=rgba,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[{nlbl}]"
             )
+            norm_labels.append(nlbl)
+        prev_lbl = norm_labels[0]
+        cum_offset = chapter_slots[0].slot_duration_sec
+        for idx in range(1, len(norm_labels)):
+            next_lbl = norm_labels[idx]
+            out_lbl = "base_xf" if idx == len(norm_labels) - 1 else f"xf{idx}"
+            xf_name = f"[{out_lbl}]"
+            if xfade_sec > 0 and base_has_photo[idx - 1] and base_has_photo[idx]:
+                filters.append(
+                    f"[{prev_lbl}][{next_lbl}]xfade=transition=fade:"
+                    f"duration={xfade_sec:.4f}:offset={cum_offset:.4f}{xf_name}"
+                )
+            else:
+                filters.append(f"[{prev_lbl}][{next_lbl}]concat=n=2:v=1:a=0{xf_name}")
             prev_lbl = out_lbl
             cum_offset += chapter_slots[idx].slot_duration_sec
         filters[-1] = filters[-1].replace("[base_xf]", ",format=rgba[base_xf]")

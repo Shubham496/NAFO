@@ -351,7 +351,9 @@ def build_scriptwriter_prompt(
             '- "ISRO ne naye satellite launch ki tayyari poori kar li hai, '
             'jisse rural internet boost hoga."\n'
             '- "India aur EU ke beech naye trade deal par sign ho gaya hai, '
-            'jo 25% global GDP cover karta hai."'
+            'jo 25% global GDP cover karta hai."\n'
+            "Use short, conversational sentences and vary transitions across "
+            "stories (never repeat the same opening bridge)."
         )
         intro_example = f"'Namaskar, {channel.brand_badge} mein aapka swagat hai.'"
     else:
@@ -384,8 +386,13 @@ def build_scriptwriter_prompt(
         "2. Cover EVERY provided `story_id` once in order, using "
         f"{min_beats}-{max_beats} beats per story (each beat {words_guide}; "
         f"aiming for {dur_note}).\n"
-        "3. Structure each story clearly: What happened -> Key details/context -> "
-        "Stat/impact -> Why it matters.\n"
+        "3. Standalone Reel-Ready Story Shape: Each story must make sense on "
+        "its own (25-40s if exported as a standalone Reel) using this arc: "
+        "Hook (consequence or question, at most 10 words, no intro/greeting) "
+        "-> What happened -> Why it matters -> Takeaway -> Source. "
+        "Put the opening hook headline on the first beat's `on_screen_text` "
+        "(strictly <= 10 words, grounded in the source article). Only add a "
+        "comment or share prompt at the end when a genuine question fits.\n"
         "4. Visual Pacing & Story Image Switching: The FIRST beat of EVERY story "
         "(section='story') MUST use `visual_type='stock_photo'` so each story "
         "opens immediately on a real photo with its lower-third headline (NEVER "
@@ -472,6 +479,23 @@ def _call_gemini_structured(
     raise last_exc
 
 
+def is_numeric_stat_value(value: Optional[str]) -> bool:
+    """Return True only when ``stat_value`` contains a real numeric figure."""
+    if not value or not value.strip():
+        return False
+    return bool(re.search(r"\d", value))
+
+
+def check_reel_hook_words(text: str, *, max_words: int = 10) -> Optional[str]:
+    """Return an error message if a Reel opening hook is empty or too long."""
+    words = [w for w in text.strip().split() if w]
+    if not words:
+        return "Reel hook must not be empty."
+    if len(words) > max_words:
+        return f"Reel hook has {len(words)} words (max {max_words}): {text!r}"
+    return None
+
+
 def check_hinglish_narration(text: str) -> Optional[str]:
     """Return an error message if ``text`` is not Roman-script Hinglish."""
     cleaned = text.strip()
@@ -534,30 +558,31 @@ def assemble_episode_script(
     def _next_beat_id() -> str:
         return f"beat_{len(beats):02d}"
 
-    intro_spoken = _sanitize_intro_welcome(draft.intro_narration, cfg)
-    if is_hinglish:
-        validate_hinglish_narration(intro_spoken, label="Intro beat")
-    intro_screen = draft.intro_on_screen.strip() or channel.name
-    intro_source = f"{channel.name} | Verified Sources"
-    beats.append(
-        ScriptBeat(
-            beat_id=_next_beat_id(),
-            section="intro",
-            chapter_title=f"Welcome to {channel.brand_badge}",
-            category=channel.brand_badge,
-            narration=intro_spoken,
-            tts_text=normalize_pronunciation(intro_spoken, pron),
-            caption_text=intro_spoken,
-            on_screen_headline=intro_screen,
-            visual_type="chapter_card",
-            card=CardSpec(
-                headline=intro_screen,
-                source_label=intro_source,
-            ),
-            on_screen_source=intro_source,
-            motion="static",
+    if not cfg.channel.video.skip_intro_card:
+        intro_spoken = _sanitize_intro_welcome(draft.intro_narration, cfg)
+        if is_hinglish:
+            validate_hinglish_narration(intro_spoken, label="Intro beat")
+        intro_screen = draft.intro_on_screen.strip() or channel.name
+        intro_source = f"{channel.name} | Verified Sources"
+        beats.append(
+            ScriptBeat(
+                beat_id=_next_beat_id(),
+                section="intro",
+                chapter_title=f"Welcome to {channel.brand_badge}",
+                category=channel.brand_badge,
+                narration=intro_spoken,
+                tts_text=normalize_pronunciation(intro_spoken, pron),
+                caption_text=intro_spoken,
+                on_screen_headline=intro_screen,
+                visual_type="chapter_card",
+                card=CardSpec(
+                    headline=intro_screen,
+                    source_label=intro_source,
+                ),
+                on_screen_source=intro_source,
+                motion="static",
+            )
         )
-    )
 
     for story_draft in draft.stories:
         story = story_by_id.get(story_draft.story_id)
@@ -597,6 +622,10 @@ def assemble_episode_script(
             stat_val = beat_draft.stat_value.strip() if beat_draft.stat_value else None
             stat_lbl = beat_draft.stat_label.strip() if beat_draft.stat_label else None
             stat_nt = beat_draft.stat_note.strip() if beat_draft.stat_note else None
+            if beat_visual_type == "stat_card" and not is_numeric_stat_value(stat_val):
+                beat_visual_type = "headline_card"
+                stat_val = None
+                stat_lbl = None
             is_photo = beat_visual_type == "stock_photo"
             beats.append(
                 ScriptBeat(
@@ -762,6 +791,58 @@ def _needs_production_expansion(
     return any(len(st.beats) < scripting.min_beats_per_story for st in draft.stories)
 
 
+def _generate_batched_production_draft(
+    selected: list[StoryItem],
+    cfg: AppConfig,
+    *,
+    client: Optional[genai.Client] = None,
+    batch_size: int = 3,
+) -> _LlmEpisodeDraft:
+    """Generate production drafts in small batches so Gemini never drops stories."""
+    scripting = cfg.channel.scripting
+    all_story_drafts: list[_LlmStoryScriptDraft] = []
+    all_tags: list[str] = []
+    first_draft: Optional[_LlmEpisodeDraft] = None
+    last_draft: Optional[_LlmEpisodeDraft] = None
+
+    for start in range(0, len(selected), batch_size):
+        chunk = selected[start : start + batch_size]
+        want_ids = [s.id for s in chunk]
+        batch_prompt = (
+            f"{build_scriptwriter_prompt(chunk, cfg, mode='production')}\n\n"
+            f"IMPORTANT: Return ALL {len(chunk)} stories in order with "
+            f"{scripting.min_beats_per_story}-{scripting.max_beats_per_story} "
+            "beats each (18-26 words per beat). Keep each story's opening "
+            "`on_screen_text` <= 10 words."
+        )
+        batch_draft = _call_gemini_structured(batch_prompt, cfg, client=client)
+        got_ids = [s.story_id for s in batch_draft.stories]
+        if any(sid not in got_ids for sid in want_ids):
+            retry_draft = _call_gemini_structured(batch_prompt, cfg, client=client)
+            retry_ids = [s.story_id for s in retry_draft.stories]
+            if len(set(retry_ids) & set(want_ids)) >= len(set(got_ids) & set(want_ids)):
+                batch_draft = retry_draft
+
+        if first_draft is None:
+            first_draft = batch_draft
+        last_draft = batch_draft
+        by_sid = {s.story_id: s for s in batch_draft.stories}
+        for sid in want_ids:
+            if sid in by_sid:
+                all_story_drafts.append(by_sid[sid])
+        all_tags.extend(batch_draft.tags)
+
+    assert first_draft is not None and last_draft is not None
+    return first_draft.model_copy(
+        update={
+            "stories": all_story_drafts,
+            "outro_narration": last_draft.outro_narration,
+            "outro_on_screen": last_draft.outro_on_screen,
+            "tags": list(dict.fromkeys(all_tags))[:15],
+        }
+    )
+
+
 def generate_script_and_metadata(
     stories_path: Path,
     cfg: AppConfig,
@@ -790,6 +871,8 @@ def generate_script_and_metadata(
     prompt = build_scriptwriter_prompt(selected, cfg, mode=active_mode)
     if draft_generator is not None:
         draft = draft_generator(prompt, cfg)
+    elif active_mode == "production" and len(selected) > 4:
+        draft = _generate_batched_production_draft(selected, cfg, client=client)
     else:
         draft = _call_gemini_structured(prompt, cfg, client=client)
         if active_mode == "production" and _needs_production_expansion(draft, cfg):

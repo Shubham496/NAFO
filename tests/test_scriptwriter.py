@@ -31,6 +31,7 @@ from src.scriptwriter import (
     assemble_episode_script,
     build_scriptwriter_prompt,
     check_hinglish_narration,
+    check_reel_hook_words,
     format_script_review_summary,
     generate_script_and_metadata,
     normalize_pronunciation,
@@ -257,6 +258,7 @@ def test_select_stories_balances_categories_and_prompt_enforces_hindi(
 def test_generate_script_and_metadata_with_mock_client(tmp_path: Path) -> None:
     """Stage 2 writes unapproved Hindi script.json and source-credited metadata.json."""
     cfg = _make_app_config(tmp_path)
+    cfg.channel.video.skip_intro_card = False
     stories = _sample_stories()
     bundle = StoriesBundle(
         run_date=date(2026, 12, 17),
@@ -619,3 +621,92 @@ def test_production_duration_target_and_expansion_check(tmp_path: Path) -> None:
     short_draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
     assert _draft_word_count(short_draft) < 200
     assert _needs_production_expansion(short_draft, cfg) is True
+
+
+def test_reel_hook_and_standalone_arc_rules_in_prompt(tmp_path: Path) -> None:
+    """Prompt enforces <=10-word consequence-first hook and 5-part Reel arc."""
+    cfg = _make_app_config(tmp_path)
+    prompt = build_scriptwriter_prompt(_sample_stories(), cfg, mode="production")
+
+    assert "consequence or question, at most 10 words" in prompt
+    assert "What happened -> Why it matters -> Takeaway -> Source" in prompt
+    assert "25-40s" in prompt
+    assert "vary transitions" in prompt
+
+    assert check_reel_hook_words("RBI keeps repo rate steady at 6.5%") is None
+    assert check_reel_hook_words("") is not None
+    assert (
+        check_reel_hook_words(
+            "This opening headline is way too long for a crisp mobile reel hook"
+        )
+        is not None
+    )
+
+
+def test_cold_open_non_numeric_stat_downgrade_and_batching(tmp_path: Path) -> None:
+    """Cold open omits intro, vague stats downgrade, and prod scripts batch cleanly."""
+    from src.scriptwriter import (
+        _generate_batched_production_draft,
+        is_numeric_stat_value,
+    )
+
+    assert is_numeric_stat_value("22 GW") is True
+    assert is_numeric_stat_value("$105 Billion") is True
+    assert is_numeric_stat_value("High Endurance") is False
+    assert is_numeric_stat_value(None) is False
+
+    cfg = _make_app_config(tmp_path)
+    assert cfg.channel.video.skip_intro_card is True
+
+    stories = _sample_stories()
+    selected = [stories[0], stories[2]]
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    draft.stories[0].beats[1].visual_type = "stat_card"
+    draft.stories[0].beats[1].stat_value = "High Endurance"
+    draft.stories[0].beats[1].stat_label = "Key Capability"
+
+    script = assemble_episode_script(draft, selected, date(2026, 12, 26), cfg)
+    assert script.beats[0].section == "story"
+    assert all(b.section != "intro" for b in script.beats)
+    assert script.beats[-1].section == "outro"
+    assert script.beats[1].visual_type == "headline_card"
+    assert script.beats[1].stat_value is None
+
+    # Verify batching calls Gemini in chunks of 3 stories and merges results.
+    now = datetime(2026, 12, 26, 6, 0, tzinfo=timezone.utc)
+    six_stories = [
+        StoryItem(
+            id=f"story_{i:02d}",
+            title=f"Story {i}",
+            source_name="The Hindu",
+            url=HttpUrl(f"https://example.com/s{i}"),
+            published_at=now,
+            category="india",
+            trust_tier=1,
+            summary_text=f"Verified facts for story {i}.",
+        )
+        for i in range(6)
+    ]
+    call_count = 0
+
+    def _batch_client(**kwargs: object) -> object:
+        nonlocal call_count
+        prompt = str(kwargs["contents"])
+        start = call_count * 3
+        call_count += 1
+        ids = [f"story_{i:02d}" for i in range(start, start + 3)]
+        assert all(sid in prompt for sid in ids)
+        batch_draft = _sample_llm_draft(ids[:2])
+        batch_draft.stories.append(
+            batch_draft.stories[0].model_copy(update={"story_id": ids[2]})
+        )
+        return SimpleNamespace(text=batch_draft.model_dump_json())
+
+    mock_client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=_batch_client)
+    )
+    merged = _generate_batched_production_draft(
+        six_stories, cfg, client=mock_client  # type: ignore[arg-type]
+    )
+    assert call_count == 2
+    assert [s.story_id for s in merged.stories] == [f"story_{i:02d}" for i in range(6)]

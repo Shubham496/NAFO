@@ -2,7 +2,7 @@
 channel:
   name: "NAFO - NewsAndFactsOnly"
   brand_badge: "NAFO" # Short 3-6 char badge shown above headlines
-  theme: "nafo_crimson_wire" # Theme preset defined in config/theme.yaml
+  theme: "nafo_cobalt_redesign" # Theme preset defined in config/theme.yaml
   niche: "India, Tech & Business News"
   timezone: "Asia/Kolkata"
   gather_time: "18:00"
@@ -15,10 +15,7 @@ channel:
 scripting:
   model: "gemini-3.5-flash-lite" # Verified fast structured JSON script generation
   fallback_models:
-    - "gemini-3.8-flash"
-    - "gemini-3.5-flash"
     - "gemini-3.1-flash-lite"
-    - "gemini-2.5-flash-lite"
   max_beats_per_short: 4
   min_beats_per_story: 6
   max_beats_per_story: 7
@@ -40,6 +37,7 @@ video:
   beat_max_sec: 5.5
   ken_burns_zoom: 1.09
   caption_style: "karaoke_magenta_pill" # "karaoke_magenta_pill" or "bottom_bar"
+  skip_intro_card: true # Cold-open straight on Story 1 with NAFO corner bug
 
 audio:
   tts_model: "gemini-3.8-flash-tts"

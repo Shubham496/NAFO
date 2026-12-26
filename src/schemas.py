@@ -33,6 +33,8 @@ _LANGUAGE_MODE_LOGGER = logging.getLogger(__name__)
 
 def normalize_language_mode(value: Any) -> Any:
     """Map deprecated ``hi_audio_en_text`` to ``hinglish_audio_en_text``."""
+    # Use BeforeValidator so deprecated aliases are normalized before Literal check.
+    # Otherwise Pydantic rejects 'hi_audio_en_text' prior to model validation.
     if value == "hi_audio_en_text":
         msg = (
             "language_mode='hi_audio_en_text' is deprecated; "
@@ -224,6 +226,7 @@ class ScriptBeat(BaseModel):
         if not isinstance(data, dict):
             return data
         raw = dict(data)
+        # Pop deprecated keys up front because extra="forbid" rejects unknown fields.
         legacy_screen = raw.pop("on_screen_text", None)
         if (
             not raw.get("on_screen_headline")
@@ -268,6 +271,8 @@ class ScriptBeat(BaseModel):
                         ),
                     }
                 else:
+                    # Preserve an explicit empty string so downstream validation fails
+                    # loudly instead of silently masking it with on_screen_headline.
                     vq_str = str(legacy_vq).strip() if legacy_vq is not None else ""
                     if legacy_vq is not None and not vq_str:
                         headline = ""
@@ -296,6 +301,7 @@ class ScriptBeat(BaseModel):
 
     @model_validator(mode="after")
     def _validate_grounding_and_tts(self) -> ScriptBeat:
+        """Backfill TTS/caption defaults and enforce visual/source contracts."""
         if self.tts_text is None or not self.tts_text.strip():
             self.tts_text = self.narration
         if self.caption_text is None or not self.caption_text.strip():
@@ -305,6 +311,8 @@ class ScriptBeat(BaseModel):
         ) and self.card is not None:
             self.on_screen_headline = self.card.headline
 
+        # Enforce mutual exclusivity between stock queries and card payloads so
+        # downstream renderers never mix a stock image with card-only fields.
         if self.visual_type == "stock_photo":
             if self.card is not None:
                 raise ValueError("stock_photo beat must not define card payload")
@@ -319,6 +327,7 @@ class ScriptBeat(BaseModel):
                 {"visual_type": self.visual_type, "card": self.card}
             )
             assert self.card is not None
+            # Keep top-level stat fields mirrored for legacy card/caption callers.
             if self.stat_value is None and self.card.stat_value is not None:
                 self.stat_value = self.card.stat_value
             if self.stat_label is None and self.card.stat_label is not None:
@@ -326,6 +335,7 @@ class ScriptBeat(BaseModel):
             if self.stat_note is None and self.card.stat_note is not None:
                 self.stat_note = self.card.stat_note
 
+        # News body beats must carry both story_id and source_url for grounding QA.
         if self.section in {"story", "context"}:
             if not self.story_id or not self.story_id.strip():
                 raise ValueError(
@@ -391,6 +401,7 @@ class EpisodeScript(BaseModel):
 
     @model_validator(mode="after")
     def _check_story_references(self) -> EpisodeScript:
+        """Reject beats that cite a story_id absent from ``stories_used``."""
         known_ids = {ref.story_id for ref in self.stories_used}
         for beat in self.beats:
             if beat.story_id is not None and beat.story_id not in known_ids:
@@ -487,7 +498,9 @@ class EpisodeManifest(BaseModel):
 
     @model_validator(mode="after")
     def _check_timeline_consistency(self) -> EpisodeManifest:
+        """Guard against manifests shorter than the sum of beat audio clips."""
         sum_beats = sum(beat.duration_sec for beat in self.beats)
+        # Allow 50 ms tolerance for floating-point rounding across WAV durations.
         if self.total_duration_sec + 0.05 < sum_beats:
             raise ValueError(
                 f"total_duration_sec ({self.total_duration_sec:.2f}) cannot be "

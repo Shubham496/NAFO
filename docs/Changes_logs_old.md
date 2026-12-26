@@ -5,6 +5,17 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 47] - 2026-12-26 (Reel Hook <=10 Words & Standalone 5-Part Arc in Scriptwriter)
+- **Feature Added / Modified**:
+  - Updated `build_scriptwriter_prompt` in `src/scriptwriter.py` (Week 1 Slice 1 of `docs/tasks/nafo_reels_improvement_tasks.md`) to enforce a consequence/question-first Reel opening hook (`<= 10` words, no intro/greeting, placed on frame 1's `on_screen_text`), a standalone 5-part Reel arc (`Hook -> What happened -> Why it matters -> Takeaway -> Source`, targeting `25-40s`), conversational Hinglish with varied transitions across stories, and conditional comment/share cues only when a real question fits.
+  - Added `check_reel_hook_words` helper in `src/scriptwriter.py` and regression test `test_reel_hook_and_standalone_arc_rules_in_prompt` in `tests/test_scriptwriter.py` (`14 passed` in targeted `tests/test_scriptwriter.py`; `flake8` and `black --check` clean).
+- **Files Affected**: `src/scriptwriter.py`, `tests/test_scriptwriter.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (prompt rules & pure validator helper only; existing `script.json` schema preserved).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 45] - 2026-12-23 (Instagram News and Explainer Channel Review)
 - **Feature Added / Modified**: Added a competitor and format review with recommendations for TubeProject Instagram exports.
 - **Files Affected**: docs/instagram_competitor_review.md, Changes_logs.md, docs/Changes_logs_old.md.

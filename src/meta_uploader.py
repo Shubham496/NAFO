@@ -37,6 +37,7 @@ DEFAULT_QUEUE_KEY = "queues/social_queue.json"
 DEFAULT_GRAPH_VERSION = "v22.0"
 _GRAPH_HOST = "https://graph.facebook.com"
 _VIDEO_POLL_INTERVAL_SEC = 5.0
+# 36 * 5s = 3 minutes max wait for Meta server-side Reel/Carousel processing.
 _VIDEO_POLL_MAX_ATTEMPTS = 36
 
 
@@ -119,9 +120,11 @@ def _read_caption(path_str: str) -> str:
 
 
 def _resolve_tz(tz_name: str) -> timezone | ZoneInfo:
+    """Resolve IANA timezone, falling back to fixed IST/UTC on minimal Windows."""
     try:
         return ZoneInfo(tz_name)
     except ZoneInfoNotFoundError:
+        # Windows/CI runners sometimes lack the tzdata package for Asia/Kolkata.
         if tz_name == "Asia/Kolkata":
             return timezone(timedelta(hours=5, minutes=30), name="IST")
         if tz_name in ("UTC", "Etc/UTC"):
@@ -130,6 +133,7 @@ def _resolve_tz(tz_name: str) -> timezone | ZoneInfo:
 
 
 def _parse_local_start(start_str: str, tz_name: str) -> datetime:
+    """Parse local schedule start timestamp and attach the target timezone."""
     tz = _resolve_tz(tz_name)
     cleaned = start_str.strip()
     for fmt in ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S"):
@@ -160,6 +164,7 @@ def build_social_queue(
     tz = _resolve_tz(timezone_name)
     entries: list[tuple[Literal["reel", "carousel"], str, str, str, list[str]]] = []
     max_stories = max(len(export.shorts), len(export.posts))
+    # Interleave Reel and Carousel per story so consecutive feed slots alternate format.
     for i in range(max_stories):
         if i < len(export.shorts):
             short = export.shorts[i]
@@ -186,6 +191,7 @@ def build_social_queue(
 
     if start_index < 1:
         raise ValueError(f"start_index must be >= 1, got {start_index}")
+    # 1-based slice matches UPLOAD_SCHEDULE.md numbering for partial re-schedules.
     selected = entries[start_index - 1 : end_index]
 
     items: list[SocialQueueItem] = []
@@ -246,6 +252,7 @@ def sign_s3_request(
     canonical_uri = quote(parts.path or "/", safe="/-_.~")
     canonical_querystring = parts.query
 
+    # Lowercased header names in sorted order are required by AWS SigV4.
     headers_to_sign: dict[str, str] = {
         "host": host,
         "x-amz-content-sha256": payload_hash,
@@ -278,6 +285,7 @@ def sign_s3_request(
         ]
     )
 
+    # Derive the date/region/service-scoped signing key per AWS SigV4 spec.
     k_date = _hmac_sha256(f"AWS4{secret_access_key}".encode("utf-8"), date_stamp)
     k_region = _hmac_sha256(k_date, region)
     k_service = _hmac_sha256(k_region, service)
@@ -352,6 +360,7 @@ class R2Client:
             region=self.config.region,
         )
         resp = self._client.delete(url, headers=headers)
+        # Treat 404 as success so queue cleanup stays idempotent across retries.
         if resp.status_code not in (200, 204, 404):
             resp.raise_for_status()
 
@@ -381,6 +390,7 @@ def schedule_facebook_carousel(
         raise ValueError("META_FB_PAGE_ID is required for Facebook scheduling.")
     http = client or httpx.Client(timeout=120.0)
     media_ids: list[dict[str, str]] = []
+    # Upload slides unpublished first, then attach their fbids to one scheduled post.
     for path_str in item.local_paths:
         path = Path(path_str)
         with path.open("rb") as fh:
@@ -424,6 +434,7 @@ def schedule_facebook_reel(
     video_path = Path(item.local_paths[0])
     video_bytes = video_path.read_bytes()
 
+    # Graph Reels API requires 3 phases: start session -> binary upload -> finish.
     start_resp = http.post(
         f"{meta.base_url}/{meta.fb_page_id}/video_reels",
         data={
@@ -471,6 +482,7 @@ def _wait_for_ig_container(
     poll_interval_sec: float = _VIDEO_POLL_INTERVAL_SEC,
     max_attempts: int = _VIDEO_POLL_MAX_ATTEMPTS,
 ) -> None:
+    """Poll Instagram media container until Meta finishes transcoding it."""
     for _ in range(max_attempts):
         resp = http.get(
             f"{meta.base_url}/{creation_id}",
@@ -525,6 +537,7 @@ def publish_instagram_item(
             meta, creation_id, http, poll_interval_sec=poll_interval_sec
         )
     else:
+        # Children must be created before the parent CAROUSEL container references them.
         child_ids: list[str] = []
         for img_url in item.public_urls:
             child_resp = http.post(
@@ -622,6 +635,7 @@ def publish_due_items(
             item.published_at_utc = current.isoformat()
             published_count += 1
             if cleanup_r2:
+                # Delete staged media once IG ingests it to stay within R2 free tier.
                 for key in item.r2_keys:
                     r2.delete_object(key)
         except Exception as exc:  # pragma: no cover - surfaced in queue JSON
@@ -629,12 +643,14 @@ def publish_due_items(
             item.ig_error = str(exc)
             failed_count += 1
 
+    # Avoid rewriting R2 queue when nothing changed so GitHub Actions stays quiet.
     if not dry_run and (published_count or failed_count):
         r2.save_queue(queue, queue_key)
     return queue, published_count, failed_count
 
 
 def _load_meta_config_from_env() -> MetaConfig:
+    """Load Meta credentials from process env (CI) with ``.env`` config fallback."""
     token = os.getenv("META_PAGE_ACCESS_TOKEN", "").strip()
     if not token:
         cfg = load_config()
@@ -660,6 +676,8 @@ def _load_meta_config_from_env() -> MetaConfig:
 
 
 def _load_r2_config_from_env() -> R2Config:
+    """Load Cloudflare R2 settings from process env (CI) with ``.env`` fallback."""
+
     def _env_or_cfg(name: str) -> str:
         val = os.getenv(name, "").strip()
         if val:
@@ -734,6 +752,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """CLI entrypoint for ``schedule`` and ``publish-due`` social commands."""
     parser = _build_parser()
     args = parser.parse_args(argv)
 

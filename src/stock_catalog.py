@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS stock_assets (
     UNIQUE(provider, provider_asset_id)
 );
 
+-- FTS5 external-content table: triggers below keep it in sync with stock_assets.
 CREATE VIRTUAL TABLE IF NOT EXISTS stock_assets_fts USING fts5(
     tags,
     description,
@@ -106,6 +107,7 @@ END;
 
 
 def _utc_now_iso() -> str:
+    """Return current UTC timestamp formatted as an ISO-8601 string."""
     return datetime.now(timezone.utc).isoformat()
 
 
@@ -163,10 +165,12 @@ def _build_fts_query(raw_query: str) -> str:
     tokens = _FTS_TOKEN_RE.findall(raw_query.lower())
     unique_tokens: list[str] = []
     for tok in tokens:
+        # Drop 1-char tokens so noise like "a" or "s" doesn't flood prefix matches.
         if len(tok) >= 2 and tok not in unique_tokens:
             unique_tokens.append(tok)
     if not unique_tokens:
         return ""
+    # Quote each token so FTS5 operators (AND/OR/NOT) in queries stay literals.
     return " OR ".join(f'"{tok}"*' for tok in unique_tokens)
 
 
@@ -197,6 +201,7 @@ class StockRecord(BaseModel):
 
 
 def _row_to_record(row: sqlite3.Row) -> StockRecord:
+    """Convert a SQLite row into a typed ``StockRecord``."""
     return StockRecord(
         id=int(row["id"]),
         provider=str(row["provider"]),
@@ -231,6 +236,7 @@ class StockCatalog:
         self.db_path = (db_path or (self.stock_root / "catalog.db")).resolve()
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
+        # WAL allows concurrent readers during pipeline visual resolution/QA.
         self._conn.execute("PRAGMA journal_mode=WAL;")
         self._conn.executescript(_SCHEMA_SQL)
         self._migrate_description_column()
@@ -253,6 +259,7 @@ class StockCatalog:
         ).fetchone()
         fts_sql = str(fts_row["sql"] or "") if fts_row is not None else ""
         if "description" not in fts_sql:
+            # FTS5 schemas cannot be ALTERed in place; drop, recreate, and rebuild.
             self._conn.executescript("""
                 DROP TRIGGER IF EXISTS stock_assets_ai;
                 DROP TRIGGER IF EXISTS stock_assets_ad;
@@ -321,6 +328,7 @@ class StockCatalog:
         if existing is not None:
             merged_queries = self._merge_terms(existing["query_history"], query)
             merged_tags = self._merge_terms(existing["tags"], tags)
+            # Keep whichever description carries more visual detail on re-ingest.
             existing_desc = str(existing["description"] or "").strip()
             final_desc = (
                 clean_desc if len(clean_desc) > len(existing_desc) else existing_desc
@@ -384,6 +392,7 @@ class StockCatalog:
 
     @staticmethod
     def _merge_terms(existing: str, addition: str) -> str:
+        """Append comma-separated terms missing from ``existing`` (case-insensitive)."""
         parts = [p.strip() for p in existing.split(",") if p.strip()]
         for item in [a.strip() for a in addition.split(",") if a.strip()]:
             if item.lower() not in {p.lower() for p in parts}:
@@ -411,6 +420,7 @@ class StockCatalog:
             "a.visual_ok = 1",
             "a.width >= ?",
             "a.height >= ?",
+            # Exclude legacy local-path rows that lack verifiable HTTP license URLs.
             "a.source_url LIKE 'http%'",
         ]
         params: list[object] = [fts_expr, min_width, min_height]
@@ -439,6 +449,7 @@ class StockCatalog:
             JOIN stock_assets a ON a.id = f.rowid
             WHERE stock_assets_fts MATCH ?
               AND {" AND ".join(clauses)}
+            -- bm25() returns smaller (more negative) scores for stronger FTS5 hits.
             ORDER BY bm25(stock_assets_fts) ASC,
                      a.use_count ASC,
                      COALESCE(a.last_used_at, '') ASC

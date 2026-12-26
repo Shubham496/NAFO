@@ -166,6 +166,7 @@ GROUP BY episode_date;
 
 
 def _utc_now_iso() -> str:
+    """Return current UTC timestamp (millisecond ISO-8601) for log ordering."""
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
@@ -187,6 +188,7 @@ def get_git_short_sha(cwd: Optional[Path] = None) -> Optional[str]:
 
 
 def _file_size_or_none(raw_path: Optional[str]) -> Optional[int]:
+    """Return byte size if ``raw_path`` exists as a file, else ``None``."""
     if not raw_path:
         return None
     p = Path(raw_path)
@@ -194,6 +196,7 @@ def _file_size_or_none(raw_path: Optional[str]) -> Optional[int]:
 
 
 def _wav_duration_and_rate(path: Path) -> tuple[Optional[float], Optional[int]]:
+    """Read WAV header for duration (seconds) and sample rate without decoding."""
     try:
         with wave.open(str(path), "rb") as wf:
             rate = wf.getframerate()
@@ -206,6 +209,7 @@ def _wav_duration_and_rate(path: Path) -> tuple[Optional[float], Optional[int]]:
 
 
 def _image_dimensions(path: Path) -> tuple[Optional[int], Optional[int]]:
+    """Read image ``(width, height)`` lazily without loading full pixel data."""
     try:
         from PIL import Image
 
@@ -232,6 +236,7 @@ def _probe_video_meta(
         )
     except Exception:
         return None, None, None, None
+    # Header-only ffmpeg probe returns non-zero with no output target; parse stderr.
     stderr = proc.stderr or ""
     dur: Optional[float] = None
     m_dur = _VID_DUR_RE.search(stderr)
@@ -256,6 +261,7 @@ def _probe_video_meta(
 
 
 def _infer_file_type_and_mime(path: Path) -> tuple[str, Optional[str]]:
+    """Map file extension to DB ``file_type`` bucket and MIME type."""
     ext = path.suffix.lower()
     mime, _ = mimetypes.guess_type(str(path))
     if ext in {".mp4", ".mov", ".mkv", ".webm"}:
@@ -274,6 +280,7 @@ def _infer_file_type_and_mime(path: Path) -> tuple[str, Optional[str]]:
 def _license_requires_credit(
     license_name: Optional[str], provider: Optional[str]
 ) -> bool:
+    """Return True when asset license/provider requires description attribution."""
     lic = (license_name or "").strip().lower()
     prov = (provider or "").strip().lower()
     if prov in {"local", "local_card", "gemini_tts"} or lic in {
@@ -286,6 +293,7 @@ def _license_requires_credit(
         return False
     if "cc-by" in lic or "cc by" in lic or "wikimedia" in prov or "attribution" in lic:
         return True
+    # Unsplash API guidelines ask for attribution even though commercial use is free.
     return prov == "unsplash"
 
 
@@ -294,6 +302,7 @@ def _build_attribution(
     license_name: Optional[str],
     source_url: Optional[str],
 ) -> Optional[str]:
+    """Format a single attribution credit line, skipping local-only assets."""
     if not source_url or source_url == "local":
         return None
     prov = (provider or "source").strip()
@@ -309,6 +318,7 @@ class RunLogDB:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
+        # Enforce foreign keys and WAL so concurrent reads don't block pipeline writes.
         self._conn.execute("PRAGMA foreign_keys = ON;")
         self._conn.execute("PRAGMA journal_mode = WAL;")
         self._conn.executescript(SCHEMA_SQL)
@@ -427,6 +437,7 @@ class RunLogDB:
             except ValueError:
                 continue
             if started.tzinfo is None:
+                # Guard against naive timestamps written by older manual SQL inserts.
                 started = started.replace(tzinfo=timezone.utc)
             if started <= cutoff:
                 dur = round(
@@ -542,6 +553,7 @@ class RunLogDB:
         try:
             yield ctx
         except BaseException as exc:
+            # Catch BaseException so KeyboardInterrupt/SystemExit still log failure.
             ctx["status"] = "failed"
             error_type = type(exc).__name__
             error_message = str(exc)
@@ -571,6 +583,7 @@ class RunLogDB:
             )
 
     def recent_runs(self, limit: int = 20) -> list[dict[str, Any]]:
+        """Return the most recent ``pipeline_runs`` rows, newest first."""
         rows = self._conn.execute(
             """
             SELECT * FROM pipeline_runs
@@ -588,6 +601,7 @@ class RunLogDB:
         episode_date: Optional[str] = None,
         action: Optional[str] = None,
     ) -> list[dict[str, Any]]:
+        """Return recent ``activity_logs`` rows filtered by date and/or action."""
         clauses: list[str] = []
         params: list[Any] = []
         if episode_date:
@@ -610,6 +624,7 @@ class RunLogDB:
         return [dict(r) for r in rows]
 
     def stage_summary(self) -> list[dict[str, Any]]:
+        """Return aggregated timing and failure counts from the summary view."""
         rows = self._conn.execute(
             "SELECT * FROM v_stage_timing_summary ORDER BY category, action"
         ).fetchall()
@@ -662,6 +677,7 @@ class RunLogDB:
                 w = w if w is not None else iw
                 h = h if h is not None else ih
             if ftype == "video" and (dur is None or w is None or h is None):
+                # Fill metadata for clips and Reels lacking QA JSON stats.
                 vdur, vw, vh, vc = _probe_video_meta(p)
                 dur = dur if dur is not None else vdur
                 w = w if w is not None else vw
@@ -691,6 +707,7 @@ class RunLogDB:
                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             )
             ON CONFLICT(file_path) DO UPDATE SET
+                -- Preserve previously probed/enriched fields when a caller omits them.
                 run_id = COALESCE(excluded.run_id, media_files.run_id),
                 episode_date = COALESCE(
                     excluded.episode_date, media_files.episode_date
@@ -917,6 +934,8 @@ class RunLogDB:
 
         social_dir = ep / "social"
         if social_dir.is_dir():
+            # Social export writes Reels to shorts/<story>/final.mp4 and carousel
+            # slides to posts/<story>/slide_*.png (not carousels/).
             for reel_mp4 in sorted(social_dir.glob("shorts/*/final.mp4")):
                 self.upsert_media_file(
                     file_path=reel_mp4,
@@ -966,6 +985,7 @@ class RunLogDB:
         file_type: Optional[str] = None,
         limit: int = 50,
     ) -> list[dict[str, Any]]:
+        """Query indexed ``media_files`` rows with optional date/role/type filters."""
         clauses: list[str] = []
         params: list[Any] = []
         if episode_date:
@@ -991,6 +1011,7 @@ class RunLogDB:
         return [dict(r) for r in rows]
 
     def episode_media_overview(self) -> list[dict[str, Any]]:
+        """Return per-episode media rollups from ``v_episode_media_overview``."""
         rows = self._conn.execute(
             "SELECT * FROM v_episode_media_overview ORDER BY episode_date DESC"
         ).fetchall()
@@ -999,6 +1020,7 @@ class RunLogDB:
     def attribution_credits(
         self, episode_date: str, *, only_required: bool = False
     ) -> list[str]:
+        """Return deduplicated attribution lines for an episode description."""
         clause = "AND credit_required = 1" if only_required else ""
         rows = self._conn.execute(
             f"""
@@ -1069,6 +1091,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """CLI entrypoint for inspecting, indexing, and reconciling ``run_logs.db``."""
     args = _build_parser().parse_args(argv)
     with RunLogDB(Path(args.db)) as db:
         if args.cmd == "init":

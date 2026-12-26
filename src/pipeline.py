@@ -112,6 +112,7 @@ def _normalize_target(
         )
     chosen = flag_stage or positional or "all"
     if chosen == "run":
+        # Backward-compatible CLI alias for the full pipeline target.
         return "all"
     if chosen not in {
         "gather",
@@ -136,6 +137,7 @@ def _run_gather(
     fetch_full_text: bool,
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
+    """Execute Stage 1 news gathering and return its output artifact map."""
     bundle, stories_path = runners.gather_fn(
         cfg, run_date=run_date, fetch_full_text=fetch_full_text
     )
@@ -153,7 +155,9 @@ def _run_script(
     approve: bool,
     runners: PipelineStageRunners,
 ) -> tuple[EpisodeScript, dict[str, str]]:
+    """Execute Stage 2 script generation and optional interactive/auto approval."""
     stories_path = episode_dir / "stories.json"
+    # Preset subdirs (e.g. /instagram) reuse the daily stories.json one level up.
     if not stories_path.is_file() and stories_fallback_dir is not None:
         shared_stories = stories_fallback_dir / "stories.json"
         if shared_stories.is_file():
@@ -189,6 +193,7 @@ def _run_tts(
     force_tts: bool = False,
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
+    """Execute Stage 3 Hinglish/Hindi TTS synthesis and return timings path."""
     script_path = episode_dir / "script.json"
     tts_kwargs: dict[str, Any] = {
         "script_path": script_path,
@@ -197,6 +202,7 @@ def _run_tts(
         "allow_unapproved": allow_unapproved,
         "allow_english": allow_english,
     }
+    # Only pass force=True when set so fake test runners without that kwarg still work.
     if force_tts:
         tts_kwargs["force"] = True
     report, timings_path = runners.tts_fn(**tts_kwargs)
@@ -214,6 +220,7 @@ def _run_visuals(
     allow_unapproved: bool,
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
+    """Execute Stage 4 copyright-safe stock/card visual resolution."""
     script_path = episode_dir / "script.json"
     assets, _, visuals_path = runners.visuals_fn(
         script_path=script_path,
@@ -235,6 +242,7 @@ def _run_render(
     allow_unapproved: bool,
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
+    """Execute Stage 5 video assembly, captions export, and thumbnail generation."""
     script_path = episode_dir / "script.json"
     manifest, final_mp4, srt_path = runners.assemble_fn(
         script_path=script_path,
@@ -271,6 +279,7 @@ def _run_qa(
     allow_english: bool,
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
+    """Execute Stage 6 pre-publish QA and raise if any check fails."""
     report, report_path = runners.qa_fn(
         episode_dir,
         cfg,
@@ -296,6 +305,7 @@ def _run_social(
     allow_unapproved: bool,
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
+    """Export per-story Reels/Shorts MP4s and 4:5 Instagram carousels."""
     script_path = episode_dir / "script.json"
     report, report_path = runners.social_fn(
         script_path,
@@ -323,6 +333,7 @@ def _run_upload(
     allow_english: bool,
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
+    """Execute Stage 6 YouTube upload (private/scheduled only)."""
     result, receipt_path = runners.upload_fn(
         episode_dir,
         cfg,
@@ -388,6 +399,7 @@ def run_pipeline(
     if output_dir is not None:
         episode_dir = output_dir
     elif style_preset == "mews_9x16" and cfg.channel.video.style_preset != "mews_9x16":
+        # Keep portrait override outputs isolated from the default 16:9 episode dir.
         episode_dir = base_dir / "instagram"
     else:
         episode_dir = base_dir
@@ -495,6 +507,8 @@ def run_pipeline(
                     result.artifacts.update(arts)
                     if target == "all" and not script.approved and not allow_unapproved:
                         result.halted_for_approval = True
+                        # Close stage log before recording halted run status (and avoid
+                        # double __exit__ inside the finally block below).
                         if log_cm is not None:
                             log_cm.__exit__(None, None, None)
                             log_cm = None
@@ -588,6 +602,7 @@ def run_pipeline(
         raise
 
     if run_log is not None and run_id is not None:
+        # Index generated media after stages that write visuals/renders/QA reports.
         if any(s in result.executed_stages for s in ("visuals", "render", "qa")):
             run_log.register_episode_media(
                 episode_dir, episode_date=ep_date_str, run_id=run_id
@@ -739,6 +754,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     out_dir = Path(args.output_dir) if args.output_dir else None
 
     active_mode = args.mode or cfg.channel.channel.default_run_mode
+    # Production episodes always fetch full article text for richer fact-grounding.
     use_full_text = bool(args.full_text or active_mode == "production")
 
     with RunLogDB(cfg.project_root / DEFAULT_LOG_DB_REL) as run_log:
@@ -767,6 +783,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             dry_run=args.dry_run,
             run_log=run_log,
         )
+    # Exit code 2 lets automation distinguish human-QA halt from hard failures (1).
     return 2 if result.halted_for_approval else 0
 
 

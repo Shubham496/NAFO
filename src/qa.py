@@ -37,6 +37,8 @@ _VIDEO_RE = re.compile(
     r"Stream\s+#\d+:\d+[^:]*:\s*Video:\s*([A-Za-z0-9_]+).*?" r"(\d{3,5})x(\d{3,5})\b",
     re.DOTALL,
 )
+# Match FPS separately: an optional group after non-greedy .*? can silently miss
+# "30 fps" and report 0.0 fps on ffmpeg 9 output.
 _FPS_RE = re.compile(r"(\d+(?:\.\d+)?)\s*fps\b")
 _AUDIO_RE = re.compile(
     r"Stream\s+#\d+:\d+[^:]*:\s*Audio:\s*([A-Za-z0-9_]+).*?" r"(\d+)\s*Hz,\s*([^,\n]+)",
@@ -108,6 +110,7 @@ LoudnessFn = Callable[[Path], LoudnessMetrics]
 
 
 def _parse_duration_sec(stderr: str) -> float:
+    """Parse ``Duration: HH:MM:SS.xx`` from ffmpeg stderr into seconds."""
     match = _DURATION_RE.search(stderr)
     if not match:
         return 0.0
@@ -126,6 +129,7 @@ def probe_video_streams(
         raise FileNotFoundError(f"Video file not found: {video_path}")
     exe = ffmpeg_exe or imageio_ffmpeg.get_ffmpeg_exe()
 
+    # Header-only probe (`-i` with no output) exits non-zero by design; read stderr.
     probe = subprocess.run(
         [exe, "-hide_banner", "-i", str(video_path)],
         capture_output=True,
@@ -160,6 +164,8 @@ def probe_video_streams(
 
     decode_errors: list[str] = []
     if verify_decode:
+        # Full null-mux decode catches truncated frames/bitstream corruption that
+        # container header probing misses.
         dec = subprocess.run(
             [exe, "-v", "error", "-i", str(video_path), "-f", "null", "-"],
             capture_output=True,
@@ -228,6 +234,7 @@ def measure_audio_loudness(
 
 
 def _expected_dimensions(cfg: AppConfig, preset: StylePreset) -> tuple[int, int]:
+    """Return expected ``(width, height)`` for the given video preset."""
     video = cfg.channel.video
     if preset == "briefing_16x9":
         return video.long_form_width, video.long_form_height
@@ -240,6 +247,7 @@ def _check_companion_artifacts(
     warnings: list[str],
     details: dict[str, object],
 ) -> None:
+    """Validate ``thumbnail.png``, ``captions.srt``, and ``metadata.json``."""
     thumb_path = episode_dir / "thumbnail.png"
     if not thumb_path.is_file():
         errors.append("Missing thumbnail.png")
@@ -274,6 +282,7 @@ def _check_companion_artifacts(
                 meta_path.read_text(encoding="utf-8")
             )
             details["privacy_status"] = meta.privacy_status
+            # Pre-QA uploads must start private so unreviewed episodes never go live.
             if meta.privacy_status != "private":
                 warnings.append(
                     f"metadata.json privacy_status is {meta.privacy_status!r} "
@@ -398,6 +407,7 @@ def check_loudness_range(
             None,
         )
 
+    # Allow ±3.5 LUFS around target for natural spoken-news dynamics without clipping.
     target_lufs = cfg.channel.audio.target_lufs
     target_peak = cfg.channel.audio.true_peak_db
     min_lufs = target_lufs - 3.5
@@ -536,6 +546,7 @@ def check_duration_sanity(
 
     if stream_info is not None and stream_info.duration_sec > 0.0:
         delta = abs(stream_info.duration_sec - total_sec)
+        # Allow minor AAC/container padding (at least 2.5s or 5% of total runtime).
         tolerance = max(2.5, 0.05 * total_sec)
         details["probed_duration_sec"] = stream_info.duration_sec
         details["duration_delta_sec"] = round(delta, 2)
@@ -593,6 +604,7 @@ def check_source_citations(
             errors.append(msg)
 
     stories_path = episode_dir / "stories.json"
+    # Preset subdirs (e.g. output/YYYY-MM-DD/instagram/) share the parent stories.json.
     if not stories_path.is_file() and episode_dir.parent.name != "output":
         parent_stories = episode_dir.parent / "stories.json"
         if parent_stories.is_file():
@@ -723,6 +735,7 @@ def run_prepublish_qa(
     try:
         parsed_date = date.fromisoformat(episode_dir.name)
     except ValueError:
+        # Handle nested preset directories such as output/YYYY-MM-DD/instagram/.
         if episode_dir.parent.name not in {"", "output"}:
             try:
                 parsed_date = date.fromisoformat(episode_dir.parent.name)

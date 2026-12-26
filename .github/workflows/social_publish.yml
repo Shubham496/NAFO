@@ -31,7 +31,7 @@ jobs:
           python-version: "3.10"
 
       - name: Install minimal runtime dependencies
-        run: pip install httpx pydantic pydantic-settings python-dotenv pyyaml
+        run: pip install httpx pydantic pydantic-settings python-dotenv pyyaml pillow
 
       - name: Publish due Instagram items
         env:

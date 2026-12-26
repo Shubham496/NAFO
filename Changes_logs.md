@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 59] - 2026-12-26 (Fix Missing Pillow Dependency in Instagram Publisher GitHub Action)
+- **Feature Added / Modified**:
+  - Added `pillow` to the `pip install` step in [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml) (`src.meta_uploader` imports `src.config_loader` -> `src.theme` -> `PIL` at module load time).
+  - Added regression test `test_social_publish_workflow_installs_pillow` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
+  - Archived the oldest `[Entry 45]` (Meta Graph API Scheduler) to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `.github/workflows/social_publish.yml`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Fixed `publish-due` exit code 1 (`ModuleNotFoundError: No module named 'PIL'`) in the `Instagram Scheduled Publisher` GitHub Actions workflow.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 58] - 2026-12-26 (Sync GUIDE.md With Complete English Overlay, Hard-Cut Card & Stock Guard Updates)
 - **Feature Added / Modified**:
   - Updated [`GUIDE.md`](GUIDE.md) to reflect commits `a92b93d`, `ec6423f`, `62ddb9e`, and `cc6eb75`: optional `ScriptBeat.english_text` complete-sentence overlay, adaptive compact card sizing in `src/cards.py`, hard-cut card boundaries (`concat=n=2`) and disabled cobalt stat bar in `src/assembler.py`, local filename/India-vs-US stock relevance guards in `src/visuals.py`, and `output/samples/english_lines_test/` (`briefing_16x9` + `reels_9x16`).
@@ -182,20 +194,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: docs/instagram_competitor_review.md, Changes_logs.md, docs/Changes_logs_old.md.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 45] - 2026-12-24 (Meta Graph API Scheduler & GitHub Actions IG Queue Worker)
-- **Feature Added / Modified**:
-  - Added optional Meta Graph API & Cloudflare R2 config fields in [`src/config_loader.py`](src/config_loader.py) and placeholder keys in [`.env.example`](.env.example).
-  - Created [`src/meta_uploader.py`](src/meta_uploader.py) with zero extra dependencies (`httpx`, `pydantic`, pure-stdlib AWS SigV4 R2 signing, lazy `SocialExportReport` import, and `ZoneInfo` fallback for `Asia/Kolkata` on Windows):
-    - `schedule` CLI: builds alternating Reel/Carousel schedules from `social/social_export.json`, schedules **Facebook Page (`NAFO`)** posts/Reels natively (`published=false` + `scheduled_publish_time`), uploads **Instagram (`news_and_facts_only`)** media to Cloudflare R2, and saves `queues/social_queue.json` to R2.
-    - `publish-due` CLI: publishes due queued IG Reels/Carousels via the 3-step container flow (`media` -> poll `FINISHED` -> `media_publish`), updates queue state in R2, and optionally deletes published media objects from R2.
-  - Added [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml) running `publish-due` every 15 minutes (`*/15 * * * *`) + manual `workflow_dispatch` with `dry_run`.
-  - Added 6 mocked unit tests in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) (`86` total tests passing; `flake8` and `black` clean).
-  - Archived `[Entry 30]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `.env.example`, `src/config_loader.py`, `src/meta_uploader.py`, `.github/workflows/social_publish.yml`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Adds `social_queue.json` manifest (local + R2) and optional Meta/R2 environment variables.
-- **Bugs Fixed**: Avoided pulling `imageio_ffmpeg` into GitHub Actions via lazy `SocialExportReport` import and added Windows `Asia/Kolkata` timezone fallback.
 - **Breaking Changes**: None.

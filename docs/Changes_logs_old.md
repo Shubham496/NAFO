@@ -5,6 +5,22 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 45] - 2026-12-24 (Meta Graph API Scheduler & GitHub Actions IG Queue Worker)
+- **Feature Added / Modified**:
+  - Added optional Meta Graph API & Cloudflare R2 config fields in [`src/config_loader.py`](src/config_loader.py) and placeholder keys in [`.env.example`](.env.example).
+  - Created [`src/meta_uploader.py`](src/meta_uploader.py) with zero extra dependencies (`httpx`, `pydantic`, pure-stdlib AWS SigV4 R2 signing, lazy `SocialExportReport` import, and `ZoneInfo` fallback for `Asia/Kolkata` on Windows):
+    - `schedule` CLI: builds alternating Reel/Carousel schedules from `social/social_export.json`, schedules **Facebook Page (`NAFO`)** posts/Reels natively (`published=false` + `scheduled_publish_time`), uploads **Instagram (`news_and_facts_only`)** media to Cloudflare R2, and saves `queues/social_queue.json` to R2.
+    - `publish-due` CLI: publishes due queued IG Reels/Carousels via the 3-step container flow (`media` -> poll `FINISHED` -> `media_publish`), updates queue state in R2, and optionally deletes published media objects from R2.
+  - Added [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml) running `publish-due` every 15 minutes (`*/15 * * * *`) + manual `workflow_dispatch` with `dry_run`.
+  - Added 6 mocked unit tests in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) (`86` total tests passing; `flake8` and `black` clean).
+  - Archived `[Entry 30]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `.env.example`, `src/config_loader.py`, `src/meta_uploader.py`, `.github/workflows/social_publish.yml`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Adds `social_queue.json` manifest (local + R2) and optional Meta/R2 environment variables.
+- **Bugs Fixed**: Avoided pulling `imageio_ffmpeg` into GitHub Actions via lazy `SocialExportReport` import and added Windows `Asia/Kolkata` timezone fallback.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 44] - 2026-12-23 (Efficiency Task List)
 - **Feature Added / Modified**: Added prioritized efficiency tasks and verification criteria in TASK_efficiency.md.
 - **Files Affected**: TASK_efficiency.md, Changes_logs.md, docs/Changes_logs_old.md.

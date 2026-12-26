@@ -272,3 +272,23 @@ def test_publish_due_items_publishes_only_due_and_cleans_r2(tmp_path: Path) -> N
     assert "social/reel.mp4" not in store
     persisted = SocialQueue.model_validate(json.loads(store[DEFAULT_QUEUE_KEY]))
     assert persisted.items[0].ig_status == "published"
+
+
+def test_social_publish_workflow_installs_pillow() -> None:
+    """Regression guard: src.config_loader imports src.theme (PIL)."""
+    wf = (
+        Path(__file__).resolve().parent.parent
+        / ".github"
+        / "workflows"
+        / "social_publish.yml"
+    )
+    text = wf.read_text(encoding="utf-8")
+    for pkg in (
+        "httpx",
+        "pydantic",
+        "pydantic-settings",
+        "python-dotenv",
+        "pyyaml",
+        "pillow",
+    ):
+        assert pkg in text

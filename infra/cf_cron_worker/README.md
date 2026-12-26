@@ -19,7 +19,7 @@ Cost: **$0/month** on Cloudflare Workers Free tier (96 runs/day vs. 100,000 free
 
 ## Step 2: Deploy the Worker (Dashboard — no CLI needed)
 
-1. Open **Cloudflare Dashboard** → **Workers & Pages** → **Create** → **Create Worker**.
+1. Open **Cloudflare Dashboard** → **Workers & Pages** → **Create application** → **Start with Hello World!**.
 2. Name it `nafo-ig-cron-trigger` and click **Deploy**.
 3. Click **Edit code**, replace the contents with [`worker.js`](worker.js), and click **Deploy**.
 4. Go to **Settings** → **Variables and Secrets** → **Add**:
@@ -27,8 +27,12 @@ Cost: **$0/month** on Cloudflare Workers Free tier (96 runs/day vs. 100,000 free
    - **Variable name:** `GITHUB_DISPATCH_TOKEN`
    - **Value:** paste the GitHub token from Step 1.
    - Click **Save and deploy**.
-5. Go to **Settings** → **Trigger Events** → **Cron Triggers** → **Add Cron Trigger**:
-   - Schedule: `*/15 * * * *`
+5. Go to **Settings** → **Bindings** → **Add** → **R2 bucket** (enables the smart due-item check — **0** GitHub Actions runs when nothing is due!):
+   - **Variable name:** `QUEUE_BUCKET`
+   - **R2 bucket:** select your existing TubeProject R2 bucket.
+   - Click **Deploy**.
+6. Go to **Settings** → **Trigger Events** → **Cron Triggers** → **Add Cron Trigger**:
+   - Schedule: `*/15 * * * *` (or every `10`–`20` minutes)
    - Click **Add Trigger**.
 
 *(Alternative CLI deploy: `npx wrangler deploy` inside `infra/cf_cron_worker/`, then `npx wrangler secret put GITHUB_DISPATCH_TOKEN`.)*

@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 71] - 2026-12-27 (Cloudflare Worker R2 Smart Due-Item Check)
+- **Feature Added / Modified**:
+  - Updated [`infra/cf_cron_worker/worker.js`](infra/cf_cron_worker/worker.js), [`wrangler.toml`](infra/cf_cron_worker/wrangler.toml), and [`README.md`](infra/cf_cron_worker/README.md) so the Worker checks `queues/social_queue.json` via R2 binding `QUEUE_BUCKET` (or optional `QUEUE_PUBLIC_URL` fallback) before calling GitHub Actions.
+  - When `0` items are `queued` and due (`scheduled_at_utc <= now`), the Worker skips the `workflow_dispatch` call completely (`0` idle GitHub Actions minutes burned overnight or after the queue finishes); if neither binding nor URL is configured, it falls back to dispatching unconditionally.
+  - Verified JavaScript syntax with `node --check infra/cf_cron_worker/worker.js` (`JS syntax OK`).
+  - Archived `[Entry 56]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `infra/cf_cron_worker/worker.js`, `infra/cf_cron_worker/wrangler.toml`, `infra/cf_cron_worker/README.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (Worker skips empty/future ticks when `QUEUE_BUCKET` R2 binding is attached in Cloudflare Dashboard).
+- **Bugs Fixed**: Avoided burning idle GitHub Actions minutes on private repos when no Instagram items are due.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 70] - 2026-12-27 (Cloudflare Worker Cron Trigger for Instagram `publish-due`)
 - **Feature Added / Modified**:
   - Added zero-dependency Cloudflare Worker cron trigger under [`infra/cf_cron_worker/`](infra/cf_cron_worker/) (`worker.js`, `wrangler.toml`, `README.md`) to fire every 15 minutes (`*/15 * * * *`) and dispatch `.github/workflows/social_publish.yml` via the GitHub Actions `workflow_dispatch` API, bypassing GitHub's unreliable `schedule` cron.
@@ -182,17 +195,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/assembler.py`, `tests/test_assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None (`english_text` field unchanged; `split_english_lines` helper retained).
 - **Bugs Fixed**: Stopped chopping a beat's single English sentence into partial chunks across 3 separate frames.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 56] - 2026-12-26 (Compact Card Titles & Bigger One-Line English Reading Box + Unit Keep-Together)
-- **Feature Added / Modified**:
-  - Updated `_render_maroon_stat_card` and `_render_headline_or_quote_card` in [`src/cards.py`](src/cards.py) to scale down hero stats (`340->200` on `9:16`, `220->148` on `16:9`), headlines (`104->72` / `80->58`), and labels/notes **only when `beat.english_text` is present**, reserving generous bottom reading space (`340px` `9:16` / `255px` `16:9`).
-  - Updated [`src/assembler.py`](src/assembler.py) to scale down `16:9` split (`58->42px`) and `9:16` lower-third (`44px`) headlines when `english_line` is active, enlarge the reading strip text (`46–50px` bold `#FFFFFF`, `8px` `#FFD23F` bar, `r=6` dots, tighter padding), and keep `<number> <unit>` phrases together in `split_english_lines` (e.g. `105 billion dollar`, `500 billion dollar`).
-  - Verified via targeted tests (`8 passed` in `test_assembler.py` + `test_cards_and_qa.py`; `flake8` & `black` clean) and re-rendered/inspected both `output/samples/english_lines_test/` clips (`briefing_16x9` + `reels_9x16`).
-  - Archived `[Entry 42]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/cards.py`, `src/assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (adaptive layout triggers strictly when `beat.english_text` is set).
-- **Bugs Fixed**: Eliminated cramped English line strips below oversized hero stats/headlines and stopped `split_english_lines` from breaking `"500"` / `"billion dollar"` or `"105 billion"` / `"dollar"` across steps.
 - **Breaking Changes**: None.

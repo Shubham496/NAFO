@@ -145,6 +145,25 @@ def test_render_beat_cards_16x9_and_9x16_all_variants(tmp_path: Path) -> None:
             source_url="https://example.com/1",
             motion="static",
         ),
+        ScriptBeat(
+            beat_id="beat_05",
+            story_id="s1",
+            section="context",
+            chapter_title="3 Key Takeaways",
+            category="SUMMARY",
+            narration="तीन मुख्य बातें।",
+            on_screen_text="What changes for you",
+            visual_type="stat_card",
+            visual_query="key points",
+            stat_note=(
+                "1. Lower import duties on electronics; "
+                "2. Faster customs clearance for MSMEs; "
+                "3. Phased rollout starts next quarter"
+            ),
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/1",
+            motion="static",
+        ),
     ]
 
     for preset, expected_size in (
@@ -160,16 +179,27 @@ def test_render_beat_cards_16x9_and_9x16_all_variants(tmp_path: Path) -> None:
                 assert img.size == expected_size
     assert (cfg.project_root / "assets" / "brand" / "logo_badge.png").is_file()
     with Image.open(tmp_path / "briefing_16x9" / "beat_00.png") as intro_img:
-        # Centered logo badge carries the crimson badge background (#991B1B).
+        # Centered logo badge carries the Cobalt Blue badge background (#1A3FD4).
         center_band = intro_img.crop((500, 220, 1420, 440)).get_flattened_data()
-        assert any(r > 130 and g < 45 and b < 45 for r, g, b in center_band)
-        # Clean dark studio backdrop has no bright check/grid lines in outer margin.
+        assert any(r < 50 and g < 90 and b > 180 for r, g, b in center_band)
+        # Clean Deep Navy studio backdrop (#0C1747) in outer corner.
         corner_px = intro_img.getpixel((96, 96))
-        assert max(corner_px) < 40
+        assert corner_px[0] < 30 and corner_px[2] > 50
     with Image.open(tmp_path / "mews_9x16" / "beat_01.png") as hl_img:
-        # Right margin has no opaque yellow oval blob.
-        right_margin = hl_img.getpixel((960, 700))
-        assert max(right_margin) < 60
+        # Full-bleed Cobalt Blue (#1A3FD4) opening card backdrop in margin.
+        assert hl_img.getpixel((980, 300)) == (26, 63, 212)
+        # High-contrast white source strip inside 380px Reel safe zone (bottom y=1540).
+        strip_px = hl_img.getpixel((980, 1525))
+        assert strip_px == (255, 255, 255)
+    with Image.open(tmp_path / "mews_9x16" / "beat_02.png") as stat_img:
+        # Full-bleed Deep Navy (#0C1747) hero number card backdrop in margin.
+        assert stat_img.getpixel((980, 300)) == (12, 23, 71)
+        # White source strip anchored inside safe zone.
+        assert stat_img.getpixel((980, 1525)) == (255, 255, 255)
+    with Image.open(tmp_path / "mews_9x16" / "beat_05.png") as kp_img:
+        # Full-bleed Cobalt Blue 3-key-points card with white source strip.
+        assert kp_img.getpixel((980, 300)) == (26, 63, 212)
+        assert kp_img.getpixel((980, 1525)) == (255, 255, 255)
 
 
 def test_visual_qa_heuristics_and_gemini_vision_checks(tmp_path: Path) -> None:
@@ -308,9 +338,7 @@ def test_visual_qa_rejects_bad_remote_in_catalog_and_picks_next(
 
     client = httpx.Client(transport=httpx.MockTransport(_handler))
 
-    def _vision_ok(
-        _path: Path, _q: str, _txt: str, _cfg: AppConfig
-    ) -> VisualQaVerdict:
+    def _vision_ok(_path: Path, _q: str, _txt: str, _cfg: AppConfig) -> VisualQaVerdict:
         return VisualQaVerdict(approved=True, source="gemini_vision")
 
     assets, _, _ = resolve_visuals_for_episode(
@@ -338,12 +366,8 @@ def test_visual_qa_rejects_bad_remote_in_catalog_and_picks_next(
     from src.cards import format_stat_value_with_context
 
     assert (
-        format_stat_value_with_context(
-            "17", "Years of selling from a metal suitcase"
-        )
+        format_stat_value_with_context("17", "Years of selling from a metal suitcase")
         == "17 YEARS"
     )
-    assert (
-        format_stat_value_with_context("23", "Age of the accused") == "AGE 23"
-    )
+    assert format_stat_value_with_context("23", "Age of the accused") == "AGE 23"
     assert format_stat_value_with_context("25% GDP", "Global share") == "25% GDP"

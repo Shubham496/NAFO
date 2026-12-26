@@ -21,8 +21,6 @@ from src.schemas import ScriptBeat, StylePreset
 from src.theme import (
     ResolvedTheme,
     _draw_horizontal_gradient,
-    best_contrast_text,
-    hex_to_rgb,
     render_logo_badge,
     render_news_frame_16x9,
     render_news_frame_9x16,
@@ -31,6 +29,7 @@ from src.theme import (
 
 _TIMELINE_SPLIT_RE = re.compile(r"\s*(?:->|→|\bvs\.?\b|\|)\s*", re.IGNORECASE)
 _BARE_NUMBER_RE = re.compile(r"^[\d,]+(?:\.\d+)?$")
+_BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s*")
 
 
 def format_stat_value_with_context(
@@ -52,9 +51,7 @@ def format_stat_value_with_context(
     return val
 
 
-def load_template_spec(
-    project_root: Path, style_preset: StylePreset
-) -> dict[str, Any]:
+def load_template_spec(project_root: Path, style_preset: StylePreset) -> dict[str, Any]:
     """Load reusable template metadata from ``assets/templates/`` if present."""
     candidate = project_root / "assets" / "templates" / f"{style_preset}.yaml"
     if candidate.is_file():
@@ -171,32 +168,93 @@ def _draw_brand_badge(
     x: int,
     y: int,
     kicker: str,
-    badge_h: int = 50,
+    badge_h: int = 56,
+    *,
+    on_light: bool = False,
 ) -> None:
-    """Draw compact ``[NAFO]`` badge paired with an uppercase category kicker."""
-    badge_w = 136
-    draw.rectangle(
-        [(x, y), (x + badge_w, y + badge_h)],
-        fill=theme.rgba("badge_bg", 255),
-        outline=theme.rgba("badge_border", 255),
-        width=3,
-    )
+    """Draw flat ``NAFO ■`` wordmark + signal yellow square (no border/box)."""
+    wordmark_size = max(32, int(badge_h))
+    mark_font = theme.font("display", wordmark_size)
+    text_tok = "text_on_light" if on_light else "text_primary"
+    label = theme.brand.badge_text.strip().upper()
     draw.text(
-        (x + badge_w // 2, y + badge_h // 2),
-        theme.brand.badge_text,
-        font=theme.font("display", max(22, int(badge_h * 0.58))),
+        (x, y + wordmark_size // 2),
+        label,
+        font=mark_font,
+        fill=theme.rgba(text_tok, 255),
+        anchor="lm",
+    )
+    bbox = draw.textbbox(
+        (x, y + wordmark_size // 2), label, font=mark_font, anchor="lm"
+    )
+    sq_size = max(12, wordmark_size // 2)
+    sq_gap = max(8, wordmark_size // 4)
+    sq_x = bbox[2] + sq_gap
+    sq_y = y + (wordmark_size - sq_size) // 2
+    draw.rectangle(
+        [(sq_x, sq_y), (sq_x + sq_size, sq_y + sq_size)],
         fill=theme.rgba("accent_primary", 255),
-        anchor="mm",
     )
     if kicker.strip():
-        kicker_font = theme.font("mono", max(18, int(badge_h * 0.42)))
+        kicker_font = theme.font("headline", max(18, int(wordmark_size * 0.38)))
         draw.text(
-            (x + badge_w + 22, y + badge_h // 2),
+            (sq_x + sq_size + 24, y + wordmark_size // 2),
             kicker.strip().upper(),
             font=kicker_font,
-            fill=theme.rgba("accent_primary", 255),
+            fill=theme.rgba(text_tok, 220),
             anchor="lm",
         )
+
+
+def _draw_source_strip(
+    draw: ImageDraw.ImageDraw,
+    theme: ResolvedTheme,
+    left_text: str,
+    width: int,
+    bottom_y: int,
+    pad_x: int,
+    *,
+    right_text: str = "",
+    is_portrait: bool = False,
+) -> int:
+    """Draw high-contrast white rectangular source bar with deep navy bold text."""
+    font_size = 34 if is_portrait else 28
+    pad_v = 28 if is_portrait else 18
+    pad_h = 32 if is_portrait else 28
+    strip_font = theme.font("headline", font_size)
+    bbox = draw.textbbox((0, 0), "Ag", font=strip_font)
+    strip_h = (bbox[3] - bbox[1]) + pad_v * 2
+    top_y = bottom_y - strip_h
+    draw.rectangle(
+        [(pad_x, top_y), (width - pad_x, bottom_y)],
+        fill=theme.rgba("highlight_bar", 255),
+    )
+    mid_y = top_y + strip_h // 2
+    source_label = left_text.strip()
+    if source_label:
+        draw.text(
+            (pad_x + pad_h, mid_y),
+            source_label,
+            font=strip_font,
+            fill=theme.rgba("text_on_light", 255),
+            anchor="lm",
+        )
+    if right_text.strip():
+        draw.text(
+            (width - pad_x - pad_h, mid_y),
+            right_text.strip(),
+            font=strip_font,
+            fill=theme.rgba("text_on_light", 255),
+            anchor="rm",
+        )
+    return top_y
+
+
+def _safe_margins(is_portrait: bool) -> tuple[int, int, int]:
+    """Return ``(pad_x, top_y, bottom_pad)`` per docs/DESIGN_GUIDE.md."""
+    if is_portrait:
+        return 80, 220, 380
+    return 96, 64, 64
 
 
 def _draw_highlight_strips(
@@ -248,6 +306,97 @@ def _split_timeline_parts(beat: ScriptBeat) -> Optional[tuple[str, str]]:
     return None
 
 
+def _extract_key_points(beat: ScriptBeat) -> Optional[list[str]]:
+    """Extract 3 concise points from ``stat_note`` or ``on_screen_text`` if present."""
+    for raw in (beat.stat_note or "", beat.on_screen_text or ""):
+        cleaned = raw.strip()
+        if not cleaned:
+            continue
+        if "\n" in cleaned:
+            items = [_BULLET_PREFIX_RE.sub("", p).strip() for p in cleaned.splitlines()]
+        elif ";" in cleaned:
+            items = [_BULLET_PREFIX_RE.sub("", p).strip() for p in cleaned.split(";")]
+        else:
+            continue
+        items = [p for p in items if p]
+        if len(items) == 3:
+            return items
+    return None
+
+
+def render_key_points_card(
+    beat: ScriptBeat,
+    theme: ResolvedTheme,
+    width: int,
+    height: int,
+    points: list[str],
+) -> Image.Image:
+    """Render a clean 3-key-points summary card aligned with DESIGN_GUIDE.md."""
+    is_portrait = height > width
+    pad_x, top_y, bottom_pad = _safe_margins(is_portrait)
+    badge_h = 64 if is_portrait else 48
+    img = Image.new("RGBA", (width, height), theme.rgba("accent_secondary", 255))
+    draw = ImageDraw.Draw(img)
+
+    _draw_brand_badge(
+        draw, theme, pad_x, top_y, beat.category or "3 KEY POINTS", badge_h=badge_h
+    )
+    bottom_y = height - bottom_pad
+    strip_top = _draw_source_strip(
+        draw,
+        theme,
+        beat.on_screen_source,
+        width,
+        bottom_y,
+        pad_x,
+        is_portrait=is_portrait,
+    )
+
+    header = (beat.chapter_title or "3 Key Points").strip()
+    h_size = 76 if is_portrait else 58
+    h_font = theme.font("display", h_size)
+    hy = top_y + badge_h + (72 if is_portrait else 42)
+    h_lines = _wrap_text(draw, header, h_font, width - pad_x * 2, max_lines=2)
+    for line in h_lines:
+        draw.text((pad_x, hy), line, font=h_font, fill=theme.rgba("text_primary", 255))
+        hy += int(h_size * 1.04)
+
+    avail_top = hy + (48 if is_portrait else 32)
+    avail_bottom = strip_top - (40 if is_portrait else 28)
+    row_gap = 28 if is_portrait else 20
+    row_h = max(120, (avail_bottom - avail_top - row_gap * 2) // 3)
+    num_font = theme.font("display", 84 if is_portrait else 64)
+    pt_size = 48 if is_portrait else 38
+    pt_font = theme.font("headline", pt_size)
+
+    for idx, point in enumerate(points[:3]):
+        ry = avail_top + idx * (row_h + row_gap)
+        draw.rectangle(
+            [(pad_x, ry), (width - pad_x, ry + row_h)],
+            fill=theme.rgba("bg_dark", 255),
+        )
+        draw.text(
+            (pad_x + 36, ry + row_h // 2),
+            str(idx + 1),
+            font=num_font,
+            fill=theme.rgba("accent_primary", 255),
+            anchor="lm",
+        )
+        text_x = pad_x + (120 if is_portrait else 104)
+        p_lines = _wrap_text(
+            draw, point, pt_font, (width - pad_x) - text_x - 36, max_lines=2
+        )
+        block_h = len(p_lines) * int(pt_size * 1.12)
+        py = ry + (row_h - block_h) // 2
+        for pline in p_lines:
+            draw.text(
+                (text_x, py), pline, font=pt_font, fill=theme.rgba("text_primary", 255)
+            )
+            py += int(pt_size * 1.12)
+
+    return img
+
+
 def render_timeline_split_card(
     beat: ScriptBeat,
     theme: ResolvedTheme,
@@ -255,122 +404,117 @@ def render_timeline_split_card(
     height: int,
     parts: tuple[str, str],
 ) -> Image.Image:
-    """Render a 2-column timeline / before-vs-after split comparison card."""
+    """Render a flat before-vs-after comparison card aligned with DESIGN_GUIDE.md."""
     is_portrait = height > width
-    scale = (
-        theme.typography.scale_9x16 if is_portrait else theme.typography.scale_16x9
-    )
-    img = _draw_grid_backdrop(
-        width,
-        height,
-        theme.rgba("bg_chapter", 255),
-        theme.rgba("text_muted", 24),
-        theme.rgba("bg_stat", 115),
-    )
+    pad_x, top_y, bottom_pad = _safe_margins(is_portrait)
+    badge_h = 64 if is_portrait else 48
+    img = Image.new("RGBA", (width, height), theme.rgba("bg_chapter", 255))
     draw = ImageDraw.Draw(img)
-    pad = 72 if is_portrait else 110
     _draw_brand_badge(
-        draw, theme, pad, 64, beat.category or "TIMELINE & COMPARISON"
+        draw, theme, pad_x, top_y, beat.category or "BEFORE VS AFTER", badge_h=badge_h
+    )
+    bottom_y = height - bottom_pad
+    strip_top = _draw_source_strip(
+        draw,
+        theme,
+        beat.on_screen_source,
+        width,
+        bottom_y,
+        pad_x,
+        is_portrait=is_portrait,
     )
 
-    header = (beat.chapter_title or beat.on_screen_text or "Key Comparison").strip()
-    h_font = theme.font("headline", scale.chapter_title)
-    h_lines = _wrap_text(draw, header, h_font, width - pad * 2, max_lines=2)
-    hy = 156
+    header = (beat.chapter_title or beat.on_screen_text or "Before vs After").strip()
+    h_size = 76 if is_portrait else 58
+    h_font = theme.font("display", h_size)
+    h_lines = _wrap_text(draw, header, h_font, width - pad_x * 2, max_lines=2)
+    hy = top_y + badge_h + (64 if is_portrait else 40)
     for line in h_lines:
-        draw.text((pad, hy), line, font=h_font, fill=theme.rgba("text_primary", 255))
-        hy += int(scale.chapter_title * 1.18)
+        draw.text((pad_x, hy), line, font=h_font, fill=theme.rgba("text_primary", 255))
+        hy += int(h_size * 1.04)
 
     left_text, right_text = parts
-    body_font = theme.font("body", scale.headline)
-    label_font = theme.font("mono", scale.source_tag + 4)
+    body_size = 52 if is_portrait else 44
+    body_font = theme.font("headline", body_size)
+    label_font = theme.font("display", 32 if is_portrait else 26)
+    zone_top = hy + (48 if is_portrait else 36)
+    zone_bottom = strip_top - (44 if is_portrait else 32)
 
     if is_portrait:
-        zone_top = hy + 36
-        box_h = 340
+        gap = 36
+        box_h = max(220, (zone_bottom - zone_top - gap) // 2)
         boxes = [
             (
-                pad,
+                pad_x,
                 zone_top,
-                width - pad,
+                width - pad_x,
                 zone_top + box_h,
-                "BEFORE / BASELINE",
+                "BEFORE",
                 left_text,
                 "bg_dark",
+                True,
             ),
             (
-                pad,
-                zone_top + box_h + 44,
-                width - pad,
-                zone_top + box_h * 2 + 44,
-                "NOW / IMPACT",
+                pad_x,
+                zone_top + box_h + gap,
+                width - pad_x,
+                zone_top + box_h * 2 + gap,
+                "AFTER",
                 right_text,
-                "bg_stat",
+                "accent_secondary",
+                False,
             ),
         ]
     else:
-        zone_top = hy + 48
-        box_h = 430
-        col_gap = 64
-        col_w = (width - pad * 2 - col_gap) // 2
+        gap = 48
+        col_w = (width - pad_x * 2 - gap) // 2
         boxes = [
             (
-                pad,
+                pad_x,
                 zone_top,
-                pad + col_w,
-                zone_top + box_h,
-                "STAGE 1 / BEFORE",
+                pad_x + col_w,
+                zone_bottom,
+                "BEFORE",
                 left_text,
                 "bg_dark",
+                True,
             ),
             (
-                pad + col_w + col_gap,
+                pad_x + col_w + gap,
                 zone_top,
-                width - pad,
-                zone_top + box_h,
-                "STAGE 2 / IMPACT",
+                width - pad_x,
+                zone_bottom,
+                "AFTER",
                 right_text,
-                "bg_stat",
+                "accent_secondary",
+                False,
             ),
         ]
 
-    for x0, y0, x1, y1, tag, content, bg_tok in boxes:
+    for x0, y0, x1, y1, tag, content, bg_tok, outlined in boxes:
         draw.rectangle(
             [(x0, y0), (x1, y1)],
-            fill=theme.rgba(bg_tok, 245),
-            outline=theme.rgba("accent_primary", 230),
-            width=3,
+            fill=theme.rgba(bg_tok, 255),
+            outline=theme.rgba("text_primary", 90) if outlined else None,
+            width=3 if outlined else 0,
         )
         draw.text(
-            (x0 + 36, y0 + 34),
+            (x0 + 40, y0 + 36),
             tag,
             font=label_font,
             fill=theme.rgba("accent_primary", 255),
         )
-        wrapped = _wrap_text(draw, content, body_font, (x1 - x0) - 72, max_lines=4)
-        ty = y0 + 96
+        wrapped = _wrap_text(draw, content, body_font, (x1 - x0) - 80, max_lines=4)
+        ty = y0 + (108 if is_portrait else 96)
         for line in wrapped:
             draw.text(
-                (x0 + 36, ty),
+                (x0 + 40, ty),
                 line,
                 font=body_font,
                 fill=theme.rgba("text_primary", 255),
             )
-            ty += int(scale.headline * 1.25)
+            ty += int(body_size * 1.12)
 
-    draw.text(
-        (pad, height - 76),
-        beat.on_screen_source,
-        font=theme.font("mono", scale.source_tag),
-        fill=theme.rgba("text_muted", 255),
-    )
-    _draw_horizontal_gradient(
-        img,
-        (0, height - 14, width, height),
-        theme.rgb("gradient_start"),
-        theme.rgb("gradient_mid"),
-        theme.rgb("gradient_end"),
-    )
     return img
 
 
@@ -383,9 +527,7 @@ def _render_intro_welcome_card(
 ) -> Image.Image:
     """Render a branded intro welcome screen featuring the channel logo."""
     is_portrait = height > width
-    scale = (
-        theme.typography.scale_9x16 if is_portrait else theme.typography.scale_16x9
-    )
+    scale = theme.typography.scale_9x16 if is_portrait else theme.typography.scale_16x9
     img = _draw_grid_backdrop(
         width,
         height,
@@ -469,93 +611,104 @@ def _render_intro_welcome_card(
 def _render_chapter_card(
     beat: ScriptBeat, theme: ResolvedTheme, width: int, height: int
 ) -> Image.Image:
+    """Render full-bleed Cobalt opening/chapter frame per docs/DESIGN_GUIDE.md."""
     is_portrait = height > width
-    scale = (
-        theme.typography.scale_9x16 if is_portrait else theme.typography.scale_16x9
-    )
-    img = _draw_grid_backdrop(
-        width,
-        height,
-        theme.rgba("bg_chapter", 255),
-        theme.rgba("text_muted", 24),
-        theme.rgba("bg_stat", 125),
-    )
+    pad_x, top_y, bottom_pad = _safe_margins(is_portrait)
+    badge_h = 64 if is_portrait else 48
+    img = Image.new("RGBA", (width, height), theme.rgba("accent_secondary", 255))
     draw = ImageDraw.Draw(img)
-    pad = 72 if is_portrait else 120
 
-    _draw_brand_badge(
-        draw, theme, pad, 72, beat.category or theme.brand.tagline
-    )
-    draw.rectangle(
-        [(pad, 152), (pad + 180, 158)],
-        fill=theme.rgba("accent_primary", 255),
+    _draw_brand_badge(draw, theme, pad_x, top_y, beat.category or "", badge_h=badge_h)
+    strip_top = _draw_source_strip(
+        draw,
+        theme,
+        beat.on_screen_source,
+        width,
+        height - bottom_pad,
+        pad_x,
+        is_portrait=is_portrait,
     )
 
     headline = (beat.chapter_title or beat.on_screen_text or beat.visual_query).strip()
-    title_font = theme.font("display", scale.chapter_title + 12)
-    lines = _wrap_text(draw, headline.upper(), title_font, width - pad * 2, max_lines=4)
-    line_step = int((scale.chapter_title + 12) * 1.18)
-    start_y = (height // 2) - (len(lines) * line_step) // 2 - 40
+    h_size = 116 if is_portrait else 88
+    title_font = theme.font("display", h_size)
+    lines = _wrap_text(draw, headline, title_font, width - pad_x * 2, max_lines=4)
+    line_step = int(h_size * 1.04)
+
+    sub_text = (beat.on_screen_text or "").strip()
+    show_sub = bool(sub_text and sub_text.lower() != headline.lower())
+    sub_size = 56 if is_portrait else 44
+    sub_font = theme.font("headline", sub_size)
+    sub_lines = (
+        _wrap_text(draw, sub_text, sub_font, width - pad_x * 2, max_lines=2)
+        if show_sub
+        else []
+    )
+    total_h = len(lines) * line_step + (
+        (32 + len(sub_lines) * int(sub_size * 1.08)) if sub_lines else 0
+    )
+    avail_top = top_y + badge_h + 40
+    start_y = avail_top + max(0, (strip_top - avail_top - total_h) // 2)
     for line in lines:
         draw.text(
-            (pad, start_y),
+            (pad_x, start_y),
             line,
             font=title_font,
             fill=theme.rgba("text_primary", 255),
         )
         start_y += line_step
 
-    if beat.on_screen_text and beat.on_screen_text.strip().lower() != headline.lower():
-        sub_font = theme.font("emphasis_italic", scale.headline)
-        sub_lines = _wrap_text(
-            draw, beat.on_screen_text.strip(), sub_font, width - pad * 2, max_lines=2
-        )
-        sy = start_y + 18
+    if sub_lines:
+        sy = start_y + 32
         for sline in sub_lines:
             draw.text(
-                (pad, sy),
+                (pad_x, sy),
                 sline,
                 font=sub_font,
                 fill=theme.rgba("accent_primary", 255),
             )
-            sy += int(scale.headline * 1.25)
+            sy += int(sub_size * 1.08)
 
-    draw.text(
-        (pad, height - 80),
-        beat.on_screen_source,
-        font=theme.font("mono", scale.source_tag),
-        fill=theme.rgba("text_muted", 255),
-    )
-    _draw_horizontal_gradient(
-        img,
-        (0, height - 14, width, height),
-        theme.rgb("gradient_start"),
-        theme.rgb("gradient_mid"),
-        theme.rgb("gradient_end"),
-    )
     return img
+
+
+def _fit_hero_stat_font(
+    draw: ImageDraw.ImageDraw,
+    theme: ResolvedTheme,
+    text: str,
+    max_width: int,
+    start_size: int,
+    min_size: int = 88,
+) -> tuple[ImageFont.FreeTypeFont, int]:
+    """Scale hero stat font down cleanly so numbers stay on a single punchy line."""
+    size = start_size
+    while size > min_size:
+        font = theme.font("display", size)
+        if draw.textlength(text, font=font) <= max_width:
+            return font, size
+        size -= 12
+    return theme.font("display", min_size), min_size
 
 
 def _render_maroon_stat_card(
     beat: ScriptBeat, theme: ResolvedTheme, width: int, height: int
 ) -> Image.Image:
+    """Render full-bleed Deep Navy hero-number frame per docs/DESIGN_GUIDE.md."""
     is_portrait = height > width
-    scale = (
-        theme.typography.scale_9x16 if is_portrait else theme.typography.scale_16x9
-    )
+    pad_x, top_y, bottom_pad = _safe_margins(is_portrait)
+    badge_h = 64 if is_portrait else 48
     img = Image.new("RGBA", (width, height), theme.rgba("bg_stat", 255))
     draw = ImageDraw.Draw(img)
 
-    pad = 64 if is_portrait else 110
-    card_bottom = 1200 if is_portrait else height - 96
-    draw.rectangle(
-        [(pad, 64), (width - pad, card_bottom)],
-        fill=theme.rgba("bg_stat", 255),
-        outline=theme.rgba("accent_primary", 255),
-        width=4,
-    )
-    _draw_brand_badge(
-        draw, theme, pad + 36, 100, beat.category or "KEY FACT & STATISTIC"
+    _draw_brand_badge(draw, theme, pad_x, top_y, beat.category or "", badge_h=badge_h)
+    strip_top = _draw_source_strip(
+        draw,
+        theme,
+        beat.on_screen_source,
+        width,
+        height - bottom_pad,
+        pad_x,
+        is_portrait=is_portrait,
     )
 
     raw_stat = (beat.stat_value or beat.on_screen_text or "KEY FACT").strip()
@@ -564,69 +717,63 @@ def _render_maroon_stat_card(
         if beat.stat_value
         else raw_stat
     )
-    val_font = theme.font("display", scale.stat_value)
-    val_lines = _wrap_text(
-        draw, stat_val, val_font, (width - pad * 2) - 80, max_lines=2
+    max_w = width - pad_x * 2
+    val_font, val_size = _fit_hero_stat_font(
+        draw, theme, stat_val, max_w, 340 if is_portrait else 220
     )
-    vy = 250 if is_portrait else 270
+    val_lines = _wrap_text(draw, stat_val, val_font, max_w, max_lines=2)
+
+    label_text = (beat.stat_label or beat.on_screen_text or "").strip()
+    lbl_size = 84 if is_portrait else 64
+    lbl_font = theme.font("display", lbl_size)
+    lbl_lines = (
+        _wrap_text(draw, label_text, lbl_font, max_w, max_lines=2)
+        if (label_text and label_text.lower() != stat_val.lower())
+        else []
+    )
+    note = (beat.stat_note or "").strip()
+    note_size = 44 if is_portrait else 36
+    note_font = theme.font("body", note_size)
+    note_lines = _wrap_text(draw, note, note_font, max_w, max_lines=2) if note else []
+
+    total_h = (
+        len(val_lines) * int(val_size * 1.04)
+        + ((28 + len(lbl_lines) * int(lbl_size * 1.04)) if lbl_lines else 0)
+        + ((36 + len(note_lines) * int(note_size * 1.18)) if note_lines else 0)
+    )
+    avail_top = top_y + badge_h + 40
+    vy = avail_top + max(0, (strip_top - avail_top - total_h) // 2)
     for vline in val_lines:
         draw.text(
-            (width // 2, vy),
+            (pad_x, vy),
             vline,
             font=val_font,
             fill=theme.rgba("accent_primary", 255),
-            anchor="mt",
         )
-        vy += int(scale.stat_value * 1.15)
+        vy += int(val_size * 1.04)
 
-    label_text = (beat.stat_label or beat.on_screen_text or "").strip()
-    if label_text and label_text.lower() != stat_val.lower():
-        lbl_font = theme.font("headline", scale.stat_label)
-        lbl_lines = _wrap_text(
-            draw, label_text, lbl_font, (width - pad * 2) - 96, max_lines=3
-        )
-        vy += 24
+    if lbl_lines:
+        vy += 28
         for lline in lbl_lines:
             draw.text(
-                (width // 2, vy),
+                (pad_x, vy),
                 lline,
                 font=lbl_font,
                 fill=theme.rgba("text_primary", 255),
-                anchor="mt",
             )
-            vy += int(scale.stat_label * 1.25)
+            vy += int(lbl_size * 1.04)
 
-    note = (beat.stat_note or "").strip()
-    if note:
-        note_font = theme.font("emphasis_italic", scale.caption)
-        n_lines = _wrap_text(
-            draw, note, note_font, (width - pad * 2) - 96, max_lines=2
-        )
-        vy += 20
-        for nline in n_lines:
+    if note_lines:
+        vy += 36
+        for nline in note_lines:
             draw.text(
-                (width // 2, vy),
+                (pad_x, vy),
                 nline,
                 font=note_font,
-                fill=theme.rgba("text_muted", 255),
-                anchor="mt",
+                fill=theme.rgba("text_primary", 230),
             )
-            vy += int(scale.caption * 1.25)
+            vy += int(note_size * 1.18)
 
-    draw.text(
-        (width // 2, card_bottom - 52),
-        beat.on_screen_source.upper(),
-        font=theme.font("mono", scale.source_tag),
-        fill=theme.rgba("text_muted", 255),
-        anchor="mm",
-    )
-    _draw_horizontal_gradient(
-        img,
-        (0, height - 14, width, height),
-        theme.rgb("gradient_start"),
-        theme.rgb("gradient_mid"),
-        theme.rgb("gradient_end"),
-    )
     return img
 
 
@@ -638,89 +785,84 @@ def _render_headline_or_quote_card(
     *,
     is_quote: bool,
 ) -> Image.Image:
+    """Render full-bleed headline (Cobalt) or quote (Navy) frame."""
     is_portrait = height > width
-    scale = (
-        theme.typography.scale_9x16 if is_portrait else theme.typography.scale_16x9
-    )
-    bg_tok = "bg_stat" if is_quote else "bg_dark"
-    img = _draw_grid_backdrop(
-        width,
-        height,
-        theme.rgba(bg_tok, 255),
-        theme.rgba("text_muted", 20),
-        theme.rgba("accent_primary", 35),
-    )
+    pad_x, top_y, bottom_pad = _safe_margins(is_portrait)
+    badge_h = 64 if is_portrait else 48
+    bg_tok = "bg_stat" if is_quote else "accent_secondary"
+    img = Image.new("RGBA", (width, height), theme.rgba(bg_tok, 255))
     draw = ImageDraw.Draw(img)
-    pad = 64 if is_portrait else 110
 
     _draw_brand_badge(
         draw,
         theme,
-        pad,
-        72,
-        beat.category or ("VERIFIED QUOTE" if is_quote else "HEADLINE BRIEF"),
+        pad_x,
+        top_y,
+        beat.category or ("QUOTE" if is_quote else ""),
+        badge_h=badge_h,
+    )
+    strip_top = _draw_source_strip(
+        draw,
+        theme,
+        beat.on_screen_source,
+        width,
+        height - bottom_pad,
+        pad_x,
+        is_portrait=is_portrait,
     )
 
     main_text = (beat.on_screen_text or beat.chapter_title or beat.visual_query).strip()
+    max_w = width - pad_x * 2
+    avail_top = top_y + badge_h + 48
     if is_quote:
+        q_size = 64 if is_portrait else 52
+        q_font = theme.font("emphasis_italic", q_size)
+        q_lines = _wrap_text(draw, main_text, q_font, max_w, max_lines=5)
+        total_h = 110 + len(q_lines) * int(q_size * 1.16)
+        qy = avail_top + max(0, (strip_top - avail_top - total_h) // 2)
         draw.text(
-            (pad, 200),
+            (pad_x, qy - 24),
             "“",
             font=theme.font("display", 140),
             fill=theme.rgba("accent_primary", 255),
         )
-        q_font = theme.font("emphasis_italic", scale.headline + 8)
-        q_lines = _wrap_text(draw, main_text, q_font, width - pad * 2, max_lines=5)
-        qy = 330 if is_portrait else 310
+        qy += 96
         for qline in q_lines:
             draw.text(
-                (pad, qy),
-                qline,
-                font=q_font,
-                fill=theme.rgba("text_primary", 255),
+                (pad_x, qy), qline, font=q_font, fill=theme.rgba("text_primary", 255)
             )
-            qy += int((scale.headline + 8) * 1.28)
+            qy += int(q_size * 1.16)
     else:
-        hl_font = theme.font("headline", scale.headline + 6)
-        hl_lines = _wrap_text(
-            draw,
-            main_text.upper(),
-            hl_font,
-            width - pad * 2 - 40,
-            max_lines=4,
+        hl_size = 104 if is_portrait else 80
+        hl_font = theme.font("display", hl_size)
+        hl_lines = _wrap_text(draw, main_text, hl_font, max_w, max_lines=4)
+        sub_text = (beat.stat_note or "").strip()
+        show_sub = bool(sub_text and sub_text.lower() != main_text.lower())
+        sub_size = 48 if is_portrait else 40
+        sub_font = theme.font("headline", sub_size)
+        sub_lines = (
+            _wrap_text(draw, sub_text, sub_font, max_w, max_lines=2) if show_sub else []
         )
-        bar_rgb = theme.rgb("highlight_bar")
-        fg_hex = best_contrast_text(
-            theme.palette.highlight_bar,
-            theme.palette.text_primary,
-            theme.palette.text_on_light,
+        total_h = len(hl_lines) * int(hl_size * 1.04) + (
+            (32 + len(sub_lines) * int(sub_size * 1.08)) if sub_lines else 0
         )
-        fg_rgb = hex_to_rgb(fg_hex)
-        start_y = 320 if not is_portrait else 380
-        next_y = _draw_highlight_strips(
-            draw, hl_lines, pad, start_y, hl_font, bar_rgb, fg_rgb
-        )
-        if beat.chapter_title and beat.chapter_title.lower() != main_text.lower():
+        hy = avail_top + max(0, (strip_top - avail_top - total_h) // 2)
+        for hline in hl_lines:
             draw.text(
-                (pad, next_y + 20),
-                beat.chapter_title.strip(),
-                font=theme.font("body", scale.caption),
-                fill=theme.rgba("text_muted", 255),
+                (pad_x, hy), hline, font=hl_font, fill=theme.rgba("text_primary", 255)
             )
+            hy += int(hl_size * 1.04)
+        if sub_lines:
+            sy = hy + 32
+            for sline in sub_lines:
+                draw.text(
+                    (pad_x, sy),
+                    sline,
+                    font=sub_font,
+                    fill=theme.rgba("accent_primary", 255),
+                )
+                sy += int(sub_size * 1.08)
 
-    draw.text(
-        (pad, height - 76),
-        beat.on_screen_source,
-        font=theme.font("mono", scale.source_tag),
-        fill=theme.rgba("text_muted", 255),
-    )
-    _draw_horizontal_gradient(
-        img,
-        (0, height - 14, width, height),
-        theme.rgb("gradient_start"),
-        theme.rgb("gradient_mid"),
-        theme.rgb("gradient_end"),
-    )
     return img
 
 
@@ -746,7 +888,14 @@ def render_beat_card(
     ensure_brand_frame(cfg.project_root, style_preset, active_theme)
 
     split_parts = _split_timeline_parts(beat)
-    if split_parts and beat.visual_type in {"stat_card", "quote_card", "headline_card"}:
+    key_points = _extract_key_points(beat)
+    if key_points and beat.visual_type in {"stat_card", "headline_card"}:
+        img = render_key_points_card(beat, active_theme, width, height, key_points)
+    elif split_parts and beat.visual_type in {
+        "stat_card",
+        "quote_card",
+        "headline_card",
+    }:
         img = render_timeline_split_card(beat, active_theme, width, height, split_parts)
     elif beat.visual_type == "chapter_card" and beat.section in {"intro", "outro"}:
         img = _render_intro_welcome_card(
@@ -754,7 +903,7 @@ def render_beat_card(
         )
     elif beat.visual_type == "chapter_card":
         img = _render_chapter_card(beat, active_theme, width, height)
-    elif beat.visual_type == "stat_card":
+    elif beat.visual_type == "stat_card" and re.search(r"\d", beat.stat_value or ""):
         img = _render_maroon_stat_card(beat, active_theme, width, height)
     elif beat.visual_type == "quote_card":
         img = _render_headline_or_quote_card(
@@ -764,21 +913,6 @@ def render_beat_card(
         img = _render_headline_or_quote_card(
             beat, active_theme, width, height, is_quote=False
         )
-
-    # Composite reusable frame overlay on 9:16 cards for consistent lower-third.
-    if style_preset == "mews_9x16" and beat.visual_type in {
-        "headline_card",
-        "stat_card",
-    }:
-        frame_path = ensure_brand_frame(cfg.project_root, style_preset, active_theme)
-        with Image.open(frame_path) as frame_img:
-            frame_rgba = frame_img.convert("RGBA").resize(
-                (width, height), Image.Resampling.LANCZOS
-            )
-            if beat.visual_type == "stat_card":
-                # Keep maroon card clean above y=1240; apply lower-third zone only.
-                lower_crop = frame_rgba.crop((0, 1240, width, height))
-                img.paste(lower_crop, (0, 1240), lower_crop)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(output_path, format="PNG")

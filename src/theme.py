@@ -368,50 +368,43 @@ def _draw_horizontal_gradient(
 
 
 def render_logo_badge(theme: ResolvedTheme, output_path: Path) -> Path:
-    """Render crisp NAFO - NewsAndFactsOnly channel badge PNG (transparent)."""
+    """Render flat NAFO wordmark + signal yellow square badge PNG (transparent)."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
     width, height = 560, 120
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    # Left crisp badge block
-    draw.rectangle(
-        [(4, 8), (192, height - 8)],
-        fill=theme.rgba("badge_bg", 245),
-        outline=theme.rgba("badge_border", 255),
-        width=4,
-    )
-    badge_font = theme.font("display", 54)
+    # Flat Cobalt block with bold NAFO wordmark + half-height yellow square
+    draw.rectangle([(0, 0), (width, height)], fill=theme.rgba("badge_bg", 255))
+    badge_font = theme.font("display", 72)
+    text_x = 40
     draw.text(
-        (98, height // 2),
+        (text_x, height // 2),
         theme.brand.badge_text,
         font=badge_font,
-        fill=theme.rgba("accent_primary", 255),
-        anchor="mm",
-    )
-
-    # Right dark pill with tagline
-    draw.rectangle(
-        [(196, 8), (width - 4, height - 8)],
-        fill=theme.rgba("bg_dark", 240),
-        outline=theme.rgba("text_muted", 120),
-        width=2,
-    )
-    title_font = theme.font("headline", 28)
-    sub_font = theme.font("mono", 18)
-    draw.text(
-        (218, 38),
-        "NEWS & FACTS ONLY",
-        font=title_font,
         fill=theme.rgba("text_primary", 255),
         anchor="lm",
     )
-    draw.text(
-        (218, 78),
-        "VERIFIED DAILY BRIEFING",
-        font=sub_font,
+    bbox = draw.textbbox(
+        (text_x, height // 2), theme.brand.badge_text, font=badge_font, anchor="lm"
+    )
+    sq_size = 36
+    sq_x = bbox[2] + 18
+    sq_y = (height - sq_size) // 2
+    draw.rectangle(
+        [(sq_x, sq_y), (sq_x + sq_size, sq_y + sq_size)],
         fill=theme.rgba("accent_primary", 255),
+    )
+
+    # Clean divider + tagline
+    sub_font = theme.font("headline", 20)
+    draw.text(
+        (sq_x + sq_size + 26, height // 2),
+        "NEWS AND\nFACTS ONLY",
+        font=sub_font,
+        fill=theme.rgba("text_primary", 235),
         anchor="lm",
+        spacing=4,
     )
     img.save(output_path, format="PNG")
     return output_path
@@ -441,34 +434,23 @@ def render_news_frame_16x9(theme: ResolvedTheme, output_path: Path) -> Path:
         theme.rgb("gradient_end"),
     )
 
-    # Top-left NAFO corner pill + dark tagline backing for guaranteed contrast
-    draw.rectangle(
-        [(176, 34), (476, 84)],
-        fill=theme.rgba("bg_dark", 215),
-        outline=theme.rgba("text_muted", 110),
-        width=2,
-    )
-    draw.rectangle(
-        [(44, 34), (176, 84)],
-        fill=theme.rgba("badge_bg", 240),
-        outline=theme.rgba("badge_border", 255),
-        width=3,
-    )
-    badge_font = theme.font("display", 30)
+    # Top-left flat NAFO wordmark + signal yellow square (redesign mark)
+    mark_bg = theme.rgba("badge_bg", 245)
+    draw.rectangle([(48, 36), (236, 92)], fill=mark_bg)
+    badge_font = theme.font("display", 38)
     draw.text(
-        (110, 59),
+        (68, 64),
         theme.brand.badge_text,
         font=badge_font,
-        fill=theme.rgba("accent_primary", 255),
-        anchor="mm",
-    )
-    sub_font = theme.font("mono", 20)
-    draw.text(
-        (194, 59),
-        theme.brand.tagline,
-        font=sub_font,
-        fill=theme.rgba("text_primary", 240),
+        fill=theme.rgba("text_primary", 255),
         anchor="lm",
+    )
+    bbox = draw.textbbox((68, 64), theme.brand.badge_text, font=badge_font, anchor="lm")
+    sq_size = 19
+    sq_x = bbox[2] + 10
+    draw.rectangle(
+        [(sq_x, 64 - sq_size // 2), (sq_x + sq_size, 64 + sq_size // 2)],
+        fill=theme.rgba("accent_primary", 255),
     )
 
     img.save(output_path, format="PNG")
@@ -499,28 +481,23 @@ def render_news_frame_9x16(theme: ResolvedTheme, output_path: Path) -> Path:
         theme.rgb("gradient_end"),
     )
 
-    # Brand badge at top of lower-third
-    draw.rectangle(
-        [(56, 1276), (200, 1332)],
-        fill=theme.rgba("badge_bg", 255),
-        outline=theme.rgba("badge_border", 255),
-        width=3,
-    )
-    badge_font = theme.font("display", 32)
+    # Flat NAFO wordmark + yellow square at top of lower-third
+    badge_font = theme.font("display", 48)
     draw.text(
-        (128, 1304),
+        (80, 1296),
         theme.brand.badge_text,
         font=badge_font,
-        fill=theme.rgba("accent_primary", 255),
-        anchor="mm",
-    )
-    tag_font = theme.font("mono", 22)
-    draw.text(
-        (220, 1304),
-        theme.brand.tagline,
-        font=tag_font,
-        fill=theme.rgba("text_muted", 255),
+        fill=theme.rgba("text_primary", 255),
         anchor="lm",
+    )
+    bbox = draw.textbbox(
+        (80, 1296), theme.brand.badge_text, font=badge_font, anchor="lm"
+    )
+    sq_size = 24
+    sq_x = bbox[2] + 12
+    draw.rectangle(
+        [(sq_x, 1296 - sq_size // 2), (sq_x + sq_size, 1296 + sq_size // 2)],
+        fill=theme.rgba("accent_primary", 255),
     )
 
     img.save(output_path, format="PNG")
@@ -772,9 +749,7 @@ def render_theme_preview(
     return output_path
 
 
-def _fit_cover_image(
-    photo_path: Path, width: int, height: int
-) -> Image.Image:
+def _fit_cover_image(photo_path: Path, width: int, height: int) -> Image.Image:
     """Resize and center-crop a photo to cover `(width, height)` cleanly."""
     with Image.open(photo_path) as src:
         rgb = src.convert("RGB")

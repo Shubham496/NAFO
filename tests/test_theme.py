@@ -36,9 +36,9 @@ def test_nafo_channel_and_theme_configs_validate(
 
     assert cfg.channel.channel.name == "NAFO - NewsAndFactsOnly"
     assert cfg.channel.channel.brand_badge == "NAFO"
-    assert cfg.channel.channel.theme == "nafo_crimson_wire"
+    assert cfg.channel.channel.theme == "nafo_cobalt_redesign"
     assert cfg.theme is not None
-    assert cfg.theme.active_theme == "nafo_crimson_wire"
+    assert cfg.theme.active_theme == "nafo_cobalt_redesign"
     assert cfg.theme.brand.channel_name == "NAFO - NewsAndFactsOnly"
     assert cfg.theme.brand.badge_text == "NAFO"
     assert len(cfg.theme.themes) >= 5
@@ -97,9 +97,7 @@ def test_resolve_font_path_prefers_project_assets_before_system(
     (sys_dir / "CustomDisplay.ttf").write_bytes(b"fake-ttf-2")
     (sys_dir / "Fallback.ttf").write_bytes(b"fake-ttf-3")
 
-    spec = FontRoleSpec(
-        candidates=["assets/fonts/CustomDisplay.ttf", "Fallback.ttf"]
-    )
+    spec = FontRoleSpec(candidates=["assets/fonts/CustomDisplay.ttf", "Fallback.ttf"])
     resolved = resolve_font_path(
         spec, project_root=tmp_path, system_font_dirs=[sys_dir]
     )
@@ -117,8 +115,8 @@ def test_generate_brand_assets_creates_expected_dimensions(tmp_path: Path) -> No
     root = default_project_root()
     theme_cfg = load_theme_config(root / "config" / "theme.yaml")
     resolved = resolve_theme(theme_cfg, project_root=root)
-    assert resolved.name == "nafo_crimson_wire"
-    assert hex_to_rgb(resolved.palette.accent_primary) == (251, 191, 36)
+    assert resolved.name == "nafo_cobalt_redesign"
+    assert hex_to_rgb(resolved.palette.accent_primary) == (255, 210, 63)
 
     outputs = generate_brand_assets(theme_cfg, project_root=tmp_path)
     assert set(outputs) == {

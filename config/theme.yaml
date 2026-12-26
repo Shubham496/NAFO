@@ -1,7 +1,7 @@
 # NAFO - NewsAndFactsOnly Theme, Font & Color Combination Configuration
 # Edit color tokens, typography stacks, or switch `active_theme` without code edits.
 
-active_theme: "nafo_crimson_wire"
+active_theme: "nafo_cobalt_redesign"
 
 brand:
   channel_name: "NAFO - NewsAndFactsOnly"
@@ -13,6 +13,7 @@ fonts:
   # Default resolution order per role: checks `assets/fonts/` first, then system fonts.
   display:
     candidates:
+      - "assets/fonts/Archivo-Black.ttf"
       - "assets/fonts/BarlowCondensed-Bold.ttf"
       - "assets/fonts/SpaceGrotesk-Bold.ttf"
       - "impact.ttf"
@@ -20,6 +21,7 @@ fonts:
       - "arialbd.ttf"
   headline:
     candidates:
+      - "assets/fonts/Archivo-Bold.ttf"
       - "assets/fonts/Inter-Bold.ttf"
       - "assets/fonts/Roboto-Bold.ttf"
       - "bahnschrift.ttf"
@@ -27,6 +29,7 @@ fonts:
       - "arialbd.ttf"
   body:
     candidates:
+      - "assets/fonts/Archivo-Medium.ttf"
       - "assets/fonts/Inter-Regular.ttf"
       - "assets/fonts/Roboto-Regular.ttf"
       - "segoeui.ttf"
@@ -73,6 +76,35 @@ typography:
     thumbnail_title: 38
 
 themes:
+  nafo_cobalt_redesign:
+    display_name: "0. NAFO Cobalt Redesign (Official)"
+    description: "Cobalt #1A3FD4 + deep navy #0C1747 + signal yellow #FFD23F + Archivo."
+    font_overrides:
+      display:
+        candidates: ["assets/fonts/Archivo-Black.ttf", "arialbd.ttf"]
+      headline:
+        candidates: ["assets/fonts/Archivo-Bold.ttf", "arialbd.ttf"]
+      body:
+        candidates: ["assets/fonts/Archivo-Medium.ttf", "arial.ttf"]
+    palette:
+      bg_dark: "#0C1747"
+      bg_chapter: "#0C1747"
+      bg_stat: "#0C1747"
+      bg_lower_third: "#0C1747"
+      accent_primary: "#FFD23F"
+      accent_secondary: "#1A3FD4"
+      accent_alert: "#FFD23F"
+      text_primary: "#FFFFFF"
+      text_muted: "#CBD5E1"
+      text_on_light: "#0C1747"
+      highlight_bar: "#FFFFFF"
+      badge_bg: "#1A3FD4"
+      badge_border: "#FFD23F"
+      gradient_start: "#1A3FD4"
+      gradient_mid: "#1A3FD4"
+      gradient_end: "#FFD23F"
+      lower_third_rgba: [12, 23, 71, 240]
+
   nafo_midnight_gold:
     display_name: "1. NAFO Midnight Gold (Signature)"
     description: "Obsidian base + signal gold + maroon stat cards + magenta karaoke pills."

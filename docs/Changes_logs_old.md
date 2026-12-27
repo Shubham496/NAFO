@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 66] - 2026-12-26 (Hinglish TTS Style Prompt & Devanagari/Edge Audit — T-B4 & T-B5)
+- **Feature Added / Modified**:
+  - **T-B4**: Added configurable `AudioConfig.tts_style_prompt` in [`config/channel.yaml`](config/channel.yaml) and [`src/config_loader.py`](src/config_loader.py) (`"Natural Indian English-Hindi (Hinglish) news-anchor style, clear, confident, moderate pace; pronounce English words in English."`), plus `DEFAULT_HINGLISH_STYLE_PROMPT`, `resolve_tts_style_prompt`, and `_build_tts_contents` in [`src/tts.py`](src/tts.py).
+  - Verified against official Gemini 3.8 TTS docs: `gemini-3.8-*` treats plain `text` strictly as a verbatim transcript and reads inline stage directions aloud, so `_build_tts_contents` sends `types.Part(text=..., speech_metadata=types.SpeechMetadata(style=...))` on `gemini-3.8-*` models and plain-text prefix only on legacy `gemini-3.1-flash-tts-preview` fallback. `generate_tts_for_episode` records `voice_style_prompt` in `audio/timings.json`; `tts_cache.json` fingerprints are kept unchanged so existing cached WAVs are not unexpectedly invalidated. No live TTS API call was executed (awaiting owner approval for `output/samples/sample16_hinglish.wav`).
+  - Added `test_tts_style_prompt_metadata_and_legacy_fallback` in [`tests/test_tts.py`](tests/test_tts.py) (`21 passed, 4 warnings` across `test_tts.py`, `test_config_loader.py`, `test_config_and_schemas.py`; `flake8` & `black --check` clean).
+  - **T-B5**: Audited Devanagari / Microsoft Edge headless usage across `src/`, `tests/`, `assets/fonts/`, and docs — zero Edge code paths exist, `PIL.features.check("raqm")` is `False` on Windows `.venv`, and `assets/fonts/` only bundles `Archivo` TTFs (`scriptwriter.py` rejects Devanagari `[\u0900-\u097F]`). Removed stale Edge mentions from [`GUIDE.md`](GUIDE.md) and replaced the note in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) with the audit findings (keeping `devanagari` key in `config/theme.yaml` / `src/theme.py` for schema compatibility).
+  - Marked `T-B4` and `T-B5` `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`docs/tasks/TASK_structure_and_hinglish_fixes.md`](docs/tasks/TASK_structure_and_hinglish_fixes.md); archived `[Entry 51]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
+- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/tts.py`, `tests/test_tts.py`, `GUIDE.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Optional `AudioConfig.tts_style_prompt` added; `audio/timings.json` now records `voice_style_prompt`.
+- **Bugs Fixed**: Prevented Gemini 3.8 TTS from reading style directions aloud by passing them through `Part.speech_metadata.style` instead of plain `text`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 65] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings — Batch 4 / Complete)
 - **Feature Added / Modified**:
   - Completed concise "why" comments and missing docstrings across the remaining 5 `src/*.py` modules: [`src/thumbnail.py`](src/thumbnail.py) (`+3` comments + `black` wrap cleanup), [`src/tts.py`](src/tts.py) (`+7`), [`src/theme.py`](src/theme.py) (`+6` + `black` blank line), [`src/visuals.py`](src/visuals.py) (`+10`), and [`src/assembler.py`](src/assembler.py) (`+6`).

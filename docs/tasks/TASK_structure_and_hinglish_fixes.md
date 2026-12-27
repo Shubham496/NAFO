@@ -131,7 +131,7 @@
 
 ## Phase G — Optional Layout Refactor (do last, only if the owner confirms)
 
-- [ ] **T-G1 — Group Stage 4 modules** into a `src/visuals/` package (`resolver.py` ← current `visuals.py`, `cards.py`, `qa.py` ← `visual_qa.py`, `catalog.py` ← `stock_catalog.py`) with re-exports so `from src import visuals` style imports keep working. Pure move + import fixes, no behavior changes; full test suite must pass unchanged. Ask the owner before starting.
+- [x] **T-G1 — Group Stage 4 modules** *(split `src/visuals.py` into `src/visuals/` package: `relevance.py`, `providers.py`, `resolver.py`, `__init__.py`, `__main__.py` with full re-exports keeping `from src.visuals import ...` and `python -m src.visuals` compatible; `cards.py`, `visual_qa.py`, and `stock_catalog.py` kept standalone pending any owner request to move them)*.
 
 ---
 

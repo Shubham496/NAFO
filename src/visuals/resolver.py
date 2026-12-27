@@ -1,0 +1,469 @@
+"""Stage 4: Local-first stock resolver, QA gating, card fallback & manifest."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Iterable, Optional
+
+import httpx
+
+from src.cards import render_beat_card
+from src.config_loader import AppConfig
+from src.schemas import (
+    EpisodeScript,
+    ScriptBeat,
+    VisualAsset,
+    VisualsManifest,
+)
+from src.scriptwriter import require_approved_script
+from src.stock_catalog import AspectLabel, StockCatalog, StockRecord
+from src.visual_qa import VisionQaFn, run_visual_qa
+from src.visuals.providers import (
+    StockCandidate,
+    _verify_and_save_image,
+    fetch_remote_candidates,
+    target_visual_specs,
+)
+from src.visuals.relevance import (
+    evaluate_candidate_relevance,
+    infer_stock_category,
+)
+
+
+def _filter_local_records(
+    records: Iterable[StockRecord],
+    query: str,
+    stock_root: Path,
+    *,
+    story_context: str = "",
+) -> list[tuple[StockRecord, float]]:
+    """Keep existing, subtype-compatible local records ordered by best match first."""
+    scored: list[tuple[StockRecord, float]] = []
+    for rec in records:
+        if not (stock_root / rec.rel_path).is_file():
+            continue
+        has_verified_meta = bool(
+            (rec.description or "").strip() or (rec.tags or "").strip()
+        )
+        rel = evaluate_candidate_relevance(
+            query,
+            rec.tags,
+            # Do not let legacy mislabeled filenames/query_history spoof subject tokens
+            # once tags/description exist (e.g. Milford Police HQ or handcuffs).
+            title="" if has_verified_meta else rec.filename,
+            description=rec.description,
+            query_history="" if has_verified_meta else rec.query_history,
+            story_context=story_context,
+        )
+        if rel.eligible:
+            scored.append((rec, rel.score))
+    # Prioritize best story/query relevance first; break ties by least recent reuse.
+    scored.sort(
+        key=lambda pair: (
+            -pair[1],
+            pair[0].use_count,
+            pair[0].last_used_at or "",
+        )
+    )
+    return scored
+
+
+def _passes_visual_qa(
+    image_path: Path,
+    beat: ScriptBeat,
+    catalog: StockCatalog,
+    record_id: int,
+    cfg: AppConfig,
+    episode_used_ids: set[int],
+    *,
+    enable_qa: bool,
+    enable_vision_qa: bool,
+    vision_checker: Optional[VisionQaFn],
+) -> bool:
+    """Run Task 4.3 QA on a candidate image and mark failures rejected."""
+    if not enable_qa:
+        return True
+    verdict = run_visual_qa(
+        image_path,
+        query=beat.visual_query,
+        on_screen_text=(
+            f"{beat.chapter_title or ''} — {beat.on_screen_text or ''}".strip(" —")
+        ),
+        cfg=cfg,
+        enable_vision=enable_vision_qa,
+        vision_checker=vision_checker,
+    )
+    if verdict.description:
+        catalog.update_description(record_id, verdict.description)
+    if verdict.approved:
+        return True
+    # Only permanently reject intrinsic quality defects (watermark/mockup/corrupt);
+    # keep clean photos usable for future stories whose query/description matches.
+    is_intrinsic_defect = (
+        verdict.source == "heuristic"
+        or verdict.has_watermark
+        or verdict.is_mockup_or_cartoon
+    )
+    if is_intrinsic_defect:
+        catalog.mark_rejected(record_id, verdict.reason)
+    episode_used_ids.add(record_id)
+    return False
+
+
+def resolve_stock_image_for_beat(
+    beat: ScriptBeat,
+    catalog: StockCatalog,
+    cfg: AppConfig,
+    *,
+    episode_visuals_dir: Path,
+    aspect: AspectLabel,
+    min_width: int,
+    min_height: int,
+    episode_used_ids: set[int],
+    http_client: httpx.Client,
+    enable_qa: bool = True,
+    enable_vision_qa: bool = True,
+    vision_checker: Optional[VisionQaFn] = None,
+    rate_limited_providers: Optional[set[str]] = None,
+    story_used_ids: Optional[set[int]] = None,
+) -> VisualAsset:
+    """Resolve one ``stock_photo`` beat with story-switching, relevance & QA."""
+    category = infer_stock_category(beat)
+    vis_cfg = cfg.channel.visuals
+    limited = rate_limited_providers if rate_limited_providers is not None else set()
+    story_seen = story_used_ids if story_used_ids is not None else set()
+    effective_query = (
+        beat.visual_query
+        if beat.visual_type == "stock_photo"
+        else (beat.chapter_title or beat.visual_query)
+    )
+
+    # Step 1: Search local FTS5 pool for best-fitting assets (relevance > novelty).
+    local_raw = catalog.search_local(
+        effective_query,
+        aspect=aspect,
+        min_width=min_width,
+        min_height=min_height,
+        exclude_ids=episode_used_ids,
+        cooldown_days=None,
+        limit=25,
+    )
+    story_ctx = f"{beat.chapter_title or ''} {beat.on_screen_text or ''}".strip()
+    local_pool = _filter_local_records(
+        local_raw, effective_query, catalog.stock_root, story_context=story_ctx
+    )
+
+    # Reuse locally whenever enough relevant matches exist (ignoring prior use_count).
+    if len(local_pool) >= vis_cfg.min_local_pool_size:
+        for chosen_rec, _ in local_pool:
+            src_file = catalog.stock_root / chosen_rec.rel_path
+            if not _passes_visual_qa(
+                src_file,
+                beat,
+                catalog,
+                chosen_rec.id,
+                cfg,
+                episode_used_ids,
+                enable_qa=enable_qa,
+                enable_vision_qa=enable_vision_qa,
+                vision_checker=vision_checker,
+            ):
+                continue
+            catalog.mark_used(chosen_rec.id)
+            episode_used_ids.add(chosen_rec.id)
+            story_seen.add(chosen_rec.id)
+            return VisualAsset(
+                beat_id=beat.beat_id,
+                local_path=str(src_file.resolve()),
+                provider=chosen_rec.provider,  # type: ignore[arg-type]
+                license=chosen_rec.license,
+                source_url=chosen_rec.source_url,
+                width=chosen_rec.width,
+                height=chosen_rec.height,
+                catalog_asset_id=chosen_rec.id,
+                story_source_url=beat.source_url,
+            )
+
+    # Step 2: Local pool is below diversity threshold -> fetch fresh remote stock.
+    query_beat = (
+        beat
+        if effective_query == beat.visual_query
+        else (
+            beat.model_copy(update={"stock_query": effective_query})
+            if beat.visual_type == "stock_photo"
+            else beat
+        )
+    )
+    remote_raw = fetch_remote_candidates(
+        query_beat,
+        cfg,
+        aspect=aspect,
+        min_width=min_width,
+        min_height=min_height,
+        http_client=http_client,
+        skip_providers=limited,
+        query_override=effective_query,
+    )
+    scored_remote: list[tuple[StockCandidate, float, bool]] = []
+    for cand in remote_raw:
+        rel = evaluate_candidate_relevance(
+            effective_query,
+            cand.tags,
+            title=cand.title,
+            description=cand.description,
+            story_context=story_ctx,
+        )
+        if not rel.eligible:
+            continue
+        existing = catalog.get_by_provider_asset(cand.provider, cand.provider_asset_id)
+        if existing is not None and existing.id in episode_used_ids:
+            continue
+        if existing is not None and not existing.visual_ok:
+            continue
+        # Prefer verified original public-domain / official govt / CC photos.
+        pd_bonus = 4.0 if cand.provider == "public_domain" else 0.0
+        scored_remote.append((cand, rel.score + pd_bonus, existing is None))
+
+    scored_remote.sort(key=lambda item: (-item[1], 0 if item[2] else 1))
+
+    max_remote_attempts = 5
+    remote_attempts = 0
+    for cand, _, _ in scored_remote:
+        if remote_attempts >= max_remote_attempts:
+            break
+        if cand.provider in limited:
+            continue
+        remote_attempts += 1
+        try:
+            dl = http_client.get(cand.image_url)
+            if dl.status_code == 429 or b"rate limit" in dl.content[:128].lower():
+                # Some providers return HTTP 200/403 text bodies when rate-limited.
+                limited.add(cand.provider)
+                continue
+            dl.raise_for_status()
+            target = catalog.target_path(
+                category,
+                beat.visual_query,
+                cand.width,
+                cand.height,
+                cand.provider,
+                cand.provider_asset_id,
+                ext="jpg",
+            )
+            is_pd = cand.provider == "public_domain"
+            # Wikimedia PD photos often have 4:3/3:2 ratios; skip strict 16:9 lock.
+            pd_aspect: AspectLabel = (
+                "any" if is_pd else aspect  # type: ignore[assignment]
+            )
+            real_w, real_h = _verify_and_save_image(
+                dl.content,
+                target,
+                aspect=pd_aspect,
+                min_width=min(min_width, 800) if is_pd else min_width,
+                min_height=min(min_height, 600) if is_pd else min_height,
+            )
+            if target.suffix.lower() != ".jpg" and not target.exists():
+                target = target.with_suffix(".png")
+            rel_path = target.relative_to(catalog.stock_root).as_posix()
+            rec = catalog.register_asset(
+                provider=cand.provider,
+                provider_asset_id=cand.provider_asset_id,
+                category=category,
+                rel_path=rel_path,
+                width=real_w,
+                height=real_h,
+                tags=cand.tags,
+                description=cand.description or cand.title or cand.tags,
+                query=beat.visual_query,
+                license_name=cand.license_name,
+                source_url=cand.source_url,
+            )
+            if not _passes_visual_qa(
+                target,
+                beat,
+                catalog,
+                rec.id,
+                cfg,
+                episode_used_ids,
+                enable_qa=enable_qa,
+                enable_vision_qa=enable_vision_qa,
+                vision_checker=vision_checker,
+            ):
+                continue
+            catalog.mark_used(rec.id)
+            episode_used_ids.add(rec.id)
+            story_seen.add(rec.id)
+            return VisualAsset(
+                beat_id=beat.beat_id,
+                local_path=str(target.resolve()),
+                provider=rec.provider,  # type: ignore[arg-type]
+                license=rec.license,
+                source_url=rec.source_url,
+                width=rec.width,
+                height=rec.height,
+                catalog_asset_id=rec.id,
+                story_source_url=beat.source_url,
+            )
+        except (httpx.HTTPError, ValueError):
+            continue
+
+    # Step 3: Allow cross-story reuse only for strict same-query local matches.
+    # Never broaden to loose single-word matches; fail closed to a branded card.
+    fallback_pool = local_pool
+    if not fallback_pool:
+        strict_raw = catalog.search_local(
+            effective_query,
+            aspect=aspect,
+            min_width=min_width,
+            min_height=min_height,
+            exclude_ids=story_seen,
+            cooldown_days=None,
+            limit=25,
+        )
+        fallback_pool = _filter_local_records(
+            strict_raw,
+            effective_query,
+            catalog.stock_root,
+            story_context=story_ctx,
+        )
+
+    for chosen_rec, _ in fallback_pool:
+        src_file = catalog.stock_root / chosen_rec.rel_path
+        if not _passes_visual_qa(
+            src_file,
+            beat,
+            catalog,
+            chosen_rec.id,
+            cfg,
+            episode_used_ids,
+            enable_qa=enable_qa,
+            enable_vision_qa=enable_vision_qa,
+            vision_checker=vision_checker,
+        ):
+            continue
+        catalog.mark_used(chosen_rec.id)
+        episode_used_ids.add(chosen_rec.id)
+        story_seen.add(chosen_rec.id)
+        return VisualAsset(
+            beat_id=beat.beat_id,
+            local_path=str(src_file.resolve()),
+            provider=chosen_rec.provider,  # type: ignore[arg-type]
+            license=chosen_rec.license,
+            source_url=chosen_rec.source_url,
+            width=chosen_rec.width,
+            height=chosen_rec.height,
+            catalog_asset_id=chosen_rec.id,
+            story_source_url=beat.source_url,
+        )
+
+    # Step 4: No compatible stock photo available -> defer safely to branded card.
+    w = 1920 if aspect == "16x9" else 1080
+    h = 1080 if aspect == "16x9" else 1920
+    return VisualAsset(
+        beat_id=beat.beat_id,
+        local_path=str(episode_visuals_dir / f"{beat.beat_id}.png"),
+        provider="local_card",
+        license="Original Branded Card",
+        source_url="local",
+        width=w,
+        height=h,
+        story_source_url=beat.source_url,
+    )
+
+
+def resolve_visuals_for_episode(
+    script_path: Path,
+    cfg: AppConfig,
+    *,
+    output_dir: Optional[Path] = None,
+    stock_root: Optional[Path] = None,
+    allow_unapproved: bool = False,
+    http_client: Optional[httpx.Client] = None,
+    enable_qa: bool = True,
+    enable_vision_qa: bool = True,
+    vision_checker: Optional[VisionQaFn] = None,
+) -> tuple[list[VisualAsset], VisualsManifest, Path]:
+    """Resolve stock assets, render cards, and write ``visuals/visuals.json``."""
+    if allow_unapproved:
+        if not script_path.is_file():
+            raise FileNotFoundError(f"Script file not found: {script_path}")
+        script = EpisodeScript.model_validate_json(
+            script_path.read_text(encoding="utf-8")
+        )
+    else:
+        script = require_approved_script(script_path)
+
+    target_dir = output_dir or script_path.parent
+    visuals_dir = target_dir / "visuals"
+    visuals_dir.mkdir(parents=True, exist_ok=True)
+    aspect, min_w, min_h = target_visual_specs(script, cfg)
+
+    resolved_stock_root = stock_root or (cfg.project_root / "assets" / "stock")
+    episode_used_ids: set[int] = set()
+    story_used_by_id: dict[str, set[int]] = {}
+    rate_limited_providers: set[str] = set()
+    assets: list[VisualAsset] = []
+
+    owns_client = http_client is None
+    client = http_client or httpx.Client(timeout=20.0, follow_redirects=True)
+    try:
+        with StockCatalog(resolved_stock_root) as catalog:
+            for beat in script.beats:
+                wants_photo = beat.visual_type == "stock_photo"
+                if wants_photo:
+                    story_key = beat.story_id or beat.beat_id
+                    story_seen = story_used_by_id.setdefault(story_key, set())
+                    asset = resolve_stock_image_for_beat(
+                        beat,
+                        catalog,
+                        cfg,
+                        episode_visuals_dir=visuals_dir,
+                        aspect=aspect,
+                        min_width=min_w,
+                        min_height=min_h,
+                        episode_used_ids=episode_used_ids,
+                        http_client=client,
+                        enable_qa=enable_qa,
+                        enable_vision_qa=enable_vision_qa,
+                        vision_checker=vision_checker,
+                        rate_limited_providers=rate_limited_providers,
+                        story_used_ids=story_seen,
+                    )
+                    if asset.provider == "local_card":
+                        cw, ch = render_beat_card(
+                            beat,
+                            script.style_preset,
+                            Path(asset.local_path),
+                            cfg,
+                        )
+                        asset = asset.model_copy(update={"width": cw, "height": ch})
+                else:
+                    card_path = visuals_dir / f"{beat.beat_id}.png"
+                    card_w, card_h = render_beat_card(
+                        beat, script.style_preset, card_path, cfg
+                    )
+                    asset = VisualAsset(
+                        beat_id=beat.beat_id,
+                        local_path=str(card_path),
+                        provider="local_card",
+                        license="Original Branded Card",
+                        source_url="local",
+                        width=card_w,
+                        height=card_h,
+                        story_source_url=beat.source_url,
+                    )
+                assets.append(asset)
+    finally:
+        if owns_client:
+            client.close()
+
+    visuals_path = visuals_dir / "visuals.json"
+    visuals_manifest = VisualsManifest(
+        run_date=script.run_date,
+        style_preset=script.style_preset,
+        assets=assets,
+    )
+    visuals_path.write_text(
+        visuals_manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+    return assets, visuals_manifest, visuals_path

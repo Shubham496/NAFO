@@ -97,7 +97,12 @@ TubeProject/
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
 │   ├── scriptwriter.py              # Stage 2: Fact-grounded batched script & metadata generation
 │   ├── tts.py                       # Stage 3: Pronunciation pass + Gemini TTS + ffprobe durations
-│   ├── visuals.py                   # Stage 4: Strict relevance stock resolver (filename/India-US guards) & fail-closed cards
+│   ├── visuals/                       # Stage 4 package: strict relevance stock resolver & fail-closed cards
+│   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
+│   │   ├── __main__.py              # `python -m src.visuals` CLI entrypoint
+│   │   ├── relevance.py             # Anti-noise, subtype conflicts, category & PD license/query heuristics
+│   │   ├── providers.py             # Wikimedia Commons, Pixabay, Unsplash, Pexels & image validation
+│   │   └── resolver.py              # Local-first resolution, Vision QA gating, card fallback & visuals.json
 │   ├── cards.py                     # Stage 4: Pillow cobalt/navy cards (adaptive compact sizing with english_text)
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
 │   ├── assembler/                   # Stage 5 package: ffmpeg Ken Burns, overlays, ducking, SRT & final.mp4

@@ -157,6 +157,7 @@ def merge_stage_manifests(
                 beat_id=beat.beat_id,
                 audio_path=aud.audio_path,
                 duration_sec=aud.duration_sec,
+                start_sec=getattr(aud, "start_sec", None),
                 tts_model=aud.tts_model,
                 visual_asset=vis,
             )
@@ -302,12 +303,22 @@ def assemble_episode(
 
     final_dur = probe_audio_duration(mixed_wav)
     beat_sum = sum(b.duration_sec for b in manifest.beats)
+    slot_start_by_id = {s.beat.beat_id: s.start_sec for s in slots}
+    timed_beats = [
+        (
+            b.model_copy(update={"start_sec": slot_start_by_id[b.beat_id]})
+            if b.beat_id in slot_start_by_id
+            else b
+        )
+        for b in manifest.beats
+    ]
     updated_manifest = manifest.model_copy(
         update={
             "encoder": encoder,
             "total_duration_sec": max(final_dur, beat_sum),
             "output_video_path": str(final_mp4),
             "captions_path": str(srt_path),
+            "beats": timed_beats,
         }
     )
     manifest_path.write_text(

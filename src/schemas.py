@@ -454,6 +454,7 @@ class BeatTiming(BaseModel):
     beat_id: str
     audio_path: str
     duration_sec: float = Field(gt=0.0)
+    start_sec: Optional[float] = Field(default=None, ge=0.0)
     tts_model: Optional[str] = None
     visual_asset: VisualAsset
 

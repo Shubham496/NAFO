@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 70] - 2026-12-27 (Cloudflare Worker Cron Trigger for Instagram `publish-due`)
+- **Feature Added / Modified**:
+  - Added zero-dependency Cloudflare Worker cron trigger under [`infra/cf_cron_worker/`](infra/cf_cron_worker/) (`worker.js`, `wrangler.toml`, `README.md`) to fire every 15 minutes (`*/15 * * * *`) and dispatch `.github/workflows/social_publish.yml` via the GitHub Actions `workflow_dispatch` API, bypassing GitHub's unreliable `schedule` cron.
+  - Uses minimal-scope fine-grained PAT secret `GITHUB_DISPATCH_TOKEN` (`Actions: Read and write` on `Shubham496/NAFO` only); `/fetch` returns only `{ ok: true, service: "nafo-ig-cron-trigger" }` with no public trigger endpoint or secrets exposed.
+  - Archived `[Entry 55]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `infra/cf_cron_worker/worker.js`, `infra/cf_cron_worker/wrangler.toml`, `infra/cf_cron_worker/README.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (deployment helper added; existing `social_publish.yml` unchanged until Worker is verified live).
+- **Bugs Fixed**: Addresses dropped/delayed GitHub Actions `*/15` scheduled runs that left Instagram Reels/Carousels overdue while Facebook native scheduling posted on time.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 69] - 2026-12-27 (Meta Queue Per-Item Save Durability & `--max-per-run` Cap)
 - **Feature Added / Modified**:
   - Updated `publish_due_items` in [`src/meta_uploader.py`](src/meta_uploader.py) to persist the Cloudflare R2 queue (`r2.save_queue`) immediately after **each** item publishes or fails instead of only once at the end of the batch, so a runner timeout or mid-batch crash never causes already-published Instagram Reels/Carousels to be re-published.

@@ -33,6 +33,7 @@ from src.run_log import DEFAULT_LOG_DB_REL, RunLogDB, get_git_short_sha
 from src.run_state import (
     CORE_STAGE_ORDER,
     EpisodeRunState,
+    cleanup_output_dirs,
     collect_reused_artifacts,
     compute_config_hash,
     ensure_run_state,
@@ -77,6 +78,7 @@ VALID_TARGETS: tuple[str, ...] = (
     "upload",
     "all",
     "run",
+    "cleanup",
 )
 
 
@@ -367,23 +369,23 @@ def _run_upload(
     return {"upload_result": str(receipt_path)}
 
 
-def _run_tts_and_visuals_concurrent(
-    cfg: AppConfig,
-    episode_dir: Path,
+def _run_stage_pair_concurrent(
+    pair: tuple[
+        tuple[StageName, Callable[[], dict[str, str]]],
+        tuple[StageName, Callable[[], dict[str, str]]],
+    ],
     *,
-    allow_unapproved: bool,
-    allow_english: bool,
-    force_tts: bool,
-    runners: PipelineStageRunners,
+    episode_dir: Path,
     run_log: Optional[RunLogDB],
     run_id: Optional[str],
     ep_date_str: str,
     run_state: Optional[EpisodeRunState] = None,
     run_date: Optional[date] = None,
 ) -> tuple[list[StageName], dict[str, str]]:
-    """Run independent ``tts`` and ``visuals`` in parallel; log on main thread."""
+    """Run two disjoint pipeline stages concurrently; log strictly on main thread."""
+    (name_a, fn_a), (name_b, fn_b) = pair
     stage_inputs = {
-        name: snapshot_stage_inputs(episode_dir, name) for name in ("tts", "visuals")
+        name: snapshot_stage_inputs(episode_dir, name) for name in (name_a, name_b)
     }
 
     def _timed(
@@ -401,37 +403,11 @@ def _run_tts_and_visuals_concurrent(
         return started, datetime.now(timezone.utc).isoformat(), elapsed, arts, err
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        tts_fut = pool.submit(
-            _timed,
-            lambda: _run_tts(
-                cfg,
-                episode_dir,
-                allow_unapproved=allow_unapproved,
-                allow_english=allow_english,
-                force_tts=force_tts,
-                runners=runners,
-            ),
-        )
-        vis_fut = pool.submit(
-            _timed,
-            lambda: _run_visuals(
-                cfg,
-                episode_dir,
-                allow_unapproved=allow_unapproved,
-                runners=runners,
-            ),
-        )
-        outcomes: list[
-            tuple[
-                StageName,
-                StageName,
-                tuple[
-                    str, str, float, Optional[dict[str, str]], Optional[BaseException]
-                ],
-            ]
-        ] = [
-            ("tts", "visuals", tts_fut.result()),
-            ("visuals", "tts", vis_fut.result()),
+        fut_a = pool.submit(_timed, fn_a)
+        fut_b = pool.submit(_timed, fn_b)
+        outcomes = [
+            (name_a, name_b, fut_a.result()),
+            (name_b, name_a, fut_b.result()),
         ]
 
     done_stages: list[StageName] = []
@@ -495,6 +471,53 @@ def _run_tts_and_visuals_concurrent(
             )
         raise err
     return done_stages, merged_arts
+
+
+def _run_tts_and_visuals_concurrent(
+    cfg: AppConfig,
+    episode_dir: Path,
+    *,
+    allow_unapproved: bool,
+    allow_english: bool,
+    force_tts: bool,
+    runners: PipelineStageRunners,
+    run_log: Optional[RunLogDB],
+    run_id: Optional[str],
+    ep_date_str: str,
+    run_state: Optional[EpisodeRunState] = None,
+    run_date: Optional[date] = None,
+) -> tuple[list[StageName], dict[str, str]]:
+    """Run independent ``tts`` and ``visuals`` in parallel; log on main thread."""
+    return _run_stage_pair_concurrent(
+        (
+            (
+                "tts",
+                lambda: _run_tts(
+                    cfg,
+                    episode_dir,
+                    allow_unapproved=allow_unapproved,
+                    allow_english=allow_english,
+                    force_tts=force_tts,
+                    runners=runners,
+                ),
+            ),
+            (
+                "visuals",
+                lambda: _run_visuals(
+                    cfg,
+                    episode_dir,
+                    allow_unapproved=allow_unapproved,
+                    runners=runners,
+                ),
+            ),
+        ),
+        episode_dir=episode_dir,
+        run_log=run_log,
+        run_id=run_id,
+        ep_date_str=ep_date_str,
+        run_state=run_state,
+        run_date=run_date,
+    )
 
 
 def run_pipeline(
@@ -723,6 +746,46 @@ def run_pipeline(
                     allow_english=allow_english,
                     force_tts=force_tts,
                     runners=active_runners,
+                    run_log=run_log,
+                    run_id=run_id,
+                    ep_date_str=ep_date_str,
+                    run_state=run_state,
+                    run_date=resolved_date,
+                )
+                result.executed_stages.extend(done_pair)
+                result.artifacts.update(pair_arts)
+                idx += 2
+                continue
+            if (
+                stage == "social"
+                and idx + 1 < len(stages_to_run)
+                and stages_to_run[idx + 1] == "qa"
+            ):
+                done_pair, pair_arts = _run_stage_pair_concurrent(
+                    (
+                        (
+                            "social",
+                            lambda: _run_social(
+                                active_cfg,
+                                episode_dir,
+                                music_path=music_path,
+                                preferred_encoder=preferred_encoder,
+                                allow_unapproved=allow_unapproved,
+                                runners=active_runners,
+                            ),
+                        ),
+                        (
+                            "qa",
+                            lambda: _run_qa(
+                                active_cfg,
+                                episode_dir,
+                                allow_unapproved=allow_unapproved,
+                                allow_english=allow_english,
+                                runners=active_runners,
+                            ),
+                        ),
+                    ),
+                    episode_dir=episode_dir,
                     run_log=run_log,
                     run_id=run_id,
                     ep_date_str=ep_date_str,
@@ -1051,6 +1114,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Duration mode: production (8-10 min) or test (1.2-1.5 min)",
     )
+    parser.add_argument(
+        "--keep-days",
+        type=int,
+        default=14,
+        help="For 'cleanup': keep dated output/YYYY-MM-DD/ dirs from last N days",
+    )
+    parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="For 'cleanup': actually delete old output dirs (dry-run by default)",
+    )
     return parser
 
 
@@ -1058,6 +1132,26 @@ def main(argv: Optional[list[str]] = None) -> int:
     """CLI entrypoint for single-stage and daily TubeProject runs."""
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+    if args.stage_pos == "cleanup" or args.stage_flag == "cleanup":
+        cfg = load_config()
+        today = resolve_run_date(args.date, cfg)
+        targets = cleanup_output_dirs(
+            cfg.project_root / "output",
+            keep_days=args.keep_days,
+            today=today,
+            apply=args.yes,
+        )
+        mode_label = "Deleted" if args.yes else "Dry-run (pass --yes to delete)"
+        if not targets:
+            print(
+                f"[cleanup] {mode_label}: no output folders older than "
+                f"{args.keep_days} days."
+            )
+        else:
+            print(f"[cleanup] {mode_label}: {len(targets)} folder(s):")
+            for path in targets:
+                print(f"  {path}")
+        return 0
     if args.review and args.approve:
         parser.error("Cannot specify both --review and --approve")
 

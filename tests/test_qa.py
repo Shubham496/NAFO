@@ -489,3 +489,18 @@ def test_stat_card_word_numbers_reduce_false_positives_and_catch_decimal_mismatc
     assert any("b_dec_bad" in w and "44.5" in w for w in res.warnings)
     for ok_id in ("b_eight", "b_tf", "b_age", "b_clock"):
         assert not any(ok_id in w for w in res.warnings)
+
+
+def test_qa_accepts_committed_fixtures() -> None:
+    """T-E2: committed tests/fixtures/ match StoriesBundle & EpisodeScript schemas."""
+    fx = Path(__file__).parent / "fixtures"
+    stories = StoriesBundle.model_validate_json(
+        (fx / "stories.json").read_text(encoding="utf-8")
+    )
+    script = EpisodeScript.model_validate_json(
+        (fx / "script.json").read_text(encoding="utf-8")
+    )
+    assert stories.stories and script.beats
+    assert script.language_mode == "hinglish_audio_en_text"
+    total_bytes = sum(p.stat().st_size for p in fx.iterdir() if p.is_file())
+    assert total_bytes < 200 * 1024

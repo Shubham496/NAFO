@@ -1,0 +1,68 @@
+{
+  "schema_version": 2,
+  "run_date": "2026-12-18",
+  "approved": true,
+  "style_preset": "briefing_16x9",
+  "language_mode": "hinglish_audio_en_text",
+  "voice": "Puck",
+  "voice_style_prompt": null,
+  "episode_title": "Solar Grid Update",
+  "stories_used": [
+    {
+      "story_id": "st_solar01",
+      "title": "India adds 25 GW solar grid capacity",
+      "source_name": "The Hindu",
+      "url": "https://example.com/india-solar-grid"
+    }
+  ],
+  "beats": [
+    {
+      "beat_id": "beat_00",
+      "story_id": null,
+      "section": "intro",
+      "chapter_title": "Intro",
+      "category": null,
+      "narration": "Aaj ki badi khabar solar power ke baare mein hai.",
+      "tts_text": "Aaj ki badi khabar solar power ke baare mein hai.",
+      "caption_text": "Aaj ki badi khabar solar power ke baare mein hai.",
+      "english_text": "Today big news is about solar power.",
+      "on_screen_headline": "Solar Power Briefing",
+      "visual_type": "chapter_card",
+      "stock_query": null,
+      "card": {
+        "headline": "Solar Power Briefing",
+        "stat_value": null,
+        "stat_label": null,
+        "stat_note": null,
+        "source_label": "NAFO"
+      },
+      "stat_value": null,
+      "stat_label": null,
+      "stat_note": null,
+      "on_screen_source": "NAFO",
+      "source_url": null,
+      "motion": "static"
+    },
+    {
+      "beat_id": "beat_01",
+      "story_id": "st_solar01",
+      "section": "story",
+      "chapter_title": "Solar Capacity",
+      "category": null,
+      "narration": "India ne is saal 25 GW solar capacity grid mein jodi hai.",
+      "tts_text": "India ne is saal 25 GW solar capacity grid mein jodi hai.",
+      "caption_text": "India ne is saal 25 GW solar capacity grid mein jodi hai.",
+      "english_text": "India added 25 GW solar capacity to the grid this year.",
+      "on_screen_headline": "India Adds 25 GW Solar",
+      "visual_type": "stock_photo",
+      "stock_query": "solar panel farm india",
+      "card": null,
+      "stat_value": null,
+      "stat_label": null,
+      "stat_note": null,
+      "on_screen_source": "Source: The Hindu",
+      "source_url": "https://example.com/india-solar-grid",
+      "motion": "zoom_in"
+    }
+  ]
+}

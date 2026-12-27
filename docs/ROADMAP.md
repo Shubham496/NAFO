@@ -66,12 +66,12 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ### Phase E: Config & Test Infrastructure
 - [x] **T-E1**: Move model names into config (`config/channel.yaml` or `config/models.yaml`) and replace hardcoded strings.
-- [ ] **T-E2**: Add committed `tests/fixtures/` (<200 KB) and switch `test_assembler.py`, `test_qa.py`, and `test_pipeline.py` to use them.
+- [x] **T-E2**: Add committed `tests/fixtures/` (<200 KB) and switch `test_assembler.py`, `test_qa.py`, and `test_pipeline.py` to use them.
 
 ### Phase F: Operations
 - [x] **T-F1**: Define and implement quota-exhaustion failure policy and `--resume-from` in `src/pipeline.py` + runbook.
 - [x] **T-F2**: Write and use `output/YYYY-MM-DD/run.json` stage state in `src/pipeline.py`.
-- [ ] **T-F3**: Add `pipeline.py cleanup --keep-days N` (dry-run by default, never deletes `output/samples/`).
+- [x] **T-F3**: Add `pipeline.py cleanup --keep-days N` (dry-run by default, never deletes `output/samples/`).
 
 ### Phase G: Optional Layout Refactor
 - [x] **T-G1**: Group Stage 4 resolver into `src/visuals/` package (`relevance.py`, `providers.py`, `resolver.py`, `__init__.py`, `__main__.py`) with backwards-compatible re-exports *(completed alongside **Task 9.3**; `cards.py`, `visual_qa.py`, and `stock_catalog.py` stay standalone unless owner requests moving them)*.
@@ -92,7 +92,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 8.3**: Generate optional `english_text` directly in `src/scriptwriter.py` (eliminating separate post-hoc backfill) and add bounded single-beat retry when `validate_hinglish_narration` rejects an English hook or stray Devanagari fragment.
 - [x] **Task 8.4**: Prefer photo-backed beats (or verified same-story photo reuse) over plain text-only `local_card`/`headline_card`/`quote_card` fallbacks in `src/visuals/` / `src/scriptwriter.py`, keeping full-screen graphics for hero `stat_card` callouts and the outro card.
 - [x] **Task 8.5**: Add an automated numeric consistency check in `src/qa.py` that warns whenever a `stat_card` value disagrees with numbers in its beat's `narration`/`english_text`.
-- [ ] **Task 8.6**: Fix contact-sheet helper timestamping (accumulate `gap_between_beats_sec` and `gap_between_stories_sec` from `config/channel.yaml` or persist `start_sec` per beat in `manifest.json`).
+- [x] **Task 8.6**: Fix contact-sheet helper timestamping (accumulate `gap_between_beats_sec` and `gap_between_stories_sec` from `config/channel.yaml` or persist `start_sec` per beat in `manifest.json`).
 
 ---
 
@@ -102,4 +102,4 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [ ] **Task 9.3**: Touch-to-split remaining `>1,000`-line modules one per slice under `AGENTS.md` Rule 23 (`src/assembler.py` completed in commit `3935040`, `src/visuals.py` completed into `src/visuals/`: `relevance.py`, `providers.py`, `resolver.py`): remaining `src/run_log.py` (`1,372`), `src/theme.py` (`1,283`), `src/scriptwriter.py` (`~1,330`), `src/tts.py` (`1,083`), `src/pipeline.py` (`~1,100`).
 - [x] **Task 9.4**: Add bounded HTTP concurrency (`3–4` workers) for stock searches/downloads in `src/visuals/`, keeping all `catalog.db` SQLite writes strictly on the main thread *(do after **Task 9.3** / **T-G1**)*.
 - [ ] **Task 9.5**: Owner decision on `max_beats_per_story` in `config/channel.yaml` (e.g., raise to `8–9` so `10–18 word` beats at measured `~3.25–3.30 wps` still hit `8–10 min` runtime while staying under `beat_max_sec: 5.5s`).
-- [ ] **Task 9.6**: Overlap `qa` with `social` (when both are enabled) and benchmark `2` workers for `social` Reels/carousel exports (currently avg `342s`, max `453s`). Keep `script` → approval gate, TTS API calls, SQLite writes, `render` → `qa` → `upload`, and uploads strictly sequential.
+- [x] **Task 9.6**: Overlap `qa` with `social` (when both are enabled) and benchmark `2` workers for `social` Reels/carousel exports (currently avg `342s`, max `453s`). Keep `script` → approval gate, TTS API calls, SQLite writes, `render` → `qa` → `upload`, and uploads strictly sequential.

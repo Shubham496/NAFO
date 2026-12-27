@@ -419,6 +419,22 @@ def test_assemble_episode_end_to_end_and_gate(tmp_path: Path) -> None:
     assert updated.captions_path == str(srt_path)
     assert probe_audio_duration(final_mp4) == pytest.approx(5.55, abs=0.25)
 
+    # Verify Task 8.6: manifest.json persists gap-aware start_sec per beat.
+    expected_slots = build_beat_slots(
+        EpisodeScript.model_validate_json(script_path.read_text(encoding="utf-8")),
+        updated,
+        cfg,
+    )
+    assert [b.start_sec for b in updated.beats] == [s.start_sec for s in expected_slots]
+    persisted = EpisodeManifest.model_validate_json(
+        (ep_dir / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert [b.start_sec for b in persisted.beats] == [
+        s.start_sec for s in expected_slots
+    ]
+    assert persisted.beats[0].start_sec == 0.0
+    assert persisted.beats[1].start_sec > persisted.beats[0].duration_sec
+
     # Verify Slice 4 + card boundary fix: ch1 is [photo, local_card, photo], so
     # both card boundaries hard-cut via concat (never xfade) and cobalt omits bar.
     ch1_filter = (ep_dir / "render" / "chapter_01_filter.txt").read_text(
@@ -808,3 +824,41 @@ def test_bottom_safe_zones_clear_youtube_and_shorts_ui(tmp_path: Path) -> None:
     with Image.open(lt_16) as im:
         band = list(im.crop((60, 960, 1860, 1060)).get_flattened_data())
         assert all(px[:3] != (255, 255, 255) for px in band)
+
+
+def test_assembler_uses_committed_fixtures(tmp_path: Path) -> None:
+    """T-E2: assembler loads committed Hinglish fixtures (<200 KB) cleanly."""
+    fx = Path(__file__).parent / "fixtures"
+    script = EpisodeScript.model_validate_json(
+        (fx / "script.json").read_text(encoding="utf-8")
+    )
+    dur = measure_wav_duration(fx / "beat_01.wav")
+    assert dur == pytest.approx(1.0, abs=0.02)
+    with Image.open(fx / "photo_a.png") as im_a, Image.open(fx / "photo_b.png") as im_b:
+        assert im_a.size == (1280, 720)
+        assert im_b.size == (1280, 720)
+    manifest = EpisodeManifest(
+        run_date=script.run_date,
+        style_preset=script.style_preset,
+        total_duration_sec=dur * 2,
+        beats=[
+            BeatTiming(
+                beat_id=b.beat_id,
+                audio_path=str(fx / "beat_01.wav"),
+                duration_sec=dur,
+                visual_asset=VisualAsset(
+                    beat_id=b.beat_id,
+                    local_path=str(fx / ("photo_a.png" if i == 0 else "photo_b.png")),
+                    provider="unsplash",
+                    license="Unsplash License",
+                    source_url=f"https://unsplash.com/photos/fx-{i}",
+                    width=1280,
+                    height=720,
+                ),
+            )
+            for i, b in enumerate(script.beats)
+        ],
+    )
+    slots = build_beat_slots(script, manifest, _isolated_cfg(tmp_path))
+    assert len(slots) == 2
+    assert slots[1].start_sec > slots[0].timing.duration_sec

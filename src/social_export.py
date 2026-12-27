@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 from array import array
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
 from typing import Callable, Optional
@@ -793,6 +794,9 @@ def export_story_carousel(
     )
 
 
+DEFAULT_SOCIAL_EXPORT_WORKERS = 2
+
+
 def export_episode_social(
     script_path: Path,
     cfg: AppConfig,
@@ -803,6 +807,7 @@ def export_episode_social(
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     allow_unapproved: bool = False,
+    max_workers: int = DEFAULT_SOCIAL_EXPORT_WORKERS,
     assemble_fn: Callable[..., tuple[EpisodeManifest, Path, Path]] = assemble_episode,
 ) -> tuple[SocialExportReport, Path]:
     """Export per-story Reels/Shorts MP4s and 4:5 Instagram carousels for an episode."""
@@ -835,37 +840,48 @@ def export_episode_social(
     theme = _resolve_active_theme(cfg)
     story_groups = extract_story_groups(script)
 
-    shorts: list[StoryShortExport] = []
-    posts: list[StoryPostExport] = []
-    for idx, (ref, beats) in enumerate(story_groups, start=1):
+    def _export_one_story(
+        item: tuple[int, tuple[StorySourceRef, list[ScriptBeat]]],
+    ) -> tuple[Optional[StoryShortExport], Optional[StoryPostExport]]:
+        idx, (ref, beats) = item
+        short_out: Optional[StoryShortExport] = None
+        post_out: Optional[StoryPostExport] = None
         if include_shorts:
-            shorts.append(
-                export_story_short(
-                    idx,
-                    ref,
-                    beats,
-                    script,
-                    manifest,
-                    timings_report,
-                    cfg,
-                    social_dir,
-                    music_path=music_path,
-                    preferred_encoder=preferred_encoder,
-                    assemble_fn=assemble_fn,
-                )
+            short_out = export_story_short(
+                idx,
+                ref,
+                beats,
+                script,
+                manifest,
+                timings_report,
+                cfg,
+                social_dir,
+                music_path=music_path,
+                preferred_encoder=preferred_encoder,
+                assemble_fn=assemble_fn,
             )
         if include_posts:
-            posts.append(
-                export_story_carousel(
-                    idx,
-                    ref,
-                    beats,
-                    manifest,
-                    cfg,
-                    social_dir,
-                    theme=theme,
-                )
+            post_out = export_story_carousel(
+                idx,
+                ref,
+                beats,
+                manifest,
+                cfg,
+                social_dir,
+                theme=theme,
             )
+        return short_out, post_out
+
+    indexed_groups = list(enumerate(story_groups, start=1))
+    workers = max(1, min(max_workers, len(indexed_groups)))
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            pair_results = list(pool.map(_export_one_story, indexed_groups))
+    else:
+        pair_results = [_export_one_story(item) for item in indexed_groups]
+
+    shorts = [s for s, _ in pair_results if s is not None]
+    posts = [p for _, p in pair_results if p is not None]
 
     report = SocialExportReport(
         run_date=script.run_date,
@@ -892,6 +908,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         default="h264_amf",
     )
     parser.add_argument("--music", default=None)
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=DEFAULT_SOCIAL_EXPORT_WORKERS,
+        help="Concurrent worker threads for per-story exports (default 2)",
+    )
     parser.add_argument("--allow-unapproved", action="store_true")
     args = parser.parse_args(argv)
 
@@ -908,6 +930,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         music_path=Path(args.music) if args.music else None,
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         allow_unapproved=args.allow_unapproved,
+        max_workers=args.workers,
     )
     print(
         f"[social] exported {len(report.shorts)} shorts, "

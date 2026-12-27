@@ -110,7 +110,7 @@ TubeProject/
 │   └── pipeline.py                  # CLI orchestrator, stage runner & auto-log integration
 │
 ├── logs/                            # Local SQLite execution & media index [GIT-IGNORED]
-│   └── run_logs.db                  # pipeline_runs, activity_logs, media_files + summary views
+│   └── run_logs.db                  # pipeline_runs, activity_logs, media_files, published_stories + summary views
 │
 ├── output/                          # Daily generated episode folders [GIT-IGNORED]
 │   ├── design_kit/                  # Exported brand kit, frames & sample renders

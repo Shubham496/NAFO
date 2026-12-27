@@ -235,3 +235,70 @@ def test_reconcile_stale_runs_and_social_indexing(
 
     assert main(["--db", str(db_path), "reconcile", "--max-age-min", "60"]) == 0
     assert "reconciled 0" in capsys.readouterr().out
+
+
+def test_published_stories_recording_and_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ep = tmp_path / "output" / "2026-12-27"
+    ep.mkdir(parents=True)
+    url = "https://example.com/policy-update"
+    (ep / "stories.json").write_text(
+        json.dumps(
+            {
+                "stories": [
+                    {
+                        "id": "s1",
+                        "url": url,
+                        "title": "Sample Policy Update",
+                        "source_name": "Example News",
+                        "category": "india",
+                        "published_at": "2026-12-27T08:00:00+00:00",
+                        "summary_text": "Committee approved 42 items across 3 states.",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ep / "script.json").write_text(
+        json.dumps(
+            {
+                "approved": True,
+                "stories_used": [
+                    {
+                        "story_id": "s1",
+                        "url": url,
+                        "title": "Sample Policy Update",
+                        "source_name": "Example News",
+                    }
+                ],
+                "beats": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    db_path = tmp_path / "logs" / "run_logs.db"
+    with RunLogDB(db_path) as db:
+        assert db.register_episode_stories(ep, episode_date="2026-12-27") == 1
+        rows = db.list_published_stories(episode_date="2026-12-27")
+        assert len(rows) == 1
+        assert rows[0]["status"] == "approved"
+        assert rows[0]["category"] == "india"
+        assert rows[0]["summary_hash"] is not None
+        assert "42" in json.loads(rows[0]["key_numbers_json"])
+
+        # Re-registering as published updates status and youtube_video_id idempotently.
+        db.register_episode_stories(
+            ep, episode_date="2026-12-27", status="published", youtube_video_id="vid123"
+        )
+        rows2 = db.list_published_stories(episode_date="2026-12-27")
+        assert len(rows2) == 1
+        assert rows2[0]["status"] == "published"
+        assert rows2[0]["youtube_video_id"] == "vid123"
+
+    assert main(["--db", str(db_path), "stories", "--date", "2026-12-27"]) == 0
+    cli_rows = json.loads(capsys.readouterr().out)
+    assert len(cli_rows) == 1
+    assert cli_rows[0]["url"] == url

@@ -83,3 +83,13 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 7.2**: Fetch public Indian trending topics (Google Trends India RSS + trend feeds) in `src/gather.py` / `config/sources.yaml`, silently filter celebrity/gossip keywords, and boost matching fact-grounded stories.
 - [x] **Task 7.3**: Add per-story `mews_9x16` (`1080x1920`, `<= 60s`) Reels/Shorts exporter in `src/social_export.py` + `src/pipeline.py` reusing existing beat WAVs and visuals.
 - [x] **Task 7.4**: Add per-story `1080x1350` (4:5) Instagram carousel PNG generator (cover headline + stat/context + source slides) in `src/social_export.py` + `src/pipeline.py`.
+
+---
+
+## Phase 8: Cross-Day Story Dedup & Production Quality Hardening
+- [ ] **Task 8.1**: Wire `src/gather.py` to query `published_stories` (`logs/run_logs.db`) over the past 3–7 days — skip unchanged repeats (same URL or high headline similarity with no new numbers/status), while allowing genuine follow-up updates tagged `is_update: true`. Also update `src/uploader.py` / `src/pipeline.py` to mark rows `status='published'` with `youtube_video_id` after upload.
+- [ ] **Task 8.2**: Tighten Google News trends filtering in `config/sources.yaml` / `src/gather.py` (block fantasy-sports predictions, non-English/Hindi-only opinion feeds, and non-news domains) so tier-1 news stories are not displaced.
+- [ ] **Task 8.3**: Generate optional `english_text` directly in `src/scriptwriter.py` (eliminating separate post-hoc backfill) and add bounded single-beat retry when `validate_hinglish_narration` rejects an English hook or stray Devanagari fragment.
+- [ ] **Task 8.4**: Prefer photo-backed beats (or verified same-story photo reuse) over plain text-only `local_card`/`headline_card`/`quote_card` fallbacks in `src/visuals.py` / `src/scriptwriter.py`, keeping full-screen graphics for hero `stat_card` callouts and the outro card.
+- [ ] **Task 8.5**: Add an automated numeric consistency check in `src/qa.py` that warns whenever a `stat_card` value disagrees with numbers in its beat's `narration`/`english_text`.
+- [ ] **Task 8.6**: Fix contact-sheet helper timestamping (accumulate `gap_between_beats_sec` and `gap_between_stories_sec` from `config/channel.yaml` or persist `start_sec` per beat in `manifest.json`).

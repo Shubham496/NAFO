@@ -5,17 +5,16 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 72] - 2026-12-27 (Production Run 2026-12-27, Fact Alignment & Stock Catalog Cleanup)
+## [Entry 72] - 2026-12-27 (Add `published_stories` Table in `run_logs.db`, CLI & Future Backlog Tasks)
 - **Feature Added / Modified**:
-  - Produced and owner-approved `output/2026-12-27/` (`NAFO: 2026 India Achievements, Zepto Trends & Sheikh Hasina Return | Dec 27, 2026`, `455.06s`, `70` beats, `12` tier-1 stories, `70/70` `english_text`, mandatory Hinglish `Puck` audio, `1920x1080@30fps` `h264_amf`, **QA PASS — 0 errors, 0 warnings**).
-  - Replaced 12 plain text-only `local_card`/`headline_card`/`quote_card` beats with visually verified stock photos (only yellow hero stat cards + `beat_69` outro remain full-screen graphics).
-  - Replaced 5 visually mismatched photos caught on contact sheets (`beat_08` Amazon Prime, `beat_49` LEGO police, `beat_53` Danish `POLITI`, `beat_58` UK street → snowy night road, `beat_66` Icelandic cottage) and permanently rejected **9** mislabeled/off-brand rows (`visual_ok=0`) in `assets/stock/catalog.db` (`pixabay_6725599`, `pixabay_3609461`, `unsplash_fd61bb2mbz8`, `pixabay_1108599`, `unsplash_qsuibqtr0xk`, `pixabay_51058`, `unsplash_cfxnazw9tkk`, `pixabay_5417264`, `pixabay_4969572`).
-  - Fixed factual narration/display drift against *The Hindu* `summary_text` and re-synthesized targeted TTS (`Puck`): `beat_35` (`42 confirmed deaths, 36 bodies recovered` — narration previously said `40`/`30`) and `beat_57` (`94 lakh+ pilgrims` — narration previously said `96 lakh`, `english_text` said `6 lakh`).
-  - Indexed final `output/2026-12-27` (`162` media files) in `logs/run_logs.db` and documented durable gotchas + cross-day story-dedup gap in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md).
-  - Archived `[Entry 57]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `Changes_logs.md`, `docs/Changes_logs_old.md`, `docs/CURRENT_STATE.md` (plus git-ignored `output/2026-12-27/`, `assets/stock/catalog.db`, and `logs/run_logs.db`).
-- **Important Pipeline / Schema Changes**: None (documentation, production run, and local SQLite data hygiene only).
-- **Bugs Fixed**: Corrected `beat_35`/`beat_57` source-data drift, eliminated plain text-only story frames for `2026-12-27`, and permanently blocked 9 mislabeled stock assets from future reuse. Noted open gaps: Google News trends noise (`Dream11`/`Panchjanya`), missing auto-`english_text` & Hinglish retry in `src/scriptwriter.py`, and absence of cross-day published-story tracking in `src/gather.py`.
+  - Added `published_stories` table (+ indexes on `episode_date`, `url`, `status`) in [`src/run_log.py`](src/run_log.py) (`logs/run_logs.db`) to store per-episode published news metadata (`url`, `title`, `source_name`, `category`, `published_at`, `summary_hash`, `key_numbers_json`, `status`, `is_update`, `youtube_video_id`).
+  - Added `upsert_published_story`, `register_episode_stories` (auto-called from `register_episode_media` when `script.json` exists), `list_published_stories`, and CLI subcommand `python -m src.run_log stories [--date YYYY-MM-DD] [--days N]`.
+  - Added regression test `test_published_stories_recording_and_cli` in [`tests/test_run_log.py`](tests/test_run_log.py) (`5 passed`, `flake8` & `black --check` clean).
+  - Backfilled existing episode workspaces (`2026-12-26`, `2026-12-27`) into `published_stories`, marked 9 mislabeled rows `visual_ok=0` in `assets/stock/catalog.db`, and queued **Phase 8** follow-up engineering tasks in [`docs/ROADMAP.md`](docs/ROADMAP.md).
+  - Archived `[Entry 57]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved; changelog entries track code/schema/structure changes only, never episode news content).
+- **Files Affected**: `src/run_log.py`, `tests/test_run_log.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `GUIDE.md`, `AGENTS.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `logs/run_logs.db` adds `published_stories` table (4 normalized tables total); `src/run_log.py` CLI adds `stories` subcommand.
+- **Bugs Fixed**: None (data-hygiene/tracking capability added; pipeline-level trends filtering, auto-`english_text`, Hinglish retry, cross-day dedup filtering, and stat-vs-narration QA checks logged in Phase 8 of `docs/ROADMAP.md`).
 - **Breaking Changes**: None.
 
 ---

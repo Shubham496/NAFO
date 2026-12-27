@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 79] - 2026-12-27 (Auto `english_text`, Single-Beat Hinglish Retry & `stat_card` QA Check — Tasks 8.3 & 8.5)
+- **Feature Added / Modified**:
+  - **Task 8.3**: Added optional `english_text` field to `_LlmBeatDraft`, updated `build_scriptwriter_prompt` (`hinglish_audio_en_text` mode) to emit complete-sentence `english_text` directly per beat, and wired it through `assemble_episode_script` in [`src/scriptwriter.py`](src/scriptwriter.py). Added `_LlmBeatRewrite`, `_rewrite_hinglish_beat`, and `_repair_hinglish_draft` (plus injectable `beat_rewriter` parameter on `generate_script_and_metadata`) to perform 1 bounded single-beat Roman-Hinglish rewrite retry before `assemble_episode_script`'s fail-closed `validate_hinglish_narration` check.
+  - **Task 8.5**: Added `_extract_normalized_numbers` and `_check_stat_card_numbers` inside `check_source_citations` ([`src/qa.py`](src/qa.py)), preserving the 4 existing QA check names while emitting a warning and recording `details["stat_card_mismatches"]` whenever any comma/zero-normalized number in a `stat_card` value is absent from its beat's `narration`/`english_text`.
+  - Added regression tests `test_english_text_and_bounded_single_beat_hinglish_retry` ([`tests/test_scriptwriter.py`](tests/test_scriptwriter.py)) and `test_stat_card_numeric_consistency_warns_only_on_mismatch` ([`tests/test_qa.py`](tests/test_qa.py)) (`21 passed, 6 warnings`, `flake8` & `black --check` clean).
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md); archived `[Entry 64]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/scriptwriter.py`, `src/qa.py`, `tests/test_scriptwriter.py`, `tests/test_qa.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `_LlmBeatDraft` adds optional `english_text`; `generate_script_and_metadata` adds optional `beat_rewriter`; `source_citations` check details add `stat_card_mismatches`.
+- **Bugs Fixed**: Eliminates manual post-hoc `english_text` backfill, recovers from single-beat English-hook/Devanagari slips with 1 bounded retry while keeping fail-closed enforcement, and catches mismatched `stat_card` figures during pre-publish QA.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 78] - 2026-12-27 (Persist `run.json` Stage State, Quota Failure Policy & `--resume-from` — T-F1 & T-F2)
 - **Feature Added / Modified**:
   - **T-F2**: Added focused [`src/run_state.py`](src/run_state.py) (`StageState`, `EpisodeRunState`, `compute_config_hash`, `snapshot_stage_inputs`, atomic `save_run_state`, `load_run_state`, `mark_stage_done`, `mark_stage_failed`, `is_stage_reusable`, `collect_reused_artifacts`) to persist `output/YYYY-MM-DD/run.json` with `pending|done|failed` status, start/end timestamps, artifact paths, primary input SHA-256 hashes, `language_mode`, and non-secret `config_hash`.
@@ -195,17 +208,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 
----
 
-## [Entry 64] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings — Batch 3)
-- **Feature Added / Modified**:
-  - Added concise "why" comments and missing docstrings across [`src/social_export.py`](src/social_export.py) (`+11`), [`src/scriptwriter.py`](src/scriptwriter.py) (`+11`), and [`src/visual_qa.py`](src/visual_qa.py) (`+4`).
-  - Zero behavior changes; verified with targeted `pytest` (`20 passed, 1 warning`), `flake8`, and `black --check` (`3 files would be left unchanged`).
-  - Archived `[Entry 49]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/social_export.py`, `src/scriptwriter.py`, `src/visual_qa.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (comments and docstrings only).
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
 
 
 

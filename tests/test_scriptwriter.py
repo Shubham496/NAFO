@@ -710,3 +710,57 @@ def test_cold_open_non_numeric_stat_downgrade_and_batching(tmp_path: Path) -> No
     )
     assert call_count == 2
     assert [s.story_id for s in merged.stories] == [f"story_{i:02d}" for i in range(6)]
+
+
+def test_english_text_and_bounded_single_beat_hinglish_retry(
+    tmp_path: Path,
+) -> None:
+    """english_text passes through and a single bad beat retries once cleanly."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    selected = [stories[0], stories[2]]
+    stories_path = tmp_path / "stories.json"
+    stories_path.write_text(
+        StoriesBundle(
+            run_date=date(2026, 12, 27),
+            cutoff_utc=datetime(2026, 12, 26, 6, 0, tzinfo=timezone.utc),
+            stories=selected,
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    draft.stories[0].beats[0].narration = "This opening hook is purely English."
+    draft.stories[0].beats[0].english_text = "India expands port capacity by 25%."
+    draft.stories[0].beats[1].narration = "आज बंदरगाह क्षमता में वृद्धि हुई।"
+    draft.stories[0].beats[1].english_text = "Cargo throughput rises across ports."
+
+    retry_calls: list[str] = []
+
+    def _rewriter(bad_text: str, _err: str, _ctx: str, _cfg: AppConfig) -> str:
+        retry_calls.append(bad_text)
+        return "Aaj India ne port capacity 25 percent badha di hai."
+
+    script, _meta, _sp, _mp = generate_script_and_metadata(
+        stories_path,
+        cfg,
+        output_dir=tmp_path,
+        story_count=2,
+        draft_generator=lambda _p, _c: draft,
+        beat_rewriter=_rewriter,
+    )
+    assert len(retry_calls) == 2
+    assert script.beats[0].english_text == "India expands port capacity by 25%."
+    assert script.beats[1].english_text == "Cargo throughput rises across ports."
+    assert "badha di hai" in script.beats[0].narration
+
+    # If the single bounded retry still returns invalid English, fail loudly.
+    with pytest.raises(ValueError, match="purely English"):
+        generate_script_and_metadata(
+            stories_path,
+            cfg,
+            output_dir=tmp_path,
+            story_count=2,
+            draft_generator=lambda _p, _c: draft,
+            beat_rewriter=lambda _t, _e, _x, _c: "Still purely English output.",
+        )

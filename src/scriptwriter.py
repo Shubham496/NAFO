@@ -143,6 +143,13 @@ class _LlmBeatDraft(BaseModel):
             "beat word/duration range, strictly grounded in the source story."
         ),
     )
+    english_text: Optional[str] = Field(
+        default=None,
+        description=(
+            "Complete-sentence crisp English translation/summary of this "
+            "beat's spoken Hinglish narration for on-screen reading strips."
+        ),
+    )
     on_screen_text: str = Field(
         description="Concise English card/caption headline (<= 14 words).",
     )
@@ -359,9 +366,11 @@ def build_scriptwriter_prompt(
             "while keeping numbers, names, organizations, and technical terms "
             f"in English (no formal Sanskritized shuddh Hindi). Keep each beat "
             f"tight ({words_guide}). Keep "
-            "`on_screen_text`, `chapter_title`, `category`, `stat_value`, "
-            "`stat_label`, `visual_query`, `episode_title`, "
-            "`youtube_description`, and `tags` in crisp English.\n"
+            "`on_screen_text`, `english_text`, `chapter_title`, `category`, "
+            "`stat_value`, `stat_label`, `visual_query`, `episode_title`, "
+            "`youtube_description`, and `tags` in crisp English. Populate "
+            "`english_text` on every beat as a complete-sentence English "
+            "translation of that beat's spoken Hinglish `narration`.\n"
             "FEW-SHOT HINGLISH EXAMPLES:\n"
             '- "Aaj RBI ne repo rate ko 6.5 percent par unchanged rakha hai, '
             'aur market ne positive react kiya."\n'
@@ -658,6 +667,11 @@ def assemble_episode_script(
                     narration=beat_narration,
                     tts_text=normalize_pronunciation(beat_narration, pron),
                     caption_text=beat_narration,
+                    english_text=(
+                        beat_draft.english_text.strip()
+                        if beat_draft.english_text and beat_draft.english_text.strip()
+                        else None
+                    ),
                     on_screen_headline=beat_screen,
                     visual_type=beat_visual_type,
                     stock_query=beat_draft.visual_query.strip() if is_photo else None,
@@ -867,6 +881,104 @@ def _generate_batched_production_draft(
     )
 
 
+class _LlmBeatRewrite(BaseModel):
+    """Single-beat Roman-script Hinglish rewrite emitted on validation retry."""
+
+    narration: str = Field(
+        description="Rewritten beat narration in Roman-script Hinglish only."
+    )
+
+
+def _rewrite_hinglish_beat(
+    bad_text: str,
+    reason: str,
+    story_context: str,
+    cfg: AppConfig,
+    client: Optional[genai.Client] = None,
+) -> str:
+    """Ask Gemini once to rewrite a single failing beat into Roman Hinglish."""
+    active_client = client
+    if active_client is None:
+        api_key = cfg.env.require_gemini_key()
+        active_client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(
+                timeout=30_000,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
+        )
+    prompt = (
+        "Rewrite ONLY the single news narration beat below into natural, "
+        "conversational Roman-script Hinglish (Latin letters ONLY — zero "
+        "Devanagari characters, NOT purely English). Preserve every fact, "
+        "number, date, and name accurately without adding new claims.\n"
+        f"Story context: {story_context}\n"
+        f"Validation error: {reason}\n"
+        f"Beat to rewrite: {bad_text}"
+    )
+    response = active_client.models.generate_content(
+        model=cfg.channel.scripting.model.strip(),
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            temperature=0.2,
+            response_mime_type="application/json",
+            response_schema=_LlmBeatRewrite,
+        ),
+    )
+    raw = (getattr(response, "text", None) or "").strip()
+    if not raw:
+        raise ValueError("Empty response during single-beat Hinglish retry")
+    return _LlmBeatRewrite.model_validate_json(raw).narration.strip()
+
+
+def _repair_hinglish_draft(
+    draft: _LlmEpisodeDraft,
+    stories: list[StoryItem],
+    cfg: AppConfig,
+    *,
+    rewriter: Callable[[str, str, str, AppConfig], str],
+) -> _LlmEpisodeDraft:
+    """Perform at most one bounded single-beat retry for failing Hinglish beats."""
+    story_titles = {s.id: s.title for s in stories}
+    updates: dict[str, object] = {}
+
+    if not cfg.channel.video.skip_intro_card:
+        intro_err = check_hinglish_narration(draft.intro_narration)
+        if intro_err is not None:
+            updates["intro_narration"] = rewriter(
+                draft.intro_narration, intro_err, "Channel welcome intro", cfg
+            )
+
+    new_stories: list[_LlmStoryScriptDraft] = []
+    changed_story = False
+    for st in draft.stories:
+        new_beats: list[_LlmBeatDraft] = []
+        changed_beat = False
+        ctx = story_titles.get(st.story_id, st.chapter_title)
+        for beat in st.beats:
+            err = check_hinglish_narration(beat.narration)
+            if err is not None:
+                fixed = rewriter(beat.narration, err, ctx, cfg)
+                new_beats.append(beat.model_copy(update={"narration": fixed}))
+                changed_beat = True
+            else:
+                new_beats.append(beat)
+        if changed_beat:
+            new_stories.append(st.model_copy(update={"beats": new_beats}))
+            changed_story = True
+        else:
+            new_stories.append(st)
+    if changed_story:
+        updates["stories"] = new_stories
+
+    outro_err = check_hinglish_narration(draft.outro_narration)
+    if outro_err is not None:
+        updates["outro_narration"] = rewriter(
+            draft.outro_narration, outro_err, "Episode outro", cfg
+        )
+    return draft.model_copy(update=updates) if updates else draft
+
+
 def generate_script_and_metadata(
     stories_path: Path,
     cfg: AppConfig,
@@ -875,6 +987,7 @@ def generate_script_and_metadata(
     mode: Optional[Literal["production", "test"]] = None,
     client: Optional[genai.Client] = None,
     draft_generator: Optional[Callable[[str, AppConfig], _LlmEpisodeDraft]] = None,
+    beat_rewriter: Optional[Callable[[str, str, str, AppConfig], str]] = None,
 ) -> tuple[EpisodeScript, EpisodeMetadata, Path, Path]:
     """Generate and persist ``script.json`` and ``metadata.json`` from Stage 1."""
     if not stories_path.is_file():
@@ -915,6 +1028,19 @@ def generate_script_and_metadata(
             retry_draft = _call_gemini_structured(expand_prompt, cfg, client=client)
             if _draft_word_count(retry_draft) > _draft_word_count(draft):
                 draft = retry_draft
+
+    if cfg.channel.audio.language_mode == "hinglish_audio_en_text":
+        active_rewriter = beat_rewriter
+        if active_rewriter is None and draft_generator is None:
+
+            def _default_rewriter(txt: str, err: str, ctx: str, c: AppConfig) -> str:
+                return _rewrite_hinglish_beat(txt, err, ctx, c, client=client)
+
+            active_rewriter = _default_rewriter
+        if active_rewriter is not None:
+            draft = _repair_hinglish_draft(
+                draft, selected, cfg, rewriter=active_rewriter
+            )
 
     script = assemble_episode_script(draft, selected, bundle.run_date, cfg)
     metadata = build_episode_metadata(draft, script, cfg)

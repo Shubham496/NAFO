@@ -343,3 +343,68 @@ def test_duration_sanity_warns_above_configured_beat_max_sec(
     )
     assert report.passed is True
     assert any("5.5s" in w and "long visual hold" in w for w in report.warnings)
+
+
+def test_stat_card_numeric_consistency_warns_only_on_mismatch(
+    tmp_path: Path,
+) -> None:
+    """check_source_citations warns when stat_card digits disagree with beat text."""
+    from src.qa import check_source_citations
+    from src.schemas import CardSpec, EpisodeScript, ScriptBeat, StorySourceRef
+
+    ep_dir = tmp_path / "ep_stat"
+    ep_dir.mkdir(parents=True)
+    script = EpisodeScript(
+        run_date=date(2026, 12, 27),
+        approved=True,
+        episode_title="Stat Check",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Test",
+                source_name="Test",
+                url="https://example.com/s1",
+            )
+        ],
+        beats=[
+            ScriptBeat(
+                beat_id="beat_ok",
+                story_id="s1",
+                section="story",
+                chapter_title="Ok",
+                narration="Aaj 1200 crore ka nivesh approve hua hai.",
+                english_text="Investment of Rs 1,200 crore was approved today.",
+                visual_type="stat_card",
+                card=CardSpec(
+                    headline="Investment",
+                    stat_value="Rs 1,200 Cr",
+                    stat_label="Approved",
+                    source_label="Source: Test",
+                ),
+                on_screen_source="Source: Test",
+                source_url="https://example.com/s1",
+            ),
+            ScriptBeat(
+                beat_id="beat_bad",
+                story_id="s1",
+                section="story",
+                chapter_title="Mismatch",
+                narration="Sarkar ne 15 saal ka plan announce kiya hai.",
+                english_text="The government announced a 15-year plan.",
+                visual_type="stat_card",
+                card=CardSpec(
+                    headline="Plan Horizon",
+                    stat_value="17 Years",
+                    stat_label="Target",
+                    source_label="Source: Test",
+                ),
+                on_screen_source="Source: Test",
+                source_url="https://example.com/s1",
+            ),
+        ],
+    )
+    (ep_dir / "script.json").write_text(script.model_dump_json(), encoding="utf-8")
+    res = check_source_citations(ep_dir, allow_unapproved=True)
+    assert res.details["stat_card_mismatches"] == 1
+    assert any("beat_bad" in w and "17" in w for w in res.warnings)
+    assert not any("beat_ok" in w for w in res.warnings)

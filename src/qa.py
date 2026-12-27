@@ -49,6 +49,52 @@ _EBUR_LRA_RE = re.compile(r"Loudness range:\s*LRA:\s*(-?\d+(?:\.\d+)?)\s*LU")
 _EBUR_PEAK_RE = re.compile(r"True peak:\s*Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS")
 _SRT_ARROW_RE = re.compile(r"\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}")
 _PLACEHOLDER_SOURCES = {"unknown", "n/a", "na", "none", "todo", "tbd", "-"}
+_NUMBER_RE = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
+
+
+def _extract_normalized_numbers(text: str) -> set[str]:
+    """Extract comma-stripped, trailing-zero-normalized numeric tokens."""
+    found: set[str] = set()
+    for raw in _NUMBER_RE.findall(text):
+        cleaned = raw.replace(",", "")
+        if "." in cleaned:
+            cleaned = cleaned.rstrip("0").rstrip(".")
+        if cleaned:
+            found.add(cleaned)
+    return found
+
+
+def _check_stat_card_numbers(
+    script: EpisodeScript,
+    warnings: list[str],
+    details: dict[str, object],
+) -> None:
+    """Warn whenever a stat_card value disagrees with numbers in its beat text."""
+    mismatches = 0
+    for beat in script.beats:
+        if beat.visual_type != "stat_card":
+            continue
+        stat_val = (
+            beat.card.stat_value
+            if beat.card and beat.card.stat_value
+            else beat.stat_value
+        )
+        if not stat_val:
+            continue
+        card_nums = _extract_normalized_numbers(stat_val)
+        if not card_nums:
+            continue
+        beat_nums = _extract_normalized_numbers(
+            f"{beat.narration} {beat.english_text or ''}"
+        )
+        missing = sorted(card_nums - beat_nums)
+        if missing:
+            mismatches += 1
+            warnings.append(
+                f"Beat {beat.beat_id!r} stat_card value {stat_val!r} has number(s) "
+                f"{', '.join(missing)} missing from narration/english_text"
+            )
+    details["stat_card_mismatches"] = mismatches
 
 
 class StreamProbeInfo(BaseModel):
@@ -616,6 +662,7 @@ def check_source_citations(
             script, stories_path if stories_path.is_file() else None
         )
     )
+    _check_stat_card_numbers(script, warnings, details)
     if not stories_path.is_file():
         warnings.append("stories.json not found; skipped cross-file URL check")
 

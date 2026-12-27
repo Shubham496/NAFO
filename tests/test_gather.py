@@ -369,3 +369,194 @@ def test_gather_news_prioritizes_clean_indian_trends_and_drops_gossip(
     # Uncovered Indian trends also brought in fact-grounded news stories.
     assert any("Goa Liberation Day" in t for t in titles)
     assert any("digital rupee" in t.lower() for t in titles)
+
+
+def test_cross_day_dedup_skips_repeats_and_flags_updates(tmp_path: Path) -> None:
+    """Prior-day repeats are dropped while genuine follow-ups set is_update=True."""
+    from src.run_log import RunLogDB
+
+    cfg = _make_test_config(tmp_path)
+    db_path = tmp_path / "logs" / "run_logs.db"
+    with RunLogDB(db_path) as db:
+        db.upsert_published_story(
+            episode_date="2026-12-26",
+            story_id="prev_mine",
+            url="https://alpha.example.com/mine-blast",
+            title="Bengal mine blast rescue enters day 13, 20 feared trapped",
+            source_name="Feed Alpha",
+            summary_text="Rescue teams continue drilling with 20 workers trapped.",
+            status="published",
+            youtube_video_id="yt_prev",
+        )
+        db.upsert_published_story(
+            episode_date="2026-12-26",
+            story_id="prev_same",
+            url="https://alpha.example.com/static-policy",
+            title="Cabinet approves new solar grid guidelines",
+            source_name="Feed Alpha",
+            summary_text="Guidelines cover 5 states starting next quarter.",
+            status="published",
+        )
+        db.upsert_published_story(
+            episode_date="2026-12-27",
+            story_id="today_self",
+            url="https://alpha.example.com/fresh-today",
+            title="RBI keeps repo rate steady at 6.5 percent",
+            source_name="Feed Alpha",
+            summary_text="MPC voted unanimously to hold rates.",
+            status="approved",
+        )
+
+    now = datetime(2026, 12, 27, 12, 30, tzinfo=timezone.utc)
+    fresh_rfc = "Sun, 27 Dec 2026 10:00:00 +0000"
+    rss_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>Alpha</title>
+      <item>
+        <title>Cabinet approves new solar grid guidelines</title>
+        <link>https://alpha.example.com/static-policy</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Guidelines cover 5 states starting next quarter.</description>
+      </item>
+      <item>
+        <title>Bengal mine blast rescue enters day 14, 36 bodies recovered</title>
+        <link>https://alpha.example.com/mine-blast-day14</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Rescue operation reached day 14 with 36 recovered.</description>
+      </item>
+      <item>
+        <title>RBI keeps repo rate steady at 6.5 percent</title>
+        <link>https://alpha.example.com/fresh-today</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>MPC voted unanimously to hold rates.</description>
+      </item>
+    </channel></rss>"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://alpha.example.com/rss.xml":
+            return httpx.Response(200, text=rss_xml)
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        bundle, _ = gather_news(
+            cfg, run_date=date(2026, 12, 27), now_utc=now, http_client=client
+        )
+
+    by_url = {str(s.url): s for s in bundle.stories}
+    assert "https://alpha.example.com/static-policy" not in by_url
+    assert by_url["https://alpha.example.com/mine-blast-day14"].is_update is True
+    assert by_url["https://alpha.example.com/fresh-today"].is_update is False
+
+
+def test_trends_filtering_blocks_fantasy_domains_and_non_latin(tmp_path: Path) -> None:
+    """Task 8.2 drops non-Latin trends, birthday hashtags, fantasy sports & domains."""
+    root = default_project_root()
+    ch_raw = yaml.safe_load((root / "config" / "channel.yaml").read_text("utf-8"))
+    pr_raw = (root / "config" / "pronunciation.json").read_text("utf-8")
+    src_yaml = yaml.safe_load((root / "config" / "sources.yaml").read_text("utf-8"))
+    src_yaml["sources"] = [
+        {
+            "name": "Feed Alpha",
+            "url": "https://alpha.example.com/rss.xml",
+            "category": "india",
+            "trust_tier": 1,
+            "enabled": True,
+        }
+    ]
+    src_yaml["trends"]["sources"] = [
+        {
+            "name": "Twitter/X Trends - India",
+            "url": "https://trends.example.com/india",
+            "kind": "trends24",
+            "region": "IN",
+            "priority": 1,
+            "enabled": True,
+        },
+        {
+            "name": "Google Trends - India",
+            "url": "https://gtrends.example.com/rss?geo=IN",
+            "kind": "google_trends_rss",
+            "region": "IN",
+            "priority": 1,
+            "enabled": True,
+        },
+    ]
+    src_yaml["trends"][
+        "news_search_url_template"
+    ] = "https://news.google.com/rss/search?q={query}"
+    cfg = AppConfig(
+        project_root=tmp_path,
+        env=EnvSettings(_env_file=None),
+        channel=ChannelConfig.model_validate(ch_raw),
+        sources=SourcesConfig.model_validate(src_yaml),
+        pronunciation=PronunciationConfig.model_validate_json(pr_raw),
+    )
+
+    now = datetime(2026, 12, 27, 12, 30, tzinfo=timezone.utc)
+    fresh_rfc = "Sun, 27 Dec 2026 10:00:00 +0000"
+    alpha_rss = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>Alpha</title>
+      <item>
+        <title>Zepto Unpacked 2026 consumer trends report</title>
+        <link>https://alpha.example.com/zepto</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>
+          Users ordered birthday cakes and wished happy holidays.
+        </description>
+      </item>
+    </channel></rss>"""
+    trends_html = """<ol class="trend-card__list">
+      <li><a href="/1">#HappyBirthdaySalmanKhan</a></li>
+      <li><a href="/2">योगी आदित्यनाथ</a></li>
+      <li><a href="/3">THU vs REN</a></li>
+    </ol>"""
+    gtrends_rss = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0" xmlns:ht="https://trends.google.com/trending/rss"><channel>
+      <item>
+        <title>भविष्य</title>
+        <pubDate>{fresh_rfc}</pubDate>
+        <ht:news_item_title>जनसांख्यिकीय सुरक्षा लेख</ht:news_item_title>
+        <ht:news_item_url>https://panchjanya.com/opinion</ht:news_item_url>
+        <ht:news_item_source>Panchjanya</ht:news_item_source>
+      </item>
+      <item>
+        <title>India Semiconductor Mission</title>
+        <pubDate>{fresh_rfc}</pubDate>
+        <ht:news_item_title>India clears new semiconductor fab</ht:news_item_title>
+        <ht:news_item_url>https://www.livemint.com/tech/fab</ht:news_item_url>
+        <ht:news_item_source>Livemint</ht:news_item_source>
+      </item>
+    </channel></rss>"""
+    gnews_search_rss = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>THU vs REN Dream11 Prediction Playing XI</title>
+        <link>https://news.google.com/rss/articles/fantasy1</link>
+        <source url="https://khelnow.com">Khel Now</source>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Fantasy match preview.</description>
+      </item>
+    </channel></rss>"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        u = str(request.url)
+        if u == "https://alpha.example.com/rss.xml":
+            return httpx.Response(200, text=alpha_rss)
+        if u == "https://trends.example.com/india":
+            return httpx.Response(200, text=trends_html)
+        if u == "https://gtrends.example.com/rss?geo=IN":
+            return httpx.Response(200, text=gtrends_rss)
+        if "news.google.com/rss/search" in u:
+            return httpx.Response(200, text=gnews_search_rss)
+        return httpx.Response(404)
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        bundle, _ = gather_news(
+            cfg, run_date=date(2026, 12, 27), now_utc=now, http_client=client
+        )
+
+    titles = [s.title for s in bundle.stories]
+    zepto = next(s for s in bundle.stories if "Zepto" in s.title)
+    assert zepto.trending_topic is None
+    assert not any("Dream11" in t for t in titles)
+    assert not any("जनसांख्यिकीय" in t for t in titles)
+    assert any("semiconductor fab" in t.lower() for t in titles)

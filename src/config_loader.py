@@ -330,6 +330,8 @@ class SourceFiltering(BaseModel):
 
     max_age_hours: int = Field(gt=0, le=24)
     dedup_similarity_threshold: float = Field(ge=0.0, le=1.0)
+    cross_day_dedup_enabled: bool = True
+    cross_day_dedup_days: int = Field(default=5, ge=0, le=30)
     blocked_keywords: list[str] = Field(default_factory=list)
 
 
@@ -354,6 +356,9 @@ class TrendsConfig(BaseModel):
     enabled: bool = True
     max_trends_per_source: int = Field(default=10, ge=1, le=50)
     max_news_queries: int = Field(default=5, ge=0, le=20)
+    require_latin_script: bool = True
+    blocked_keywords: list[str] = Field(default_factory=list)
+    blocked_domains: list[str] = Field(default_factory=list)
     news_search_url_template: str = (
         "https://news.google.com/rss/search"
         "?q={query}+India&hl=en-IN&gl=IN&ceid=IN:en"

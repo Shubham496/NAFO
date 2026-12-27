@@ -297,6 +297,11 @@ def test_published_stories_recording_and_cli(
         assert len(rows2) == 1
         assert rows2[0]["status"] == "published"
         assert rows2[0]["youtube_video_id"] == "vid123"
+        # Subsequent default re-registration must not downgrade published -> approved.
+        db.register_episode_stories(ep, episode_date="2026-12-27")
+        rows3 = db.list_published_stories(episode_date="2026-12-27")
+        assert rows3[0]["status"] == "published"
+        assert rows3[0]["youtube_video_id"] == "vid123"
 
     assert main(["--db", str(db_path), "stories", "--date", "2026-12-27"]) == 0
     cli_rows = json.loads(capsys.readouterr().out)

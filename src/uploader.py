@@ -325,6 +325,21 @@ def upload_episode_to_youtube(
     )
     out_path = episode_dir / "upload_result.json"
     out_path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+    try:
+        from src.run_log import RunLogDB
+
+        db_path = cfg.project_root / "logs" / "run_logs.db"
+        with RunLogDB(db_path) as db:
+            db.register_episode_stories(
+                episode_dir,
+                episode_date=script.run_date.isoformat(),
+                status="published",
+                youtube_video_id=video_id,
+            )
+    except Exception as exc:
+        warnings.append(f"Failed to update published_stories log: {exc}")
+        result.warnings = warnings
+        out_path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
     return result, out_path
 
 

@@ -12,12 +12,14 @@ import argparse
 import difflib
 import email.utils
 import hashlib
+import json
 import re
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import feedparser
@@ -36,6 +38,13 @@ _BUILTIN_OFFSETS: dict[str, timezone] = {
     "Asia/Calcutta": timezone(timedelta(hours=5, minutes=30)),
 }
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
+_NUMBER_RE = re.compile(r"\b\d+(?:[.,]\d+)?%?\b")
+_UPDATE_MARKER_RE = re.compile(
+    r"\b(?:day\s+\d+|updated?|arrest(?:ed|s)?|resigns?|dies|died|verdict|"
+    r"suspend(?:ed|s)?|enters?|lift(?:ed|s)?|approv(?:ed|es)?|reject(?:ed|s)?|"
+    r"launch(?:ed|es)?|returns?|reach(?:ed|es)?|confirms?|confirmed)\b",
+    re.IGNORECASE,
+)
 
 
 def resolve_timezone(tz_name: str) -> tzinfo:
@@ -150,6 +159,34 @@ def _is_blocked(title: str, summary: str, blocked_keywords: list[str]) -> bool:
     return any(kw.lower() in blob for kw in blocked_keywords if kw.strip())
 
 
+def _is_mostly_non_latin(text: str, threshold: float = 0.3) -> bool:
+    """Return True when non-Latin script letters exceed ``threshold`` share."""
+    letters = [ch for ch in text if ch.isalpha()]
+    if not letters:
+        return False
+    non_latin = sum(1 for ch in letters if ord(ch) > 0x024F)
+    return (non_latin / float(len(letters))) >= threshold
+
+
+def _is_blocked_domain(url: str, source_name: str, blocked_domains: list[str]) -> bool:
+    """Return True if URL host or Google News source matches a blocked domain."""
+    if not blocked_domains:
+        return False
+    host = urlparse(url).netloc.lower().lstrip("www.")
+    norm_source = re.sub(r"[^a-z0-9]+", "", (source_name or "").lower())
+    for raw_dom in blocked_domains:
+        dom = raw_dom.strip().lower().lstrip("www.")
+        if not dom:
+            continue
+        if host == dom or host.endswith(f".{dom}"):
+            return True
+        # news.google.com wraps target URLs, so match source label against domain root.
+        dom_root = re.sub(r"[^a-z0-9]+", "", dom.split(".")[0])
+        if host == "news.google.com" and len(dom_root) >= 5 and dom_root in norm_source:
+            return True
+    return False
+
+
 @dataclass
 class TrendingTopic:
     """Normalized clean trending topic from Twitter/X or Google Trends."""
@@ -179,10 +216,14 @@ def _build_trending_topic(
     rank: int,
     blocked: list[str],
     related_items: Optional[list[tuple[str, str, str, Optional[datetime]]]] = None,
+    *,
+    require_latin_script: bool = True,
 ) -> Optional[TrendingTopic]:
     """Normalize and keyword-filter a raw trend entry into a ``TrendingTopic``."""
     query = _normalize_trend_topic(raw_topic)
     if not query:
+        return None
+    if require_latin_script and _is_mostly_non_latin(query):
         return None
     rel_blob = " ".join(item[0] for item in (related_items or []))
     if _is_blocked(f"{raw_topic} {query}", rel_blob, blocked):
@@ -200,7 +241,12 @@ def _build_trending_topic(
 
 
 def _parse_trends24_html(
-    html: str, src: TrendSource, blocked: list[str], limit: int
+    html: str,
+    src: TrendSource,
+    blocked: list[str],
+    limit: int,
+    *,
+    require_latin_script: bool = True,
 ) -> list[TrendingTopic]:
     """Parse deduplicated trending topic links from trends24 HTML cards."""
     soup = BeautifulSoup(html, "html.parser")
@@ -215,7 +261,13 @@ def _parse_trends24_html(
         if not raw or key in seen:
             continue
         seen.add(key)
-        item = _build_trending_topic(raw, src, len(topics) + 1, blocked)
+        item = _build_trending_topic(
+            raw,
+            src,
+            len(topics) + 1,
+            blocked,
+            require_latin_script=require_latin_script,
+        )
         if item is not None:
             topics.append(item)
             if len(topics) >= limit:
@@ -224,7 +276,12 @@ def _parse_trends24_html(
 
 
 def _parse_google_trends_rss(
-    xml_text: str, src: TrendSource, blocked: list[str], limit: int
+    xml_text: str,
+    src: TrendSource,
+    blocked: list[str],
+    limit: int,
+    *,
+    require_latin_script: bool = True,
 ) -> list[TrendingTopic]:
     """Parse Google Trends RSS entries and attach their linked ``ht_news`` item."""
     feed = feedparser.parse(xml_text)
@@ -241,7 +298,12 @@ def _parse_google_trends_rss(
             [(rel_title, rel_url, rel_source, pub_dt)] if rel_title and rel_url else []
         )
         item = _build_trending_topic(
-            raw, src, len(topics) + 1, blocked, related_items=related
+            raw,
+            src,
+            len(topics) + 1,
+            blocked,
+            related_items=related,
+            require_latin_script=require_latin_script,
         )
         if item is not None:
             topics.append(item)
@@ -253,7 +315,11 @@ def _parse_google_trends_rss(
 def fetch_trending_topics(cfg: AppConfig, client: httpx.Client) -> list[TrendingTopic]:
     """Fetch and filter trending topics (India prioritized, no celeb/gossip)."""
     trends_cfg = cfg.sources.trends
-    blocked = cfg.sources.filtering.blocked_keywords
+    blocked = [
+        *cfg.sources.filtering.blocked_keywords,
+        *trends_cfg.blocked_keywords,
+    ]
+    req_latin = trends_cfg.require_latin_script
     limit = trends_cfg.max_trends_per_source
     collected: list[TrendingTopic] = []
     seen_queries: set[str] = set()
@@ -265,11 +331,13 @@ def fetch_trending_topics(cfg: AppConfig, client: httpx.Client) -> list[Trending
         except Exception:
             continue
         if src.kind == "trends24":
-            parsed = _parse_trends24_html(resp.text, src, blocked, limit)
-        elif src.kind == "google_trends_rss":
-            parsed = _parse_google_trends_rss(resp.text, src, blocked, limit)
+            parsed = _parse_trends24_html(
+                resp.text, src, blocked, limit, require_latin_script=req_latin
+            )
         else:
-            parsed = _parse_google_trends_rss(resp.text, src, blocked, limit)
+            parsed = _parse_google_trends_rss(
+                resp.text, src, blocked, limit, require_latin_script=req_latin
+            )
 
         for topic in parsed:
             key = topic.query.lower()
@@ -314,13 +382,23 @@ def _fetch_trend_news_items(
     fetch_full_text: bool,
 ) -> list[StoryItem]:
     """Resolve fact-grounded 24h news articles matching a clean trending topic."""
-    blocked = cfg.sources.filtering.blocked_keywords
+    trends_cfg = cfg.sources.trends
+    blocked = [
+        *cfg.sources.filtering.blocked_keywords,
+        *trends_cfg.blocked_keywords,
+    ]
+    blocked_domains = trends_cfg.blocked_domains
+    req_latin = trends_cfg.require_latin_script
     category = "india" if trend.region == "IN" else "general"
     results: list[StoryItem] = []
     seen_urls: set[str] = set()
 
     for rel_title, rel_url, rel_source, pub_dt in trend.related_items:
         if pub_dt is None or pub_dt < cutoff_utc or rel_url in seen_urls:
+            continue
+        if _is_blocked_domain(rel_url, rel_source, blocked_domains):
+            continue
+        if req_latin and _is_mostly_non_latin(rel_title):
             continue
         if _is_blocked(rel_title, "", blocked):
             continue
@@ -370,14 +448,18 @@ def _fetch_trend_news_items(
             continue
         raw_sum = str(entry.get("summary") or entry.get("description") or "")
         summary = strip_html_text(raw_sum)
-        if _is_blocked(title, summary, blocked):
-            continue
         source_obj = entry.get("source")
         src_title = (
             str(source_obj.get("title") or "").strip()
             if isinstance(source_obj, dict)
             else ""
         )
+        if _is_blocked_domain(link, src_title, blocked_domains):
+            continue
+        if req_latin and _is_mostly_non_latin(title):
+            continue
+        if _is_blocked(title, summary, blocked):
+            continue
         if fetch_full_text and len(summary) < 400:
             body = extract_article_plain_text(link, client)
             if body:
@@ -470,6 +552,105 @@ def cluster_and_rank_stories(
     return sorted(clusters, key=_rank_key)
 
 
+def _extract_numbers(text: str) -> set[str]:
+    return set(_NUMBER_RE.findall(text))
+
+
+def _summary_hash(summary_text: str) -> Optional[str]:
+    cleaned = summary_text.strip()
+    if not cleaned:
+        return None
+    return hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:16]
+
+
+def load_recent_published_stories(
+    cfg: AppConfig, target_date: date, lookback_days: int
+) -> list[dict[str, Any]]:
+    """Load prior-day ``published_stories`` rows without creating a new DB."""
+    if lookback_days <= 0:
+        return []
+    db_path = cfg.project_root / "logs" / "run_logs.db"
+    if not db_path.is_file():
+        return []
+    min_date = (target_date - timedelta(days=lookback_days)).isoformat()
+    max_date = target_date.isoformat()
+    try:
+        conn = sqlite3.connect(str(db_path))
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                """
+                SELECT episode_date, url, title, summary_hash,
+                       key_numbers_json, status
+                  FROM published_stories
+                 WHERE episode_date >= ? AND episode_date < ?
+                 ORDER BY episode_date DESC
+                """,
+                (min_date, max_date),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+
+
+def apply_cross_day_dedup(
+    items: list[StoryItem],
+    recent_rows: list[dict[str, Any]],
+    similarity_threshold: float,
+) -> list[StoryItem]:
+    """Drop unchanged repeats from prior days and flag follow-ups ``is_update``."""
+    if not recent_rows:
+        return items
+    kept: list[StoryItem] = []
+    for item in items:
+        item_url = str(item.url).strip()
+        matched: Optional[dict[str, Any]] = None
+        same_url = False
+        for row in recent_rows:
+            row_url = str(row.get("url") or "").strip()
+            if row_url and item_url == row_url:
+                matched = row
+                same_url = True
+                break
+            row_title = str(row.get("title") or "")
+            if row_title and title_similarity(item.title, row_title) >= (
+                similarity_threshold
+            ):
+                matched = row
+                break
+        if matched is None:
+            kept.append(item)
+            continue
+
+        try:
+            old_nums = set(json.loads(matched.get("key_numbers_json") or "[]"))
+        except (TypeError, json.JSONDecodeError):
+            old_nums = set()
+        new_nums = _extract_numbers(f"{item.title} {item.summary_text}")
+        has_new_numbers = bool(new_nums - old_nums)
+
+        if same_url:
+            old_hash = matched.get("summary_hash")
+            new_hash = _summary_hash(item.summary_text)
+            is_genuine_update = bool(
+                old_hash and new_hash and new_hash != old_hash and has_new_numbers
+            )
+        else:
+            old_markers = set(
+                m.lower()
+                for m in _UPDATE_MARKER_RE.findall(str(matched.get("title") or ""))
+            )
+            new_markers = set(m.lower() for m in _UPDATE_MARKER_RE.findall(item.title))
+            is_genuine_update = has_new_numbers or bool(new_markers - old_markers)
+
+        if is_genuine_update:
+            updated = item.model_copy(update={"is_update": True})
+            kept.append(updated)
+    return kept
+
+
 def gather_news(
     cfg: AppConfig,
     *,
@@ -477,6 +658,7 @@ def gather_news(
     now_utc: Optional[datetime] = None,
     http_client: Optional[httpx.Client] = None,
     fetch_full_text: bool = False,
+    recent_published: Optional[list[dict[str, Any]]] = None,
 ) -> tuple[StoriesBundle, Path]:
     """Fetch, filter (<=24h), deduplicate, rank, and save ``stories.json``."""
     resolved_now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -578,6 +760,21 @@ def gather_news(
         similarity_threshold=cfg.sources.filtering.dedup_similarity_threshold,
         now_utc=resolved_now,
     )
+    if cfg.sources.filtering.cross_day_dedup_enabled:
+        history = (
+            recent_published
+            if recent_published is not None
+            else load_recent_published_stories(
+                cfg,
+                target_date,
+                cfg.sources.filtering.cross_day_dedup_days,
+            )
+        )
+        ranked = apply_cross_day_dedup(
+            ranked,
+            history,
+            cfg.sources.filtering.dedup_similarity_threshold,
+        )
     bundle = StoriesBundle(
         run_date=target_date,
         cutoff_utc=cutoff_utc,

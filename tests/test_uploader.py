@@ -29,8 +29,7 @@ def _isolated_cfg(tmp_path: Path) -> AppConfig:
     )
     env_file = tmp_path / ".env"
     env_file.write_text(
-        "GEMINI_API_KEY=test-key\n"
-        f"YOUTUBE_CLIENT_SECRETS_PATH={secrets.name}\n",
+        "GEMINI_API_KEY=test-key\n" f"YOUTUBE_CLIENT_SECRETS_PATH={secrets.name}\n",
         encoding="utf-8",
     )
     cfg = load_config(env_file=env_file)
@@ -241,6 +240,13 @@ def test_upload_episode_enforces_gates_and_handles_resumable_upload(
     assert any("Thumbnail upload failed" in w for w in res.warnings)
     assert receipt_path.is_file()
     assert fake_svc.inserted_bodies[0]["status"]["privacyStatus"] == "private"
+    from src.run_log import RunLogDB
+
+    with RunLogDB(tmp_path / "logs" / "run_logs.db") as db:
+        rows = db.list_published_stories(episode_date="2026-12-18")
+        assert len(rows) == 1
+        assert rows[0]["status"] == "published"
+        assert rows[0]["youtube_video_id"] == "vid_999"
 
 
 def test_upload_episode_dry_run_skips_oauth_and_api_calls(

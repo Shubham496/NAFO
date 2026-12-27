@@ -1060,7 +1060,10 @@ class RunLogDB:
                     THEN excluded.key_numbers_json
                     ELSE published_stories.key_numbers_json
                 END,
-                status = excluded.status,
+                status = CASE
+                    WHEN published_stories.status = 'published' THEN 'published'
+                    ELSE excluded.status
+                END,
                 is_update = MAX(published_stories.is_update, excluded.is_update),
                 youtube_video_id = COALESCE(
                     excluded.youtube_video_id, published_stories.youtube_video_id

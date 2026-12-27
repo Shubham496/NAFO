@@ -36,6 +36,8 @@ sources:
 filtering:
   max_age_hours: 24
   dedup_similarity_threshold: 0.62
+  cross_day_dedup_enabled: true
+  cross_day_dedup_days: 5
   blocked_keywords:
     - "sponsored"
     - "horoscope"
@@ -63,7 +65,35 @@ trends:
   enabled: true
   max_trends_per_source: 10
   max_news_queries: 5
+  require_latin_script: true
   news_search_url_template: "https://news.google.com/rss/search?q={query}+India&hl=en-IN&gl=IN&ceid=IN:en"
+  blocked_keywords:
+    - "dream11"
+    - "my11circle"
+    - "fantasy cricket"
+    - "fantasy team"
+    - "fantasy prediction"
+    - "playing xi"
+    - "match prediction"
+    - "pitch report"
+    - "head to head"
+    - "probable xi"
+    - "live score"
+    - "betting"
+    - "happybirthday"
+    - "happy birthday"
+  blocked_domains:
+    - "panchjanya.com"
+    - "organiser.org"
+    - "dream11.com"
+    - "khelnow.com"
+    - "mykhel.com"
+    - "cricketaddictor.com"
+    - "crictracker.com"
+    - "sportstiger.com"
+    - "thesportstak.com"
+    - "insidesport.in"
+    - "sportskeeda.com"
   sources:
     - name: "Twitter/X Trends - India"
       url: "https://trends24.in/india/"

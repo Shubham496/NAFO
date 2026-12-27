@@ -101,6 +101,7 @@ class StoryItem(BaseModel):
     trending_topic: Optional[str] = None
     trending_region: Optional[str] = None
     trend_rank: Optional[int] = Field(default=None, ge=1)
+    is_update: bool = False
 
     @field_validator("id", "title", "source_name", "category")
     @classmethod

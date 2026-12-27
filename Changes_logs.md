@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 82] - 2026-12-27 (Bounded HTTP Concurrency for Stock Searches & Downloads in `src/visuals/` — Task 9.4)
+- **Feature Added / Modified**:
+  - Added `DEFAULT_STOCK_FETCH_WORKERS = 4`, `_run_provider_search`, and `_execute_search_batch` in [`src/visuals/providers.py`](src/visuals/providers.py) so `fetch_remote_candidates` runs enabled Wikimedia Commons / Pixabay / Unsplash / Pexels searches (and `broad_query` / `tail_query` fallback batches when `<6` results) concurrently via bounded `ThreadPoolExecutor(max_workers=min(workers, len(tasks)))` + `pool.map`, preserving priority order and mutating `skip_providers` strictly on the main thread.
+  - Added `_download_candidate_bytes` and `_prefetch_candidates` in [`src/visuals/resolver.py`](src/visuals/resolver.py) and plumbed optional `max_workers` through `resolve_visuals_for_episode` -> `resolve_stock_image_for_beat` -> `fetch_remote_candidates` so top candidate payloads (`<= 5`) download concurrently while all `catalog.db` SQLite reads/writes, filesystem saves, and Vision QA stay strictly on the main thread in score order.
+  - Re-exported `DEFAULT_STOCK_FETCH_WORKERS` in [`src/visuals/__init__.py`](src/visuals/__init__.py).
+  - Added barrier-verified regression test `test_stock_search_and_download_run_concurrently_and_keep_sqlite_main_thread` in [`tests/test_visuals.py`](tests/test_visuals.py) (`28 passed, 6 warnings in 4.47s`, `flake8` & `black --check` clean).
+  - Marked Task 9.4 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 67]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/visuals/providers.py`, `src/visuals/resolver.py`, `src/visuals/__init__.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `fetch_remote_candidates`, `resolve_stock_image_for_beat`, and `resolve_visuals_for_episode` accept optional `max_workers: int = 4`.
+- **Bugs Fixed**: None (eliminates sequential per-provider search and per-candidate download waits in Stage 4 while keeping SQLite main-thread-only).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 81] - 2026-12-27 (Split `src/visuals.py` into `src/visuals/` Package — Task 9.3 & T-G1)
 - **Feature Added / Modified**:
   - Split the `1,514`-line `src/visuals.py` monolith under `AGENTS.md` Rule 23 into the focused [`src/visuals/`](src/visuals/) package with zero behavior or import-path changes:
@@ -196,20 +210,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Bugs Fixed**: Prevented bottom source/headline/`english_text` copy from being covered by the YouTube player bar (`16:9`) and Shorts/Reels channel name, caption, and progress bar (`9:16`).
 - **Breaking Changes**: None.
 
----
-
-## [Entry 67] - 2026-12-27 (Complete NAFO Cobalt Logo Suite, Fix Preview Clipping & Refresh `output/design_kit/`)
-- **Feature Added / Modified**:
-  - Added `render_wordmark_logo` and `render_logo_variants` in [`src/theme.py`](src/theme.py) and wired them into `generate_brand_assets` so `python -m src.theme` generates the full `nafo_cobalt_redesign` logo suite in `assets/brand/`: `logo.png`, `logo_light.png`, `logo_navy.png`, `logo_transparent_white.png`, `logo_transparent_dark.png`, and `logo_badge.png`.
-  - Added vector master SVGs [`assets/brand/logo.svg`](assets/brand/logo.svg) (white on cobalt `#1A3FD4`) and [`assets/brand/logo_light.svg`](assets/brand/logo_light.svg) (navy `#0C1747` on white `#FFFFFF`).
-  - Fixed right-edge text clipping in `render_theme_preview` ([`src/theme.py`](src/theme.py)): scaled `DISPLAY` specimen (`42 -> 30px`) and stat callout headline (`52 -> 38px`) to fit `Archivo-Black`, and removed stale `"maroon"` wording.
-  - Updated [`tests/test_theme.py`](tests/test_theme.py) to validate all 9 `generate_brand_assets` outputs and transparent alpha corners (`5 passed`, `flake8` & `black --check` clean).
-  - Completely refreshed stale git-ignored `output/design_kit/` (previously 17–23 Dec `nafo_crimson_wire` maroon files): synced all fresh `assets/brand/` & `assets/brand/social/` files, current `config/theme.yaml`, `assets/templates/briefing_16x9.yaml`, `frame_news_*.png`, updated `output/design_kit/DESIGN_GUIDE.md`, and replaced stale `sample_renders/` with `2026-12-26` cobalt thumbnail/cards/carousel slides.
-  - Archived `[Entry 52]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/theme.py`, `tests/test_theme.py`, `assets/brand/logo.svg`, `assets/brand/logo_light.svg`, `Changes_logs.md`, `docs/Changes_logs_old.md` (plus regenerated git-ignored `assets/brand/*.png` and `output/design_kit/`).
-- **Important Pipeline / Schema Changes**: `generate_brand_assets` now returns 5 wordmark logo keys alongside `logo_badge`, `frame_16x9`, `frame_9x16`, and `theme_preview`.
-- **Bugs Fixed**: Fixed right-edge clipping and stale `"maroon"` label in `theme_preview.png`; replaced stale maroon `output/design_kit/`.
-- **Breaking Changes**: None.
 
 
 

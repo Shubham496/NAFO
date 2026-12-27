@@ -12,6 +12,7 @@ from datetime import date, datetime
 from src.config_loader import load_config
 from src.gather import resolve_timezone
 from src.visuals.providers import (
+    DEFAULT_STOCK_FETCH_WORKERS,
     StockCandidate,
     _broaden_stock_query,
     _matches_orientation_and_size,
@@ -40,6 +41,7 @@ from src.visuals.resolver import (
 )
 
 __all__ = [
+    "DEFAULT_STOCK_FETCH_WORKERS",
     "RelevanceResult",
     "StockCandidate",
     "_broaden_stock_query",

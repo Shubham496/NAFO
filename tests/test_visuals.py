@@ -934,3 +934,133 @@ def test_relevance_rejects_framing_words_and_missing_place_nouns() -> None:
         description="Exterior view of a municipal building facade.",
     )
     assert real_hall.eligible is True
+
+
+def test_stock_search_and_download_run_concurrently_and_keep_sqlite_main_thread(
+    tmp_path: Path,
+) -> None:
+    """Provider searches and downloads overlap while catalog stays main-thread."""
+    import threading
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "GEMINI_API_KEY=test-key\n"
+        "PIXABAY_API_KEY=pix-key\n"
+        "UNSPLASH_ACCESS_KEY=uns-key\n"
+        "PEXELS_API_KEY=pex-key\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(env_file=env_file)
+    cfg = cfg.model_copy(
+        update={
+            "channel": cfg.channel.model_copy(
+                update={
+                    "visuals": cfg.channel.visuals.model_copy(
+                        update={"enable_public_domain_search": False}
+                    )
+                }
+            )
+        }
+    )
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-27"
+    ep_dir.mkdir(parents=True)
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="Solar Power Plant Expansion",
+            category="ENERGY",
+            narration="Solar power plant ki capacity badhai ja rahi hai.",
+            on_screen_text="Solar Power Plant Expansion",
+            visual_type="stock_photo",
+            visual_query="solar power plant panels",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/solar",
+        )
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 27),
+        approved=True,
+        style_preset="briefing_16x9",
+        episode_title="Solar Update",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Solar Plant",
+                source_name="PIB",
+                url="https://example.com/solar",
+            )
+        ],
+        beats=beats,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    search_barrier = threading.Barrier(3, timeout=3.0)
+    download_barrier = threading.Barrier(2, timeout=3.0)
+    img_bytes = _jpeg_bytes(1920, 1080, (240, 190, 40))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "pixabay.com/api" in url:
+            search_barrier.wait()
+            return httpx.Response(429, json={"error": "rate limit"})
+        if "api.unsplash.com/search/photos" in url:
+            search_barrier.wait()
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": "u_solar",
+                            "width": 1920,
+                            "height": 1080,
+                            "urls": {"full": "https://cdn.example.com/u_solar.jpg"},
+                            "links": {"html": "https://unsplash.com/photos/u_solar"},
+                            "alt_description": "solar power plant panels array",
+                        }
+                    ]
+                },
+            )
+        if "api.pexels.com/v1/search" in url:
+            search_barrier.wait()
+            return httpx.Response(
+                200,
+                json={
+                    "photos": [
+                        {
+                            "id": 909,
+                            "width": 1920,
+                            "height": 1080,
+                            "url": "https://pexels.com/photo/909",
+                            "src": {"original": "https://cdn.example.com/p_solar.jpg"},
+                            "alt": "solar power plant panels field",
+                        }
+                    ]
+                },
+            )
+        if "u_solar.jpg" in url or "p_solar.jpg" in url:
+            download_barrier.wait()
+            return httpx.Response(200, content=img_bytes)
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+        max_workers=4,
+    )
+
+    assert len(assets) == 1
+    # Priority order kept: Unsplash precedes Pexels even when Pixabay hits 429.
+    assert assets[0].provider == "unsplash"
+    assert assets[0].source_url == "https://unsplash.com/photos/u_solar"
+    with StockCatalog(stock_root) as cat:
+        assert cat.stats()["usable"] == 1

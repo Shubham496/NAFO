@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -19,6 +20,7 @@ from src.scriptwriter import require_approved_script
 from src.stock_catalog import AspectLabel, StockCatalog, StockRecord
 from src.visual_qa import VisionQaFn, run_visual_qa
 from src.visuals.providers import (
+    DEFAULT_STOCK_FETCH_WORKERS,
     StockCandidate,
     _verify_and_save_image,
     fetch_remote_candidates,
@@ -110,6 +112,39 @@ def _passes_visual_qa(
     return False
 
 
+def _download_candidate_bytes(
+    cand: StockCandidate,
+    http_client: httpx.Client,
+) -> tuple[StockCandidate, Optional[bytes], bool]:
+    """Download raw image bytes without touching SQLite or filesystem state."""
+    try:
+        dl = http_client.get(cand.image_url)
+        if dl.status_code == 429 or b"rate limit" in dl.content[:128].lower():
+            # Some providers return HTTP 200/403 text bodies when rate-limited.
+            return cand, None, True
+        dl.raise_for_status()
+        return cand, dl.content, False
+    except httpx.HTTPError:
+        return cand, None, False
+
+
+def _prefetch_candidates(
+    candidates: list[StockCandidate],
+    http_client: httpx.Client,
+    max_workers: int,
+) -> list[tuple[StockCandidate, Optional[bytes], bool]]:
+    """Fetch top candidate image payloads concurrently in deterministic score order."""
+    if not candidates:
+        return []
+    workers = max(1, min(max_workers, len(candidates)))
+    if workers == 1 or len(candidates) == 1:
+        return [_download_candidate_bytes(c, http_client) for c in candidates]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(
+            pool.map(lambda c: _download_candidate_bytes(c, http_client), candidates)
+        )
+
+
 def resolve_stock_image_for_beat(
     beat: ScriptBeat,
     catalog: StockCatalog,
@@ -126,6 +161,7 @@ def resolve_stock_image_for_beat(
     vision_checker: Optional[VisionQaFn] = None,
     rate_limited_providers: Optional[set[str]] = None,
     story_used_ids: Optional[set[int]] = None,
+    max_workers: int = DEFAULT_STOCK_FETCH_WORKERS,
 ) -> VisualAsset:
     """Resolve one ``stock_photo`` beat with story-switching, relevance & QA."""
     category = infer_stock_category(beat)
@@ -203,6 +239,7 @@ def resolve_stock_image_for_beat(
         http_client=http_client,
         skip_providers=limited,
         query_override=effective_query,
+        max_workers=max_workers,
     )
     scored_remote: list[tuple[StockCandidate, float, bool]] = []
     for cand in remote_raw:
@@ -227,20 +264,21 @@ def resolve_stock_image_for_beat(
     scored_remote.sort(key=lambda item: (-item[1], 0 if item[2] else 1))
 
     max_remote_attempts = 5
-    remote_attempts = 0
-    for cand, _, _ in scored_remote:
-        if remote_attempts >= max_remote_attempts:
-            break
+    candidates_to_try = [
+        cand for cand, _, _ in scored_remote if cand.provider not in limited
+    ][:max_remote_attempts]
+    # Download bytes concurrently; keep all disk writes and catalog.db on main thread.
+    prefetched = _prefetch_candidates(candidates_to_try, http_client, max_workers)
+
+    for cand, raw_bytes, hit_rate_limit in prefetched:
         if cand.provider in limited:
             continue
-        remote_attempts += 1
+        if hit_rate_limit:
+            limited.add(cand.provider)
+            continue
+        if raw_bytes is None:
+            continue
         try:
-            dl = http_client.get(cand.image_url)
-            if dl.status_code == 429 or b"rate limit" in dl.content[:128].lower():
-                # Some providers return HTTP 200/403 text bodies when rate-limited.
-                limited.add(cand.provider)
-                continue
-            dl.raise_for_status()
             target = catalog.target_path(
                 category,
                 beat.visual_query,
@@ -256,7 +294,7 @@ def resolve_stock_image_for_beat(
                 "any" if is_pd else aspect  # type: ignore[assignment]
             )
             real_w, real_h = _verify_and_save_image(
-                dl.content,
+                raw_bytes,
                 target,
                 aspect=pd_aspect,
                 min_width=min(min_width, 800) if is_pd else min_width,
@@ -382,6 +420,7 @@ def resolve_visuals_for_episode(
     enable_qa: bool = True,
     enable_vision_qa: bool = True,
     vision_checker: Optional[VisionQaFn] = None,
+    max_workers: int = DEFAULT_STOCK_FETCH_WORKERS,
 ) -> tuple[list[VisualAsset], VisualsManifest, Path]:
     """Resolve stock assets, render cards, and write ``visuals/visuals.json``."""
     if allow_unapproved:
@@ -428,6 +467,7 @@ def resolve_visuals_for_episode(
                         vision_checker=vision_checker,
                         rate_limited_providers=rate_limited_providers,
                         story_used_ids=story_seen,
+                        max_workers=max_workers,
                     )
                     if asset.provider == "local_card":
                         cw, ch = render_beat_card(

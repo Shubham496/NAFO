@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import io
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import httpx
 from PIL import Image, UnidentifiedImageError
@@ -18,6 +19,8 @@ from src.visuals.relevance import (
     _is_safe_commons_license,
     should_try_public_domain,
 )
+
+DEFAULT_STOCK_FETCH_WORKERS = 4
 
 
 class StockCandidate(BaseModel):
@@ -325,6 +328,34 @@ def _broaden_stock_query(query: str) -> str:
     return " ".join(words[:3]) if len(words) > 3 else " ".join(words[:2])
 
 
+def _run_provider_search(
+    task: tuple[str, Callable[[], list[StockCandidate]], set[int]],
+) -> tuple[str, list[StockCandidate], bool]:
+    """Execute one provider search without mutating shared episode state."""
+    provider, call, rate_limit_codes = task
+    try:
+        return provider, call(), False
+    except httpx.HTTPStatusError as exc:
+        return provider, [], exc.response.status_code in rate_limit_codes
+    except httpx.HTTPError:
+        return provider, [], False
+
+
+def _execute_search_batch(
+    tasks: list[tuple[str, Callable[[], list[StockCandidate]], set[int]]],
+    max_workers: int,
+) -> list[tuple[str, list[StockCandidate], bool]]:
+    """Run independent HTTP provider searches with bounded concurrency."""
+    if not tasks:
+        return []
+    workers = max(1, min(max_workers, len(tasks)))
+    if workers == 1 or len(tasks) == 1:
+        return [_run_provider_search(t) for t in tasks]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        # pool.map preserves priority order when merging results on main thread.
+        return list(pool.map(_run_provider_search, tasks))
+
+
 def fetch_remote_candidates(
     beat: ScriptBeat,
     cfg: AppConfig,
@@ -335,33 +366,12 @@ def fetch_remote_candidates(
     http_client: httpx.Client,
     skip_providers: Optional[set[str]] = None,
     query_override: Optional[str] = None,
+    max_workers: int = DEFAULT_STOCK_FETCH_WORKERS,
 ) -> list[StockCandidate]:
-    """Query enabled public-domain and stock APIs in configured priority order."""
+    """Query enabled public-domain and stock APIs in priority order concurrently."""
     all_candidates: list[StockCandidate] = []
     skipped = skip_providers if skip_providers is not None else set()
     search_query = (query_override or beat.visual_query).strip()
-
-    if (
-        cfg.channel.visuals.enable_public_domain_search
-        and "public_domain" not in skipped
-    ):
-        pd_query = should_try_public_domain(beat)
-        if pd_query:
-            try:
-                all_candidates.extend(
-                    _search_wikimedia_commons(
-                        pd_query,
-                        aspect=aspect,
-                        min_width=min_width,
-                        min_height=min_height,
-                        http_client=http_client,
-                    )
-                )
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code in {403, 429}:
-                    skipped.add("public_domain")
-            except httpx.HTTPError:
-                pass
 
     key_map = {
         "pixabay": cfg.env.get_secret("PIXABAY_API_KEY"),
@@ -373,7 +383,38 @@ def fetch_remote_candidates(
         "unsplash": _search_unsplash,
         "pexels": _search_pexels,
     }
-    broad_query = _broaden_stock_query(search_query)
+
+    def _make_stock_call(provider: str, api_key: str, query: str):
+        searcher = searchers[provider]
+        return lambda: searcher(
+            query,
+            api_key,
+            aspect=aspect,
+            min_width=min_width,
+            min_height=min_height,
+            http_client=http_client,
+        )
+
+    initial_tasks: list[tuple[str, Callable[[], list[StockCandidate]], set[int]]] = []
+    if (
+        cfg.channel.visuals.enable_public_domain_search
+        and "public_domain" not in skipped
+    ):
+        pd_query = should_try_public_domain(beat)
+        if pd_query:
+            initial_tasks.append(
+                (
+                    "public_domain",
+                    lambda q=pd_query: _search_wikimedia_commons(
+                        q,
+                        aspect=aspect,
+                        min_width=min_width,
+                        min_height=min_height,
+                        http_client=http_client,
+                    ),
+                    {403, 429},
+                )
+            )
 
     for provider in _provider_order(cfg):
         if provider in skipped:
@@ -381,44 +422,62 @@ def fetch_remote_candidates(
         api_key = key_map.get(provider)
         if not api_key:
             continue
-        try:
-            found = searchers[provider](
-                search_query,
-                api_key,
-                aspect=aspect,
-                min_width=min_width,
-                min_height=min_height,
-                http_client=http_client,
-            )
-            if not found and broad_query and broad_query != search_query:
-                found = searchers[provider](
-                    broad_query,
-                    api_key,
-                    aspect=aspect,
-                    min_width=min_width,
-                    min_height=min_height,
-                    http_client=http_client,
-                )
-            if not found and len(search_query.split()) > 3:
-                tail_query = " ".join(search_query.split()[-2:])
-                if tail_query not in {search_query, broad_query}:
-                    found = searchers[provider](
-                        tail_query,
-                        api_key,
-                        aspect=aspect,
-                        min_width=min_width,
-                        min_height=min_height,
-                        http_client=http_client,
-                    )
+        initial_tasks.append(
+            (provider, _make_stock_call(provider, api_key, search_query), {429})
+        )
+
+    empty_stock: list[tuple[str, str]] = []
+    for provider, found, rate_limited in _execute_search_batch(
+        initial_tasks, max_workers
+    ):
+        if rate_limited:
+            skipped.add(provider)
+            continue
+        if found:
             all_candidates.extend(found)
-            if len(all_candidates) >= 6:
-                break
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code == 429:
+        elif provider in key_map and key_map[provider]:
+            empty_stock.append((provider, key_map[provider] or ""))
+
+    broad_query = _broaden_stock_query(search_query)
+    if (
+        len(all_candidates) < 6
+        and empty_stock
+        and broad_query
+        and broad_query != search_query
+    ):
+        retry_tasks = [
+            (p, _make_stock_call(p, k, broad_query), {429})
+            for p, k in empty_stock
+            if p not in skipped
+        ]
+        still_empty: list[tuple[str, str]] = []
+        for provider, found, rate_limited in _execute_search_batch(
+            retry_tasks, max_workers
+        ):
+            if rate_limited:
                 skipped.add(provider)
-            continue
-        except httpx.HTTPError:
-            continue
+                continue
+            if found:
+                all_candidates.extend(found)
+            elif key_map.get(provider):
+                still_empty.append((provider, key_map[provider] or ""))
+        empty_stock = still_empty
+
+    if len(all_candidates) < 6 and empty_stock and len(search_query.split()) > 3:
+        tail_query = " ".join(search_query.split()[-2:])
+        if tail_query not in {search_query, broad_query}:
+            tail_tasks = [
+                (p, _make_stock_call(p, k, tail_query), {429})
+                for p, k in empty_stock
+                if p not in skipped
+            ]
+            for provider, found, rate_limited in _execute_search_batch(
+                tail_tasks, max_workers
+            ):
+                if rate_limited:
+                    skipped.add(provider)
+                    continue
+                all_candidates.extend(found)
 
     return all_candidates
 

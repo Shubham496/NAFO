@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 65] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings — Batch 4 / Complete)
+- **Feature Added / Modified**:
+  - Completed concise "why" comments and missing docstrings across the remaining 5 `src/*.py` modules: [`src/thumbnail.py`](src/thumbnail.py) (`+3` comments + `black` wrap cleanup), [`src/tts.py`](src/tts.py) (`+7`), [`src/theme.py`](src/theme.py) (`+6` + `black` blank line), [`src/visuals.py`](src/visuals.py) (`+10`), and [`src/assembler.py`](src/assembler.py) (`+6`).
+  - Zero behavior changes; verified with targeted `pytest` (`28 passed, 16 warnings`), `flake8`, and `black --check` (`5 files would be left unchanged`).
+  - Archived `[Entry 50]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/thumbnail.py`, `src/tts.py`, `src/theme.py`, `src/visuals.py`, `src/assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (comments, docstrings, and `black` formatting only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 64] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings — Batch 3)
 - **Feature Added / Modified**:
   - Added concise "why" comments and missing docstrings across [`src/social_export.py`](src/social_export.py) (`+11`), [`src/scriptwriter.py`](src/scriptwriter.py) (`+11`), and [`src/visual_qa.py`](src/visual_qa.py) (`+4`).

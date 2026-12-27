@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 80] - 2026-12-27 (Parallelize RSS, Full-Text & Trend HTTP Fetches in `src/gather.py` — Task 9.2)
+- **Feature Added / Modified**:
+  - Added `DEFAULT_FETCH_WORKERS = 5`, `_fetch_url_text`, and optional `max_workers` parameter on `fetch_trending_topics` and `gather_news` in [`src/gather.py`](src/gather.py).
+  - Parallelized RSS feed fetches, deduplicated full-text article body fetches (`len(summary) < 400`), trend source fetches, and trend news search fetches via bounded `ThreadPoolExecutor(max_workers=min(workers, len(...)))` using `pool.map` so raw results return to the main thread in deterministic input order with identical timeouts, source attribution, 24-hour cutoff, and ranking.
+  - Added barrier-verified regression test `test_gather_news_parallel_fetches_and_deterministic_ranking` in [`tests/test_gather.py`](tests/test_gather.py) comparing `max_workers=4` vs `max_workers=1` (`9 passed in 0.62s`, `flake8` & `black --check` clean).
+  - Marked Task 9.2 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 65]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `gather_news` and `fetch_trending_topics` accept optional `max_workers: int = 5`.
+- **Bugs Fixed**: None (eliminates sequential HTTP bottleneck in Stage 1 gathering; expected wall-clock `35s` -> `~5–8s`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 79] - 2026-12-27 (Auto `english_text`, Single-Beat Hinglish Retry & `stat_card` QA Check — Tasks 8.3 & 8.5)
 - **Feature Added / Modified**:
   - **Task 8.3**: Added optional `english_text` field to `_LlmBeatDraft`, updated `build_scriptwriter_prompt` (`hinglish_audio_en_text` mode) to emit complete-sentence `english_text` directly per beat, and wired it through `assemble_episode_script` in [`src/scriptwriter.py`](src/scriptwriter.py). Added `_LlmBeatRewrite`, `_rewrite_hinglish_beat`, and `_repair_hinglish_draft` (plus injectable `beat_rewriter` parameter on `generate_script_and_metadata`) to perform 1 bounded single-beat Roman-Hinglish rewrite retry before `assemble_episode_script`'s fail-closed `validate_hinglish_narration` check.
@@ -196,17 +209,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Bugs Fixed**: Prevented Gemini 3.8 TTS from reading style directions aloud by passing them through `Part.speech_metadata.style` instead of plain `text`.
 - **Breaking Changes**: None.
 
----
 
-## [Entry 65] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings — Batch 4 / Complete)
-- **Feature Added / Modified**:
-  - Completed concise "why" comments and missing docstrings across the remaining 5 `src/*.py` modules: [`src/thumbnail.py`](src/thumbnail.py) (`+3` comments + `black` wrap cleanup), [`src/tts.py`](src/tts.py) (`+7`), [`src/theme.py`](src/theme.py) (`+6` + `black` blank line), [`src/visuals.py`](src/visuals.py) (`+10`), and [`src/assembler.py`](src/assembler.py) (`+6`).
-  - Zero behavior changes; verified with targeted `pytest` (`28 passed, 16 warnings`), `flake8`, and `black --check` (`5 files would be left unchanged`).
-  - Archived `[Entry 50]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/thumbnail.py`, `src/tts.py`, `src/theme.py`, `src/visuals.py`, `src/assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (comments, docstrings, and `black` formatting only).
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
 
 
 

@@ -609,3 +609,120 @@ def test_trends_filtering_blocks_fantasy_domains_and_non_latin(tmp_path: Path) -
     assert not any("Dream11" in t for t in titles)
     assert not any("जनसांख्यिकीय" in t for t in titles)
     assert any("semiconductor fab" in t.lower() for t in titles)
+
+
+def test_gather_news_parallel_fetches_and_deterministic_ranking(
+    tmp_path: Path,
+) -> None:
+    """Parallel RSS/full-text fetches overlap safely and preserve ranking order."""
+    import threading
+
+    root = default_project_root()
+    ch_raw = yaml.safe_load((root / "config" / "channel.yaml").read_text("utf-8"))
+    pr_raw = (root / "config" / "pronunciation.json").read_text("utf-8")
+    src_yaml = yaml.safe_load((root / "config" / "sources.yaml").read_text("utf-8"))
+    src_yaml["sources"] = [
+        {
+            "name": "Feed A",
+            "url": "https://a.example.com/rss.xml",
+            "category": "india",
+            "trust_tier": 1,
+            "enabled": True,
+        },
+        {
+            "name": "Feed B",
+            "url": "https://b.example.com/rss.xml",
+            "category": "tech",
+            "trust_tier": 2,
+            "enabled": True,
+        },
+    ]
+    src_yaml["trends"]["sources"] = []
+    cfg = AppConfig(
+        project_root=tmp_path,
+        env=EnvSettings(_env_file=None),
+        channel=ChannelConfig.model_validate(ch_raw),
+        sources=SourcesConfig.model_validate(src_yaml),
+        pronunciation=PronunciationConfig.model_validate_json(pr_raw),
+    )
+
+    now = datetime(2026, 12, 27, 12, 30, tzinfo=timezone.utc)
+    fresh_rfc = "Sun, 27 Dec 2026 10:00:00 +0000"
+    feed_a = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>A</title>
+      <item>
+        <title>Port expansion approved in Gujarat</title>
+        <link>https://a.example.com/port</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Short summary.</description>
+      </item>
+    </channel></rss>"""
+    feed_b = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>B</title>
+      <item>
+        <title>New chip packaging plant announced</title>
+        <link>https://b.example.com/chip</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Short summary.</description>
+      </item>
+    </channel></rss>"""
+    article_html = (
+        "<html><body><article>"
+        "<p>Verified detailed paragraph with substantial policy facts and "
+        "timeline details exceeding the minimum threshold for extraction.</p>"
+        "</article></body></html>"
+    )
+    rss_barrier = threading.Barrier(2, timeout=3.0)
+    body_barrier = threading.Barrier(2, timeout=3.0)
+    body_hits: dict[str, int] = {}
+    hit_lock = threading.Lock()
+
+    def _make_handler(use_barriers: bool):
+        def handler(request: httpx.Request) -> httpx.Response:
+            u = str(request.url)
+            if u == "https://a.example.com/rss.xml":
+                if use_barriers:
+                    rss_barrier.wait()
+                return httpx.Response(200, text=feed_a)
+            if u == "https://b.example.com/rss.xml":
+                if use_barriers:
+                    rss_barrier.wait()
+                return httpx.Response(200, text=feed_b)
+            if u in {"https://a.example.com/port", "https://b.example.com/chip"}:
+                with hit_lock:
+                    body_hits[u] = body_hits.get(u, 0) + 1
+                if use_barriers:
+                    body_barrier.wait()
+                return httpx.Response(200, text=article_html)
+            return httpx.Response(404)
+
+        return handler
+
+    with httpx.Client(transport=httpx.MockTransport(_make_handler(True))) as client:
+        par_bundle, _ = gather_news(
+            cfg,
+            run_date=date(2026, 12, 27),
+            now_utc=now,
+            http_client=client,
+            fetch_full_text=True,
+            max_workers=4,
+        )
+    assert body_hits == {
+        "https://a.example.com/port": 1,
+        "https://b.example.com/chip": 1,
+    }
+    assert all("substantial policy facts" in s.summary_text for s in par_bundle.stories)
+
+    with httpx.Client(transport=httpx.MockTransport(_make_handler(False))) as client:
+        seq_bundle, _ = gather_news(
+            cfg,
+            run_date=date(2026, 12, 27),
+            now_utc=now,
+            http_client=client,
+            fetch_full_text=True,
+            max_workers=1,
+        )
+    assert [s.id for s in par_bundle.stories] == [s.id for s in seq_bundle.stories]
+    assert [s.summary_text for s in par_bundle.stories] == [
+        s.summary_text for s in seq_bundle.stories
+    ]

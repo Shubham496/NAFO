@@ -58,7 +58,7 @@ thresholds with the project’s 3–6-second visual-change rule.
 **Acceptance:** generation guidance and QA use the same configured range, and a
 long card or photo hold produces a clear report warning or failure.
 
-### 5. Persist per-stage state and support safe resume
+### 5. Persist per-stage state and support safe resume *(Fixed in Entry 78)*
 
 Run logging records invocations and timings, but there is no durable stage state
 or `--resume-from`. After a failure, operators must choose a stage manually.

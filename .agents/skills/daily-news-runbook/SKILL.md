@@ -28,3 +28,23 @@ Follow this staged runbook whenever executing or validating a daily news episode
 - Verify every claim in `script.json` maps to a fetched URL in `stories.json`.
 - Verify `final.mp4` exists, has non-zero audio & video streams via `ffprobe`, and matches target resolution (`1920x1080` or `1080x1920`).
 - Verify `metadata.json` includes title, description with source credits, timestamps/chapters, and tags.
+
+## Failure Policy & Safe Resume (`run.json`)
+
+Every pipeline run persists per-stage status (`pending|done|failed`), timestamps, artifact paths, input file hashes, `language_mode`, and `config_hash` to `output/YYYY-MM-DD/run.json`.
+
+- **TTS quota exhaustion (`429` / `RESOURCE_EXHAUSTED`)**: When all configured Gemini TTS fallback models fail with quota/rate errors, the pipeline **stops cleanly**, marks `tts` as `failed` (`failure_kind: "quota_exhausted"`), prints recovery instructions, and **never falls back to English audio**. Wait for quota reset (or owner decision) before resuming.
+- **Resume automatically from last valid checkpoint**:
+  ```powershell
+  python -m src.pipeline all --resume-from auto --date YYYY-MM-DD
+  ```
+  Skips completed stages whose `config_hash`, `language_mode`, artifact files, and primary input hashes still match `run.json`. If `script.json`, config, or `language_mode` changed, downstream stages automatically re-run.
+- **Resume from an explicit stage** (e.g., after quota reset or manual fix):
+  ```powershell
+  python -m src.pipeline all --resume-from tts --date YYYY-MM-DD
+  ```
+  Cached beat WAVs in `audio/tts_cache.json` are reused automatically unless `--force-tts` is set. Stage 2 human approval (`approved=True`) remains enforced whenever starting at or after `tts` without `--allow-unapproved`.
+- **Re-run a single stage only** (e.g., re-render video without regenerating script/audio):
+  ```powershell
+  python -m src.pipeline render --date YYYY-MM-DD
+  ```

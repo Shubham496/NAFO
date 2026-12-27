@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 63] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings — Batch 2)
+- **Feature Added / Modified**:
+  - Added concise "why" comments and missing docstrings across the next 4 modules with zero block comments: [`src/config_loader.py`](src/config_loader.py) (`+6`), [`src/gather.py`](src/gather.py) (`+15`), [`src/cards.py`](src/cards.py) (`+7`), and [`src/uploader.py`](src/uploader.py) (`+7`).
+  - Zero behavior changes; verified with targeted `pytest` (`21 passed, 5 warnings`), `flake8`, and `black --check` (`4 files would be left unchanged`).
+  - Archived `[Entry 48]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/config_loader.py`, `src/gather.py`, `src/cards.py`, `src/uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (comments and docstrings only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 62] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings to Core Modules)
 - **Feature Added / Modified**:
   - Added concise "why" comments (invariants, regex gotchas, API contracts, Windows/CI fallbacks, and SQL/FTS5 notes) plus missing docstrings across the 6 highest-signal core modules: [`src/schemas.py`](src/schemas.py) (`+13`), [`src/stock_catalog.py`](src/stock_catalog.py) (`+11`), [`src/qa.py`](src/qa.py) (`+13`), [`src/pipeline.py`](src/pipeline.py) (`+17`), [`src/run_log.py`](src/run_log.py) (`+23`), and [`src/meta_uploader.py`](src/meta_uploader.py) (`+19`).

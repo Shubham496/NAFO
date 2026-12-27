@@ -88,7 +88,7 @@ TubeProject/
 │   ├── research/                    # Competitor reviews & strategy notes
 │   └── archive/                     # Archived root pointer stubs
 │
-├── src/                             # Application source code (19 Python modules)
+├── src/                             # Application source code (20 Python modules)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── theme.py                     # Theme palettes, font stack resolver & NAFO brand asset generator
@@ -111,6 +111,7 @@ TubeProject/
 │   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
 │   ├── run_log.py                   # SQLite run, timing & media_files log (logs/run_logs.db)
+│   ├── run_state.py                 # Per-episode run.json state, failure policy & resume helpers
 │   ├── uploader.py                  # Stage 6: YouTube Data API v3 private/scheduled uploader
 │   ├── meta_uploader.py             # Stage 6: Meta Graph API Instagram Reels/carousel scheduler
 │   └── pipeline.py                  # CLI orchestrator, stage runner & auto-log integration
@@ -129,6 +130,7 @@ TubeProject/
 │       ├── captions.srt             # Synced subtitles
 │       ├── thumbnail.png            # 1280x720 thumbnail
 │       ├── metadata.json            # YouTube title, description, chapters & tags
+│       ├── run.json                 # Per-stage status, timestamps, input hashes & resume state
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │

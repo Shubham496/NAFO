@@ -69,8 +69,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [ ] **T-E2**: Add committed `tests/fixtures/` (<200 KB) and switch `test_assembler.py`, `test_qa.py`, and `test_pipeline.py` to use them.
 
 ### Phase F: Operations
-- [ ] **T-F1**: Define and implement quota-exhaustion failure policy and `--resume-from` in `src/pipeline.py` + runbook.
-- [ ] **T-F2**: Write and use `output/YYYY-MM-DD/run.json` stage state in `src/pipeline.py`.
+- [x] **T-F1**: Define and implement quota-exhaustion failure policy and `--resume-from` in `src/pipeline.py` + runbook.
+- [x] **T-F2**: Write and use `output/YYYY-MM-DD/run.json` stage state in `src/pipeline.py`.
 - [ ] **T-F3**: Add `pipeline.py cleanup --keep-days N` (dry-run by default, never deletes `output/samples/`).
 
 ### Phase G: Optional Layout Refactor

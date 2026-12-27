@@ -117,10 +117,10 @@
 
 ## Phase F — Operations
 
-- [ ] **T-F1 — Failure policy for quota exhaustion**
+- [x] **T-F1 — Failure policy for quota exhaustion**
   - Define and implement in `src/pipeline.py` + document in `.agents/skills/daily-news-runbook/SKILL.md`: when all TTS models return 429 (or any stage fails), the pipeline **stops that run cleanly**, records the failed stage and reason, prints a clear next-step message (retry after quota reset / owner decision), and never falls back to English audio. Optionally support `--resume-from <stage>`.
 
-- [ ] **T-F2 — Run-state file**
+- [x] **T-F2 — Run-state file**
   - Write `output/YYYY-MM-DD/run.json`: per-stage status (`pending|done|failed`), start/end timestamps, artifact paths, language mode, config hash. `pipeline.py` uses it to skip completed stages and to implement "re-run `render` only".
   - Tests for resume/skip behavior with fake stage functions.
 

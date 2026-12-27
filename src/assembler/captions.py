@@ -1,0 +1,274 @@
+"""Timeline slots, chapter grouping, SRT export, and English caption chunking."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.config_loader import AppConfig
+from src.schemas import BeatTiming, EpisodeManifest, EpisodeScript, ScriptBeat
+from src.tts import TtsTimingsReport
+
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+class BeatSlot(BaseModel):
+    """Exact timeline window for a beat in the assembled episode."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    beat_index: int = Field(ge=0)
+    beat: ScriptBeat
+    timing: BeatTiming
+    start_sec: float = Field(ge=0.0)
+    speech_end_sec: float = Field(gt=0.0)
+    slot_duration_sec: float = Field(gt=0.0)
+
+
+def _format_srt_timestamp(seconds: float) -> str:
+    """Format seconds into ``HH:MM:SS,mmm`` SRT timestamp."""
+    total_ms = max(0, int(round(seconds * 1000)))
+    hours, rem = divmod(total_ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{ms:03d}"
+
+
+def build_beat_slots(
+    script: EpisodeScript,
+    manifest: EpisodeManifest,
+    cfg: AppConfig,
+) -> list[BeatSlot]:
+    """Compute exact start/end timeline slots matching ``concat_beat_wavs`` gaps."""
+    beat_by_id = {b.beat_id: b for b in script.beats}
+    timing_by_id = {t.beat_id: t for t in manifest.beats}
+    gap_beat = cfg.channel.audio.gap_between_beats_sec
+    gap_story = cfg.channel.audio.gap_between_stories_sec
+
+    slots: list[BeatSlot] = []
+    cursor = 0.0
+    ordered_beats = [b for b in script.beats if b.beat_id in timing_by_id]
+    for idx, beat in enumerate(ordered_beats):
+        timing = timing_by_id[beat.beat_id]
+        trailing_gap = 0.0
+        if idx < len(ordered_beats) - 1:
+            next_beat = ordered_beats[idx + 1]
+            is_new_story = next_beat.story_id != beat.story_id
+            trailing_gap = gap_story if is_new_story else gap_beat
+        speech_end = cursor + timing.duration_sec
+        slot_dur = timing.duration_sec + trailing_gap
+        slots.append(
+            BeatSlot(
+                beat_index=idx,
+                beat=beat_by_id[beat.beat_id],
+                timing=timing,
+                start_sec=round(cursor, 4),
+                speech_end_sec=round(speech_end, 4),
+                slot_duration_sec=round(slot_dur, 4),
+            )
+        )
+        cursor += slot_dur
+    return slots
+
+
+def group_slots_into_chapters(slots: list[BeatSlot]) -> list[list[BeatSlot]]:
+    """Group ordered beat slots into chapter chunks for per-chapter rendering."""
+    if not slots:
+        return []
+    chapters: list[list[BeatSlot]] = []
+    current: list[BeatSlot] = [slots[0]]
+    for slot in slots[1:]:
+        prev = current[-1]
+        same_story = (
+            slot.beat.story_id is not None
+            and slot.beat.story_id == prev.beat.story_id
+            and prev.beat.section not in {"intro", "outro"}
+            and slot.beat.section not in {"intro", "outro"}
+        )
+        if same_story:
+            current.append(slot)
+        else:
+            chapters.append(current)
+            current = [slot]
+    chapters.append(current)
+    return chapters
+
+
+def _split_caption_cues(
+    text: str, start_sec: float, end_sec: float, max_chars: int = 58
+) -> list[tuple[float, float, str]]:
+    """Split a beat caption into 1-2 balanced SRT cues proportionally by words."""
+    cleaned = _WHITESPACE_RE.sub(" ", text).strip()
+    if not cleaned:
+        return []
+    words = cleaned.split(" ")
+    if len(cleaned) <= max_chars or len(words) <= 4:
+        return [(start_sec, end_sec, cleaned)]
+
+    mid = len(words) // 2
+    chunks = [" ".join(words[:mid]), " ".join(words[mid:])]
+    total_chars = max(1, sum(len(c) for c in chunks))
+    dur = max(0.2, end_sec - start_sec)
+    t0 = start_sec
+    cues: list[tuple[float, float, str]] = []
+    for i, chunk in enumerate(chunks):
+        frac = len(chunk) / total_chars
+        t1 = end_sec if i == len(chunks) - 1 else round(t0 + dur * frac, 3)
+        cues.append((t0, t1, chunk))
+        t0 = t1
+    return cues
+
+
+def export_srt_captions(
+    slots: list[BeatSlot],
+    script: EpisodeScript,
+    output_path: Path,
+    *,
+    timings_report: Optional[TtsTimingsReport] = None,
+) -> Path:
+    """Export synced ``captions.srt`` aligned to Stage 3 WAV durations."""
+    windows_by_beat = (
+        {b.beat_id: b.speech_windows for b in timings_report.beats}
+        if timings_report is not None
+        else {}
+    )
+    entries: list[str] = []
+    cue_num = 1
+
+    for slot in slots:
+        beat = slot.beat
+        if script.language_mode == "hinglish_audio_en_text":
+            caption_text = (beat.on_screen_text or beat.narration).strip()
+        else:
+            caption_text = beat.narration.strip()
+
+        win_list = windows_by_beat.get(beat.beat_id) or []
+        if win_list:
+            c_start = slot.start_sec + win_list[0].start_sec
+            c_end = min(slot.speech_end_sec, slot.start_sec + win_list[-1].end_sec)
+            if c_end <= c_start + 0.15:
+                c_start, c_end = slot.start_sec, slot.speech_end_sec
+        else:
+            c_start, c_end = slot.start_sec, slot.speech_end_sec
+
+        for t0, t1, text in _split_caption_cues(caption_text, c_start, c_end):
+            entries.append(
+                f"{cue_num}\n"
+                f"{_format_srt_timestamp(t0)} --> {_format_srt_timestamp(t1)}\n"
+                f"{text}\n"
+            )
+            cue_num += 1
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text("\n".join(entries), encoding="utf-8")
+    return output_path
+
+
+def split_english_lines(text: str, *, max_words_per_chunk: int = 8) -> list[str]:
+    """Split a beat's English translation into short one-line chunks."""
+    cleaned = _WHITESPACE_RE.sub(" ", text or "").strip()
+    if not cleaned:
+        return []
+
+    raw_clauses = [
+        c.strip() for c in re.split(r"(?<=[.,;:?!—–])\s+", cleaned) if c.strip()
+    ]
+    merged: list[str] = []
+    for clause in raw_clauses:
+        words = clause.split(" ")
+        if len(words) <= max_words_per_chunk:
+            if (
+                merged
+                and len(merged[-1].split(" ")) + len(words) <= max_words_per_chunk
+            ):
+                merged[-1] = f"{merged[-1]} {clause}"
+            elif merged and len(words) <= 2:
+                merged[-1] = f"{merged[-1]} {clause}"
+            else:
+                merged.append(clause)
+        else:
+            # Split long clause evenly into chunks of <= max_words_per_chunk.
+            n_parts = max(
+                2, (len(words) + max_words_per_chunk - 1) // max_words_per_chunk
+            )
+            base_sz, rem = divmod(len(words), n_parts)
+            pos = 0
+            for part_i in range(n_parts):
+                take = base_sz + (1 if part_i < rem else 0)
+                merged.append(" ".join(words[pos : pos + take]))
+                pos += take
+
+    # Avoid splitting immediately between a number and its unit (e.g. "500 billion").
+    _UNIT_WORDS = {
+        "hundred",
+        "thousand",
+        "million",
+        "billion",
+        "trillion",
+        "lakh",
+        "lakhs",
+        "crore",
+        "crores",
+        "percent",
+        "dollar",
+        "dollars",
+        "rupee",
+        "rupees",
+        "gw",
+        "mw",
+        "km",
+    }
+    for i in range(len(merged) - 1):
+        left_w = merged[i].split(" ")
+        right_w = merged[i + 1].split(" ")
+        if (
+            left_w
+            and right_w
+            and (
+                any(ch.isdigit() for ch in left_w[-1])
+                or left_w[-1].lower().strip(",.;:") in _UNIT_WORDS
+            )
+            and right_w[0].lower().strip(",.;:") in _UNIT_WORDS
+        ):
+            left_w.append(right_w.pop(0))
+            if right_w and right_w[0].lower().strip(",.;:") in _UNIT_WORDS:
+                left_w.append(right_w.pop(0))
+            merged[i] = " ".join(left_w)
+            merged[i + 1] = " ".join(right_w)
+    merged = [m for m in merged if m.strip()]
+
+    # Avoid an orphaned 1-2 word tail chunk when it fits or can rebalance cleanly.
+    if len(merged) >= 2 and len(merged[-1].split(" ")) <= 2:
+        comb = f"{merged[-2]} {merged[-1]}".split(" ")
+        if len(comb) <= max_words_per_chunk + 2:
+            merged[-2:] = [" ".join(comb)]
+        else:
+            mid = len(comb) // 2
+            merged[-2:] = [" ".join(comb[:mid]), " ".join(comb[mid:])]
+    return merged
+
+
+def split_english_timings(
+    chunks: list[str], total_dur_sec: float
+) -> list[tuple[str, float]]:
+    """Allocate beat duration across chunks proportionally by word count."""
+    if not chunks:
+        return []
+    if len(chunks) == 1:
+        return [(chunks[0], round(max(0.05, total_dur_sec), 4))]
+
+    weights = [max(1, len(c.split(" "))) for c in chunks]
+    w_sum = sum(weights)
+    timings: list[tuple[str, float]] = []
+    used = 0.0
+    for idx, (chunk, weight) in enumerate(zip(chunks, weights)):
+        if idx == len(chunks) - 1:
+            dur = max(0.05, total_dur_sec - used)
+        else:
+            dur = max(0.25, round(total_dur_sec * (weight / w_sum), 4))
+            used += dur
+        timings.append((chunk, round(dur, 4)))
+    return timings

@@ -5,6 +5,24 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 76] - 2026-12-27 (Add 500-Line Soft Cap, Two-Branch Workflow & Split `src/assembler/` Package)
+- **Feature Added / Modified**:
+  - Added Rule 23 (`~500`-line module soft cap & touch-to-split) and Git Guardrail #2 (two-branch workflow: `main` stable anchor + `dev` leading branch + optional 3rd branch for pure testing) in [`AGENTS.md`](AGENTS.md); created leading branch `dev` from `main`.
+  - Split the `1,762`-line `src/assembler.py` monolith into the modular [`src/assembler/`](src/assembler/) package with backwards-compatible `__init__.py` re-exports and `__main__.py` (`python -m src.assembler`):
+    - `captions.py` (`274` lines): `BeatSlot`, `build_beat_slots`, `group_slots_into_chapters`, SRT export & English line chunking
+    - `audio.py` (`108` lines): `find_background_music`, `mix_episode_audio`
+    - `overlays.py` (`567` lines): Pillow RGBA lower-thirds, split panels, English strips & stat accent bar
+    - `render.py` (`551` lines): encoder selection, motion filters, `render_chapter_segment`, `concat_chapters`
+    - `__init__.py` (`365` lines) + `__main__.py` (`6` lines): `merge_stage_manifests`, `assemble_episode`, `main` & `__all__` re-exports
+  - Updated [`GUIDE.md`](GUIDE.md) Resource Map and archived `[Entry 61]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+  - Verified with `pytest tests/test_assembler.py tests/test_social_export.py tests/test_pipeline.py` (`17 passed, 4 warnings`), `flake8 src\assembler`, `black --check src\assembler`, `python -m src.assembler --help`, and a read-only/temp-dir smoke test against `output/2026-12-27/` audio (`70` beats, `13` chapters, `455.06s`, SRT + real-WAV `mix_episode_audio` OK).
+- **Files Affected**: `AGENTS.md`, `GUIDE.md`, `src/assembler/__init__.py`, `src/assembler/__main__.py`, `src/assembler/captions.py`, `src/assembler/audio.py`, `src/assembler/overlays.py`, `src/assembler/render.py`, deleted `src/assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (zero behavior or import-path changes).
+- **Bugs Fixed**: None (structural refactor reducing largest file from `1,762` lines to `<= 567` lines per submodule).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 75] - 2026-12-27 (Fix Critical Review Bugs #1–#4: Dedup Eligibility, Upload CLI, TTS Cache, Beat Pacing)
 - **Feature Added / Modified**:
   - **#1 Cross-day dedup eligibility & same-URL updates** ([`src/gather.py`](src/gather.py)): Filtered `load_recent_published_stories` to `AND status = 'published'` so unuploaded `selected`/`approved` rows (all 24 existing rows in `logs/run_logs.db`) never suppress coverage; updated `apply_cross_day_dedup` so same-URL articles whose title gains a new update marker (e.g., `verdict`, `arrested`) survive with `is_update=True` even without a new numeric figure.
@@ -187,18 +205,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 
----
-
-## [Entry 61] - 2026-12-26 (Fix QA fps Probe, DB Hygiene Guards & Sync Outdated Docs)
-- **Feature Added / Modified**:
-  - Fixed `_VIDEO_RE` backtracking bug in [`src/qa.py`](src/qa.py) by extracting a dedicated `_FPS_RE` matched on the `Video:` stream line (fixes `fps: 0.0` in `qa_report.json`); added `assert info.fps == 30.0` in [`tests/test_qa.py`](tests/test_qa.py).
-  - Hardened [`src/run_log.py`](src/run_log.py): added header-only `_probe_video_meta` so `chapter_*.mp4` and social Reels populate `duration_sec`/`width`/`height`/`codec`; added social indexing (`social/shorts/*/final.mp4`, `social/posts/*/slide_*.png`, `social/social_queue.json`); added `reconcile_stale_runs` + CLI `reconcile` subcommand; added regression test `test_reconcile_stale_runs_and_social_indexing` in [`tests/test_run_log.py`](tests/test_run_log.py).
-  - Added `a.source_url LIKE 'http%'` filter in `StockCatalog.search_local` ([`src/stock_catalog.py`](src/stock_catalog.py)) with regression assertion in [`tests/test_stock_catalog.py`](tests/test_stock_catalog.py) so unverifiable local-path `Cached Stock` imports can never leak into episodes.
-  - Repaired live SQLite DBs: reconciled stuck `running` row `2026-12-26_9253fa51` as `failed`, re-indexed `output/2026-12-26/` (all video/image/audio rows now have full metadata; `12` Reels, `72` carousel slides, `social_queue.json` indexed), and rejected `6` legacy non-HTTP `Cached Stock` rows (`1–6`) + `1` short-height row (`10`, `1080×508`) in `assets/stock/catalog.db`.
-  - Synced outdated docs ([`GUIDE.md`](GUIDE.md), [`README.md`](README.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), [`docs/architecture.md`](docs/architecture.md), [`docs/README.md`](docs/README.md), [`docs/tasks/nafo_reels_improvement_tasks.md`](docs/tasks/nafo_reels_improvement_tasks.md)) to reflect `nafo_cobalt_redesign`, `english_text`, `skip_intro_card`, `run_logs.db`, `meta_uploader.py`, `.github/workflows/social_publish.yml`, and removal of `output/samples/`.
-  - Archived `[Entry 46]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/qa.py`, `src/run_log.py`, `src/stock_catalog.py`, `tests/test_qa.py`, `tests/test_run_log.py`, `tests/test_stock_catalog.py`, `GUIDE.md`, `README.md`, `docs/CURRENT_STATE.md`, `docs/architecture.md`, `docs/README.md`, `docs/tasks/nafo_reels_improvement_tasks.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `run_log.py` CLI adds `reconcile`; `media_files` now indexes `social_reel`, `social_carousel`, and `social_queue` roles.
-- **Bugs Fixed**: Fixed `qa_report.json` `fps: 0.0` regex bug, missing `chapter_video` duration/dims in `media_files`, unindexed `social/` artifacts, stale `running` pipeline run row, and unverifiable legacy `Cached Stock` local-path eligibility in `catalog.db`.
-- **Breaking Changes**: None.
 

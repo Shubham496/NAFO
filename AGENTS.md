@@ -46,6 +46,7 @@
 20. **Proactive Context Window Warning (60–70% Threshold)**: Monitor session length and proactively inform the user when your context window reaches ~60–70% capacity, advising them to start a new chat (or compact) before continuing long multi-slice work.
 21. **Fix Once, Never Regress (Persistent Issue Prevention)**: Whenever a bug, failure mode, or system issue is discovered and fixed during *any* chat, lock the lesson in permanently so it cannot recur in future chats: (a) add or update a regression test in `tests/` when the issue is code-testable, (b) document the root cause and fix under `Bugs Fixed` in `Changes_logs.md`, and (c) record any durable constraint, workaround, or pitfall in `docs/CURRENT_STATE.md` (or as a rule in `AGENTS.md` if it governs agent behavior). Before modifying related modules in later chats, review those recorded fixes and avoid reverting or reintroducing them.
 22. **Mandatory Pre-Handoff AI Video Review (Lowest-Token Strategy)**: From now on, every generated video must be visually reviewed by the agent **before** reporting it as ready to the user. Use the lowest-token complete strategy: (a) extract beat-level keyframe **contact sheets** via `ffmpeg` (1 mid-beat frame per beat + key transition boundaries) and inspect them plus `thumbnail.png` and `qa_report.json` via `read_file` (~80–95% fewer visual tokens than 1 FPS full video); (b) **never** watch all `chapter_*.mp4` parts separately for a full first pass (same summed duration as `final.mp4`, extra per-call overhead, and no audio stream — watching `final.mp4` once is cheaper than all parts combined); (c) use an individual `chapter_XX.mp4` clip **only** for targeted re-review after regenerating that single chapter; and (d) spot-check audio (`read_file` on `narration_full.wav` or flagged `beat_XX.wav` files) whenever pronunciation, sync, or clipping needs ear verification.
+23. **~500-Line Module Soft Cap & Touch-to-Split**: Keep Python modules focused on one concern (~400–500 lines soft cap). Do **not** append new unrelated features or checks to a `1,000+` line file — when touching a bloated module for non-trivial work, split one module per slice into a sibling package with `__init__.py` re-exports (and `__main__.py` if runnable via `python -m`) so existing imports, CLI commands, and tests stay compatible.
 
 ---
 
@@ -54,7 +55,8 @@
 > [!CAUTION]
 > **REPOSITORY & PUBLISHING GUARDRAILS**:
 > 1. **Git Push Restriction**: AI agents must **NEVER** execute `git push` automatically. Stage and commit locally with conventional commit messages (`feat:`, `fix:`, `docs:`, `chore:`) when code/docs slices are verified, leaving pushes to the human owner.
-> 2. **YouTube Publishing Gate**: Automated pipelines may prepare drafts, metadata, thumbnails, or **private/scheduled** uploads (when explicitly configured), but **must never auto-publish publicly** without passing the human QA checkpoint.
+> 2. **Two-Branch Workflow**: Keep `main` as the stable, revert-safe anchor and do active development on the leading branch `dev` (merged into `main` only after verification). Create a temporary third branch only when needed for pure testing/experiments.
+> 3. **YouTube Publishing Gate**: Automated pipelines may prepare drafts, metadata, thumbnails, or **private/scheduled** uploads (when explicitly configured), but **must never auto-publish publicly** without passing the human QA checkpoint.
 
 ---
 

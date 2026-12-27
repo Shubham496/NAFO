@@ -100,7 +100,13 @@ TubeProject/
 │   ├── visuals.py                   # Stage 4: Strict relevance stock resolver (filename/India-US guards) & fail-closed cards
 │   ├── cards.py                     # Stage 4: Pillow cobalt/navy cards (adaptive compact sizing with english_text)
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
-│   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, card hard-cuts, full-sentence english_text box, limiter & final.mp4
+│   ├── assembler/                   # Stage 5 package: ffmpeg Ken Burns, overlays, ducking, SRT & final.mp4
+│   │   ├── __init__.py              # Facade: merge_stage_manifests, assemble_episode, main & re-exports
+│   │   ├── __main__.py              # `python -m src.assembler` CLI entrypoint
+│   │   ├── captions.py              # BeatSlot, chapter grouping, SRT & English line chunking
+│   │   ├── audio.py                 # Background music lookup, ducking & -14 LUFS loudnorm
+│   │   ├── overlays.py              # Pillow lower-thirds, split panels & English caption strips
+│   │   └── render.py                # Encoder probe, motion filters, chapter render & concat
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks

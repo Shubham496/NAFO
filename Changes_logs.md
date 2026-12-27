@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 88] - 2026-12-28 (Hinglish Karaoke Word-Timestamp Alignment — Task T-D1)
+- **Feature Added / Modified**:
+  - Added [`src/caption_timing.py`](src/caption_timing.py) providing `WhisperWord`, `WordTiming`, `KaraokeChunk`, `normalize_caption_token`, `proportional_word_timings`, `align_whisper_words`, `chunk_karaoke_words`, optional lazy-imported `transcribe_words_faster_whisper`, and `compute_beat_karaoke_timings`.
+  - Uses optional `faster-whisper` word timestamps (language `hi`) aligned monotonically via `SequenceMatcher` + fuzzy token matching inside `replace` spans; interpolates unmatched tokens and falls back deterministically to length-weighted proportional timing across measured RMS `speech_windows` (chunked into balanced 2–4 word chunks avoiding 1-word tails).
+  - Wired `build_episode_karaoke_timings` into [`src/assembler/captions.py`](src/assembler/captions.py) and re-exported it from [`src/assembler/__init__.py`](src/assembler/__init__.py) (existing `export_srt_captions` behavior preserved unchanged).
+  - Added 8 unit tests in [`tests/test_caption_timing.py`](tests/test_caption_timing.py) covering the committed `tests/fixtures/beat_01.wav` fallback, fake Whisper exact/fuzzy alignment + interpolation, 2–4 word chunking, graceful missing-Whisper fallback, and episode slot offsetting.
+  - Updated [`GUIDE.md`](GUIDE.md), marked **T-D1** `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 73]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/caption_timing.py`, `src/assembler/captions.py`, `src/assembler/__init__.py`, `tests/test_caption_timing.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New standalone `src/caption_timing.py` module and `build_episode_karaoke_timings` helper (`faster-whisper` remains strictly optional).
+- **Bugs Fixed**: None (new capability completing the final pending item in `docs/ROADMAP.md`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 87] - 2026-12-28 (Raise `max_beats_per_story` to `8` — Task 9.5)
 - **Feature Added / Modified**:
   - Per owner decision (**Task 9.5**), raised `scripting.max_beats_per_story` from `7` to `8` in [`config/channel.yaml`](config/channel.yaml) so `12`-story episodes with `10–18 word` beats (`beat_max_sec: 5.5s`) can reach `~7.5–9.1 min` toward `target_duration_minutes: 9.0`.
@@ -202,18 +216,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Breaking Changes**: None.
 
 ---
-
-## [Entry 73] - 2026-12-27 (Cross-Day Story Dedup & Tightened Trends Filtering — Tasks 8.1 & 8.2)
-- **Feature Added / Modified**:
-  - **Task 8.1**: Added `StoryItem.is_update: bool = False` in [`src/schemas.py`](src/schemas.py), `cross_day_dedup_enabled: true` / `cross_day_dedup_days: 5` in [`config/sources.yaml`](config/sources.yaml) and `SourceFiltering` ([`src/config_loader.py`](src/config_loader.py)), plus `load_recent_published_stories` and `apply_cross_day_dedup` in [`src/gather.py`](src/gather.py) to skip unchanged repeats from `logs/run_logs.db` `published_stories` (`episode_date < target_date`, avoiding self-dedup on same-day reruns) while keeping follow-ups with new numbers/status markers flagged `is_update=True`.
-  - Updated [`src/uploader.py`](src/uploader.py) to mark `published_stories` rows `status='published'` with `youtube_video_id` after a successful (non-dry-run) upload (wrapped in a safe warning fallback so local SQLite errors never hide an uploaded video). Guarded `ON CONFLICT` in [`src/run_log.py`](src/run_log.py) so later default re-registration cannot downgrade `status='published'` back to `'approved'`.
-  - **Task 8.2**: Added `require_latin_script: true`, trend-specific `blocked_keywords` (`dream11`, `fantasy cricket`, `playing xi`, `match prediction`, `happybirthday`, `happy birthday`, etc.), and `blocked_domains` (`panchjanya.com`, `organiser.org`, `khelnow.com`, `dream11.com`, etc.) in [`config/sources.yaml`](config/sources.yaml) / `TrendsConfig` ([`src/config_loader.py`](src/config_loader.py)). Added `_is_mostly_non_latin` and `_is_blocked_domain` (checking both URL host and Google News `source_name` for `news.google.com` redirect links) in [`src/gather.py`](src/gather.py).
-  - Added regression tests in [`tests/test_gather.py`](tests/test_gather.py), [`tests/test_uploader.py`](tests/test_uploader.py), and [`tests/test_run_log.py`](tests/test_run_log.py) (`31 passed`, `flake8` & `black --check` clean); smoke-tested against `output/2026-12-27/stories.raw.json` + `logs/run_logs.db`.
-  - Archived `[Entry 58]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `config/sources.yaml`, `src/config_loader.py`, `src/schemas.py`, `src/gather.py`, `src/uploader.py`, `src/run_log.py`, `tests/test_gather.py`, `tests/test_uploader.py`, `tests/test_run_log.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `StoryItem` adds optional `is_update: bool = False`; `SourceFiltering` adds `cross_day_dedup_enabled` / `cross_day_dedup_days`; `TrendsConfig` adds `require_latin_script`, `blocked_keywords`, and `blocked_domains`.
-- **Bugs Fixed**: Blocked Devanagari trend/opinion items (`Panchjanya`), `news.google.com` fantasy-sports predictions (`Khel Now` / `Dream11`), and celebrity birthday hashtag false-positive matches (`#HappyBirthdaySalmanKhan` splitting onto `"happy"` + `"birthday"` inside unrelated business stories); prevented `register_episode_stories` from downgrading `published` rows back to `approved`.
-- **Breaking Changes**: None.
 
 ---
 

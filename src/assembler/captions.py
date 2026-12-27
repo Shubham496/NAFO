@@ -8,6 +8,11 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.caption_timing import (
+    KaraokeChunk,
+    WhisperTranscriber,
+    compute_beat_karaoke_timings,
+)
 from src.config_loader import AppConfig
 from src.schemas import BeatTiming, EpisodeManifest, EpisodeScript, ScriptBeat
 from src.tts import TtsTimingsReport
@@ -272,3 +277,56 @@ def split_english_timings(
             used += dur
         timings.append((chunk, round(dur, 4)))
     return timings
+
+
+def build_episode_karaoke_timings(
+    slots: list[BeatSlot],
+    *,
+    timings_report: Optional[TtsTimingsReport] = None,
+    use_whisper: bool = True,
+    language: str = "hi",
+    whisper_transcriber: Optional[WhisperTranscriber] = None,
+) -> dict[str, list[KaraokeChunk]]:
+    """Build episode-offset 2–4 word karaoke chunks for every beat slot."""
+    windows_by_beat = (
+        {b.beat_id: b.speech_windows for b in timings_report.beats}
+        if timings_report is not None
+        else {}
+    )
+    out: dict[str, list[KaraokeChunk]] = {}
+    for slot in slots:
+        beat = slot.beat
+        caption_src = (beat.caption_text or beat.narration).strip()
+        wav_path = Path(slot.timing.audio_path) if slot.timing.audio_path else None
+        raw_chunks, _method = compute_beat_karaoke_timings(
+            caption_src,
+            wav_path,
+            slot.timing.duration_sec,
+            speech_windows=windows_by_beat.get(beat.beat_id),
+            use_whisper=use_whisper,
+            language=language,
+            whisper_transcriber=whisper_transcriber,
+        )
+        shifted: list[KaraokeChunk] = []
+        offset = slot.start_sec
+        for chunk in raw_chunks:
+            shifted_words = [
+                wt.model_copy(
+                    update={
+                        "start_sec": round(offset + wt.start_sec, 4),
+                        "end_sec": round(offset + wt.end_sec, 4),
+                    }
+                )
+                for wt in chunk.word_timings
+            ]
+            shifted.append(
+                chunk.model_copy(
+                    update={
+                        "start_sec": round(offset + chunk.start_sec, 4),
+                        "end_sec": round(offset + chunk.end_sec, 4),
+                        "word_timings": shifted_words,
+                    }
+                )
+            )
+        out[beat.beat_id] = shifted
+    return out

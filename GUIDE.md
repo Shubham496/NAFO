@@ -88,7 +88,7 @@ TubeProject/
 │   ├── research/                    # Competitor reviews & strategy notes
 │   └── archive/                     # Archived root pointer stubs
 │
-├── src/                             # Application source code (20 Python modules)
+├── src/                             # Application source code (21 Python modules/packages)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── theme/                         # Theme palettes, font stack resolver & NAFO brand asset package
@@ -124,6 +124,7 @@ TubeProject/
 │   │   └── resolver.py              # Local-first resolution, Vision QA gating, card fallback & visuals.json
 │   ├── cards.py                     # Stage 4: Pillow cobalt/navy cards (adaptive compact sizing with english_text)
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
+│   ├── caption_timing.py            # Optional faster-whisper Hinglish karaoke alignment + fallback
 │   ├── assembler/                   # Stage 5 package: ffmpeg Ken Burns, overlays, ducking, SRT & final.mp4
 │   │   ├── __init__.py              # Facade: merge_stage_manifests, assemble_episode, main & re-exports
 │   │   ├── __main__.py              # `python -m src.assembler` CLI entrypoint

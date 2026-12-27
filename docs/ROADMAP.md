@@ -62,7 +62,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **T-C4**: Update `docs/architecture.md` schemas and flow diagram after C1–C3.
 
 ### Phase D: Caption Sync
-- [ ] **T-D1**: Implement `faster-whisper` word-timestamp alignment (with proportional speech-window fallback) for Hinglish karaoke captions.
+- [x] **T-D1**: Implement `faster-whisper` word-timestamp alignment (with proportional speech-window fallback) for Hinglish karaoke captions (`src/caption_timing.py` + `build_episode_karaoke_timings` in `src/assembler/`).
 
 ### Phase E: Config & Test Infrastructure
 - [x] **T-E1**: Move model names into config (`config/channel.yaml` or `config/models.yaml`) and replace hardcoded strings.

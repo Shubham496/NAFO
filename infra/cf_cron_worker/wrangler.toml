@@ -9,10 +9,9 @@ GITHUB_WORKFLOW = "social_publish.yml"
 GITHUB_REF = "main"
 QUEUE_KEY = "queues/social_queue.json"
 
-# Bind your R2 bucket in Cloudflare Dashboard (or uncomment below for CLI deploy):
-# [[r2_buckets]]
-# binding = "QUEUE_BUCKET"
-# bucket_name = "your-r2-bucket-name"
+[[r2_buckets]]
+binding = "QUEUE_BUCKET"
+bucket_name = "nafo-cloudfair-bucket"
 
 [triggers]
 crons = ["*/15 * * * *"]

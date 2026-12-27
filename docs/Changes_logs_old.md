@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 71] - 2026-12-27 (Cloudflare Worker R2 Smart Due-Item Check)
+- **Feature Added / Modified**:
+  - Updated [`infra/cf_cron_worker/worker.js`](infra/cf_cron_worker/worker.js), [`wrangler.toml`](infra/cf_cron_worker/wrangler.toml), and [`README.md`](infra/cf_cron_worker/README.md) so the Worker checks `queues/social_queue.json` via R2 binding `QUEUE_BUCKET` (or optional `QUEUE_PUBLIC_URL` fallback) before calling GitHub Actions.
+  - When `0` items are `queued` and due (`scheduled_at_utc <= now`), the Worker skips the `workflow_dispatch` call completely (`0` idle GitHub Actions minutes burned overnight or after the queue finishes); if neither binding nor URL is configured, it falls back to dispatching unconditionally.
+  - Verified JavaScript syntax with `node --check infra/cf_cron_worker/worker.js` (`JS syntax OK`).
+  - Archived `[Entry 56]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `infra/cf_cron_worker/worker.js`, `infra/cf_cron_worker/wrangler.toml`, `infra/cf_cron_worker/README.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (Worker skips empty/future ticks when `QUEUE_BUCKET` R2 binding is attached in Cloudflare Dashboard).
+- **Bugs Fixed**: Avoided burning idle GitHub Actions minutes on private repos when no Instagram items are due.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 70] - 2026-12-27 (Cloudflare Worker Cron Trigger for Instagram `publish-due`)
 - **Feature Added / Modified**:
   - Added zero-dependency Cloudflare Worker cron trigger under [`infra/cf_cron_worker/`](infra/cf_cron_worker/) (`worker.js`, `wrangler.toml`, `README.md`) to fire every 15 minutes (`*/15 * * * *`) and dispatch `.github/workflows/social_publish.yml` via the GitHub Actions `workflow_dispatch` API, bypassing GitHub's unreliable `schedule` cron.

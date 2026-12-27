@@ -5,6 +5,22 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 86] - 2026-12-28 (Split Remaining `>1,000`-Line Modules into Focused Packages — Task 9.3)
+- **Feature Added / Modified**:
+  - Completed `AGENTS.md` Rule 23 touch-to-split across the remaining 5 monoliths with backwards-compatible `__init__.py` re-exports and `__main__.py` entrypoints (zero behavior changes):
+    - `src/run_log.py` -> [`src/run_log/`](src/run_log/) (`schema.py`, `media.py`, `stories.py`, `db.py`, `cli.py`, `__init__.py`, `__main__.py`) — commit `561e8eb`.
+    - `src/theme.py` -> [`src/theme/`](src/theme/) (`models.py`, `brand.py`, `preview_card.py`, `samples.py`, `__init__.py`, `__main__.py`; fixed `_default_project_root()` parent depth for package location) — commit `7924f80`.
+    - `src/scriptwriter.py` -> [`src/scriptwriter/`](src/scriptwriter/) (`models.py`, `prompts.py`, `validation.py`, `generation.py`, `review.py`, `__init__.py`, `__main__.py`) — commit `4163f0f`.
+    - `src/tts.py` -> [`src/tts/`](src/tts/) (`models.py`, `synthesis.py`, `splitting.py`, `cache.py`, `__init__.py`, `__main__.py`) — commit `f715d59`.
+    - `src/pipeline.py` -> [`src/pipeline/`](src/pipeline/) (`stages.py`, `cli.py`, `__init__.py`, `__main__.py`; preserves `monkeypatch.setattr("src.pipeline.load_config", ...)` compatibility).
+  - Updated [`GUIDE.md`](GUIDE.md), [`docs/ROADMAP.md`](docs/ROADMAP.md) (`Task 9.3` marked `[x]`), and archived `[Entry 71]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/run_log/*`, `src/theme/*`, `src/scriptwriter/*`, `src/tts/*`, `src/pipeline/*` (deleted original single-file monoliths), `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (all `from src.<mod> import ...` and `python -m src.<mod>` interfaces preserved).
+- **Bugs Fixed**: None (structural refactor removing all remaining `>1,000`-line Python modules).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 85] - 2026-12-28 (Beat `start_sec`, Committed Fixtures, Output Cleanup & `social`/`qa` Concurrency — Tasks 8.6, T-E2, T-F3, 9.6)
 - **Feature Added / Modified**:
   - **Task 8.6**: Added optional `start_sec: Optional[float] = Field(default=None, ge=0.0)` to `BeatTiming` ([`src/schemas.py`](src/schemas.py)) and populated gap-aware `start_sec` per beat in `assemble_episode` / preserved it in `merge_stage_manifests` ([`src/assembler/__init__.py`](src/assembler/__init__.py)).
@@ -199,19 +215,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/run_log.py`, `tests/test_run_log.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `GUIDE.md`, `AGENTS.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `logs/run_logs.db` adds `published_stories` table (4 normalized tables total); `src/run_log.py` CLI adds `stories` subcommand.
 - **Bugs Fixed**: None (data-hygiene/tracking capability added; pipeline-level trends filtering, auto-`english_text`, Hinglish retry, cross-day dedup filtering, and stat-vs-narration QA checks logged in Phase 8 of `docs/ROADMAP.md`).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 71] - 2026-12-27 (Cloudflare Worker R2 Smart Due-Item Check)
-- **Feature Added / Modified**:
-  - Updated [`infra/cf_cron_worker/worker.js`](infra/cf_cron_worker/worker.js), [`wrangler.toml`](infra/cf_cron_worker/wrangler.toml), and [`README.md`](infra/cf_cron_worker/README.md) so the Worker checks `queues/social_queue.json` via R2 binding `QUEUE_BUCKET` (or optional `QUEUE_PUBLIC_URL` fallback) before calling GitHub Actions.
-  - When `0` items are `queued` and due (`scheduled_at_utc <= now`), the Worker skips the `workflow_dispatch` call completely (`0` idle GitHub Actions minutes burned overnight or after the queue finishes); if neither binding nor URL is configured, it falls back to dispatching unconditionally.
-  - Verified JavaScript syntax with `node --check infra/cf_cron_worker/worker.js` (`JS syntax OK`).
-  - Archived `[Entry 56]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `infra/cf_cron_worker/worker.js`, `infra/cf_cron_worker/wrangler.toml`, `infra/cf_cron_worker/README.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (Worker skips empty/future ticks when `QUEUE_BUCKET` R2 binding is attached in Cloudflare Dashboard).
-- **Bugs Fixed**: Avoided burning idle GitHub Actions minutes on private repos when no Instagram items are due.
 - **Breaking Changes**: None.
 
 

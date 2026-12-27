@@ -91,12 +91,31 @@ TubeProject/
 ├── src/                             # Application source code (20 Python modules)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
-│   ├── theme.py                     # Theme palettes, font stack resolver & NAFO brand asset generator
+│   ├── theme/                         # Theme palettes, font stack resolver & NAFO brand asset package
+│   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
+│   │   ├── __main__.py              # `python -m src.theme` CLI entrypoint
+│   │   ├── models.py                # Palette/font models, WCAG helpers & config loading
+│   │   ├── brand.py                 # Logos, badges, 16:9/9:16 frames & generate_brand_assets
+│   │   ├── preview_card.py          # Single-preset swatch preview card renderer
+│   │   └── samples.py               # Multi-preset sample frames & comparison grid
 │   ├── schemas.py                   # Core Pydantic stage contracts (stories, script + english_text, manifest)
 │   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
-│   ├── scriptwriter.py              # Stage 2: Fact-grounded batched script & metadata generation
-│   ├── tts.py                       # Stage 3: Pronunciation pass + Gemini TTS + ffprobe durations
+│   ├── scriptwriter/                  # Stage 2 package: fact-grounded script & metadata generation
+│   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
+│   │   ├── __main__.py              # `python -m src.scriptwriter` CLI entrypoint
+│   │   ├── models.py                # Draft/metadata models & Hinglish regex constants
+│   │   ├── prompts.py               # Pronunciation, story selection, pacing & prompt builders
+│   │   ├── validation.py            # Hinglish/hook validators, assembly & metadata builder
+│   │   ├── generation.py            # Gemini structured calls, batching & Hinglish retry
+│   │   └── review.py                # Human QA verification, editing & approval gate
+│   ├── tts/                           # Stage 3 package: pronunciation, Gemini TTS & DP splitting
+│   │   ├── __init__.py              # Facade: generate_tts_for_episode, main & re-exports
+│   │   ├── __main__.py              # `python -m src.tts` CLI entrypoint
+│   │   ├── models.py                # Timing models, voice resolution & model fallback chain
+│   │   ├── synthesis.py             # Gemini TTS client, PCM/WAV helpers & fallback synthesis
+│   │   ├── splitting.py             # RMS windows, DP silence splitting & beat concat
+│   │   └── cache.py                 # Versioned per-beat TTS audio fingerprint cache
 │   ├── visuals/                       # Stage 4 package: strict relevance stock resolver & fail-closed cards
 │   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
 │   │   ├── __main__.py              # `python -m src.visuals` CLI entrypoint
@@ -115,11 +134,22 @@ TubeProject/
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
-│   ├── run_log.py                   # SQLite run, timing & media_files log (logs/run_logs.db)
-│   ├── run_state.py                 # Per-episode run.json state, failure policy & resume helpers
+│   ├── run_log/                       # SQLite run, timing & media_files log package (logs/run_logs.db)
+│   │   ├── __init__.py              # Facade: RunLogDB, CLI & schema re-exports
+│   │   ├── __main__.py              # `python -m src.run_log` CLI entrypoint
+│   │   ├── schema.py                # DDL, constants & media metadata probing helpers
+│   │   ├── media.py                 # media_files upsert & episode indexing mixin
+│   │   ├── stories.py               # published_stories dedup & attribution query mixin
+│   │   ├── db.py                    # Core RunLogDB runs & activity_logs wrapper
+│   │   └── cli.py                   # CLI parser & subcommands
+│   ├── run_state.py                 # Per-episode run.json state, failure policy, resume & cleanup
 │   ├── uploader.py                  # Stage 6: YouTube Data API v3 private/scheduled uploader
 │   ├── meta_uploader.py             # Stage 6: Meta Graph API Instagram Reels/carousel scheduler
-│   └── pipeline.py                  # CLI orchestrator, stage runner & auto-log integration
+│   └── pipeline/                      # Stage 6 package: CLI orchestrator & stage runner
+│       ├── __init__.py              # Facade: run_pipeline & public/test re-exports
+│       ├── __main__.py              # `python -m src.pipeline` CLI entrypoint
+│       ├── stages.py                # Stage runners & concurrent pair execution
+│       └── cli.py                   # Argument parser, cleanup & main()
 │
 ├── logs/                            # Local SQLite execution & media index [GIT-IGNORED]
 │   └── run_logs.db                  # pipeline_runs, activity_logs, media_files, published_stories + summary views

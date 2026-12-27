@@ -18,7 +18,7 @@ scripting:
     - "gemini-3.1-flash-lite"
   max_beats_per_short: 4
   min_beats_per_story: 6
-  max_beats_per_story: 7
+  max_beats_per_story: 8
   target_duration_minutes: 9.0 # Production target: ~8-10 min (slightly shorter/longer OK)
   test_min_beats_per_story: 2
   test_max_beats_per_story: 4

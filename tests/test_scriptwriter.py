@@ -482,7 +482,7 @@ def test_scriptwriter_prompt_supports_production_and_test_duration_modes(
     stories = _sample_stories()
 
     prod_prompt = build_scriptwriter_prompt(stories, cfg, mode="production")
-    assert "6-7 beats per story" in prod_prompt
+    assert "6-8 beats per story" in prod_prompt
     assert "8-10 min target" in prod_prompt
     assert "switch to a different, distinct `visual_query`" in prod_prompt
 
@@ -611,10 +611,10 @@ def test_production_duration_target_and_expansion_check(tmp_path: Path) -> None:
     cfg = _make_app_config(tmp_path)
     assert cfg.channel.channel.stories_per_episode == 12
     assert cfg.channel.scripting.min_beats_per_story == 6
-    assert cfg.channel.scripting.max_beats_per_story == 7
+    assert cfg.channel.scripting.max_beats_per_story == 8
 
     prompt = build_scriptwriter_prompt(_sample_stories(), cfg, mode="production")
-    assert "6-7 beats per story" in prompt
+    assert "6-8 beats per story" in prompt
     assert "10-18 words (~3-5.5s spoken)" in prompt
     assert "18-26 words" not in prompt
 

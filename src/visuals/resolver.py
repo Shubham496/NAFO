@@ -81,13 +81,14 @@ def _passes_visual_qa(
     enable_qa: bool,
     enable_vision_qa: bool,
     vision_checker: Optional[VisionQaFn],
+    query_override: Optional[str] = None,
 ) -> bool:
     """Run Task 4.3 QA on a candidate image and mark failures rejected."""
     if not enable_qa:
         return True
     verdict = run_visual_qa(
         image_path,
-        query=beat.visual_query,
+        query=query_override or beat.visual_query,
         on_screen_text=(
             f"{beat.chapter_title or ''} — {beat.on_screen_text or ''}".strip(" —")
         ),
@@ -161,9 +162,10 @@ def resolve_stock_image_for_beat(
     vision_checker: Optional[VisionQaFn] = None,
     rate_limited_providers: Optional[set[str]] = None,
     story_used_ids: Optional[set[int]] = None,
+    same_story_assets: Optional[list[VisualAsset]] = None,
     max_workers: int = DEFAULT_STOCK_FETCH_WORKERS,
 ) -> VisualAsset:
-    """Resolve one ``stock_photo`` beat with story-switching, relevance & QA."""
+    """Resolve one photo-eligible beat with story-switching, relevance & QA."""
     category = infer_stock_category(beat)
     vis_cfg = cfg.channel.visuals
     limited = rate_limited_providers if rate_limited_providers is not None else set()
@@ -203,6 +205,7 @@ def resolve_stock_image_for_beat(
                 enable_qa=enable_qa,
                 enable_vision_qa=enable_vision_qa,
                 vision_checker=vision_checker,
+                query_override=effective_query,
             ):
                 continue
             catalog.mark_used(chosen_rec.id)
@@ -281,7 +284,7 @@ def resolve_stock_image_for_beat(
         try:
             target = catalog.target_path(
                 category,
-                beat.visual_query,
+                effective_query,
                 cand.width,
                 cand.height,
                 cand.provider,
@@ -312,7 +315,7 @@ def resolve_stock_image_for_beat(
                 height=real_h,
                 tags=cand.tags,
                 description=cand.description or cand.title or cand.tags,
-                query=beat.visual_query,
+                query=effective_query,
                 license_name=cand.license_name,
                 source_url=cand.source_url,
             )
@@ -326,6 +329,7 @@ def resolve_stock_image_for_beat(
                 enable_qa=enable_qa,
                 enable_vision_qa=enable_vision_qa,
                 vision_checker=vision_checker,
+                query_override=effective_query,
             ):
                 continue
             catalog.mark_used(rec.id)
@@ -377,6 +381,7 @@ def resolve_stock_image_for_beat(
             enable_qa=enable_qa,
             enable_vision_qa=enable_vision_qa,
             vision_checker=vision_checker,
+            query_override=effective_query,
         ):
             continue
         catalog.mark_used(chosen_rec.id)
@@ -393,6 +398,24 @@ def resolve_stock_image_for_beat(
             catalog_asset_id=chosen_rec.id,
             story_source_url=beat.source_url,
         )
+
+    # Step 3.5 (Task 8.4): Reuse a verified photo from the same story before
+    # falling back to a plain text-only card (alternating if multiple exist).
+    if same_story_assets:
+        verified_same = [
+            a
+            for a in same_story_assets
+            if a.provider != "local_card" and Path(a.local_path).is_file()
+        ]
+        if verified_same:
+            # Prefer a photo other than the immediately preceding beat when possible.
+            chosen = verified_same[-2] if len(verified_same) >= 2 else verified_same[-1]
+            return chosen.model_copy(
+                update={
+                    "beat_id": beat.beat_id,
+                    "story_source_url": beat.source_url,
+                }
+            )
 
     # Step 4: No compatible stock photo available -> defer safely to branded card.
     w = 1920 if aspect == "16x9" else 1080
@@ -440,6 +463,7 @@ def resolve_visuals_for_episode(
     resolved_stock_root = stock_root or (cfg.project_root / "assets" / "stock")
     episode_used_ids: set[int] = set()
     story_used_by_id: dict[str, set[int]] = {}
+    story_verified_by_id: dict[str, list[VisualAsset]] = {}
     rate_limited_providers: set[str] = set()
     assets: list[VisualAsset] = []
 
@@ -448,10 +472,16 @@ def resolve_visuals_for_episode(
     try:
         with StockCatalog(resolved_stock_root) as catalog:
             for beat in script.beats:
-                wants_photo = beat.visual_type == "stock_photo"
+                # Keep full-screen cards for hero stat_card callouts and intro/outro;
+                # prefer photo-backed beats for all other story/context beats.
+                wants_photo = beat.visual_type != "stat_card" and beat.section in {
+                    "story",
+                    "context",
+                }
                 if wants_photo:
                     story_key = beat.story_id or beat.beat_id
                     story_seen = story_used_by_id.setdefault(story_key, set())
+                    story_verified = story_verified_by_id.setdefault(story_key, [])
                     asset = resolve_stock_image_for_beat(
                         beat,
                         catalog,
@@ -467,6 +497,7 @@ def resolve_visuals_for_episode(
                         vision_checker=vision_checker,
                         rate_limited_providers=rate_limited_providers,
                         story_used_ids=story_seen,
+                        same_story_assets=story_verified,
                         max_workers=max_workers,
                     )
                     if asset.provider == "local_card":
@@ -477,6 +508,8 @@ def resolve_visuals_for_episode(
                             cfg,
                         )
                         asset = asset.model_copy(update={"width": cw, "height": ch})
+                    else:
+                        story_verified.append(asset)
                 else:
                     card_path = visuals_dir / f"{beat.beat_id}.png"
                     card_w, card_h = render_beat_card(

@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 84] - 2026-12-27 (Prefer Photo-Backed Beats & Same-Story Verified Photo Reuse — Task 8.4)
+- **Feature Added / Modified**:
+  - Updated `resolve_visuals_for_episode` in [`src/visuals/resolver.py`](src/visuals/resolver.py) so all non-`stat_card` beats in `story`/`context` sections attempt photo resolution (keeping full-screen graphics strictly for hero `stat_card` callouts and `intro`/`outro` chapter cards).
+  - Added Step 3.5 same-story verified photo reuse (`same_story_assets` parameter on `resolve_stock_image_for_beat`, tracked via `story_verified_by_id` in `resolve_visuals_for_episode`): when fresh/cross-story matches fail for a beat, it reuses an already-approved photo from the **same story** (alternating when `>=2` exist) before falling back to a plain text-only `local_card`, while unrelated stories with zero verified photos still fail closed to `local_card`.
+  - Fixed `effective_query` forwarding in `_passes_visual_qa` (`query_override`), `catalog.target_path`, and `catalog.register_asset` inside [`src/visuals/resolver.py`](src/visuals/resolver.py) so non-`stock_photo` beats (`headline_card`/`quote_card`) never pass empty queries to Vision QA or slug generation.
+  - Updated Rule 4 in `build_scriptwriter_prompt` ([`src/scriptwriter.py`](src/scriptwriter.py)) to prefer `stock_photo` for context beats and reserve full-screen cards for numeric `stat_card` callouts (preserving non-numeric `stat_card` -> `headline_card` downgrade).
+  - Added regression test `test_prefers_same_story_verified_photo_over_text_cards_keeps_stat_and_outro` in [`tests/test_visuals.py`](tests/test_visuals.py) (`45 passed, 6 warnings in 5.31s`, `flake8` & `black --check` clean).
+  - Marked Task 8.4 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 69]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/visuals/resolver.py`, `src/scriptwriter.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `resolve_stock_image_for_beat` accepts optional `same_story_assets: Optional[list[VisualAsset]] = None`; `_passes_visual_qa` accepts optional `query_override: Optional[str] = None`.
+- **Bugs Fixed**: Prevented empty-query slugs/Vision QA inputs when resolving photos for `headline_card`/`quote_card` beats, and avoided unnecessary plain text-only card fallbacks inside photo-backed stories.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 83] - 2026-12-27 (Parse Spelled-Out English Numbers in `stat_card` QA Check)
 - **Feature Added / Modified**:
   - Added `_WORD_UNITS`, `_WORD_TENS`, and `_extract_word_numbers` in [`src/qa.py`](src/qa.py) called by `_extract_normalized_numbers` so spelled-out English numbers (compounds like `twenty-five`/`seventy-three`, `hundred` forms, `'point'` decimals like `forty point five` -> `40.5`, and `round-the-clock` -> `24`) match numeric `stat_card` values without masking genuine mismatches.
@@ -194,19 +209,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `infra/cf_cron_worker/worker.js`, `infra/cf_cron_worker/wrangler.toml`, `infra/cf_cron_worker/README.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None (deployment helper added; existing `social_publish.yml` unchanged until Worker is verified live).
 - **Bugs Fixed**: Addresses dropped/delayed GitHub Actions `*/15` scheduled runs that left Instagram Reels/Carousels overdue while Facebook native scheduling posted on time.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 69] - 2026-12-27 (Meta Queue Per-Item Save Durability & `--max-per-run` Cap)
-- **Feature Added / Modified**:
-  - Updated `publish_due_items` in [`src/meta_uploader.py`](src/meta_uploader.py) to persist the Cloudflare R2 queue (`r2.save_queue`) immediately after **each** item publishes or fails instead of only once at the end of the batch, so a runner timeout or mid-batch crash never causes already-published Instagram Reels/Carousels to be re-published.
-  - Added optional `max_per_run: Optional[int] = None` parameter and `--max-per-run` CLI flag to `publish-due` for paced catch-up runs when recovering from delayed cron triggers.
-  - Added `test_publish_due_items_saves_per_item_and_respects_max_per_run` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) (`8 passed`, `flake8` & `black --check` clean).
-  - Archived `[Entry 54]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader.py`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Optional `--max-per-run` CLI flag added to `python -m src.meta_uploader publish-due` (default unlimited).
-- **Bugs Fixed**: Prevented potential duplicate Instagram posts when a multi-item `publish-due` batch times out or crashes mid-run before persisting queue state.
 - **Breaking Changes**: None.
 
 

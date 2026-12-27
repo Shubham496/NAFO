@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 62] - 2026-12-26 (Add High-Signal Comments & Missing Docstrings to Core Modules)
+- **Feature Added / Modified**:
+  - Added concise "why" comments (invariants, regex gotchas, API contracts, Windows/CI fallbacks, and SQL/FTS5 notes) plus missing docstrings across the 6 highest-signal core modules: [`src/schemas.py`](src/schemas.py) (`+13`), [`src/stock_catalog.py`](src/stock_catalog.py) (`+11`), [`src/qa.py`](src/qa.py) (`+13`), [`src/pipeline.py`](src/pipeline.py) (`+17`), [`src/run_log.py`](src/run_log.py) (`+23`), and [`src/meta_uploader.py`](src/meta_uploader.py) (`+19`).
+  - Zero behavior changes; verified with targeted `pytest` (`31 passed, 4 warnings`), `flake8`, and `black --check` (`6 files would be left unchanged`).
+  - Archived `[Entry 47]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/schemas.py`, `src/stock_catalog.py`, `src/qa.py`, `src/pipeline.py`, `src/run_log.py`, `src/meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (comments and docstrings only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 61] - 2026-12-26 (Fix QA fps Probe, DB Hygiene Guards & Sync Outdated Docs)
 - **Feature Added / Modified**:
   - Fixed `_VIDEO_RE` backtracking bug in [`src/qa.py`](src/qa.py) by extracting a dedicated `_FPS_RE` matched on the `Video:` stream line (fixes `fps: 0.0` in `qa_report.json`); added `assert info.fps == 30.0` in [`tests/test_qa.py`](tests/test_qa.py).

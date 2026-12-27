@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from pathlib import Path
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,7 @@ from src.pipeline import (
     main,
     run_pipeline,
 )
+from src.run_log import RunLogDB
 from src.schemas import (
     BeatTiming,
     EpisodeManifest,
@@ -234,12 +236,13 @@ def test_full_daily_run_respects_human_gate_and_completes_when_approved(
         "visuals",
         "render",
     ]
-    assert full_calls == [
+    assert full_calls[:3] == [
         "gather:2026-12-18:False",
         "script:4",
         "approve:True",
-        "tts:False:False",
-        "visuals:False",
+    ]
+    assert set(full_calls[3:5]) == {"tts:False:False", "visuals:False"}
+    assert full_calls[5:] == [
         "assemble:h264_amf",
         "thumbnail:auto",
     ]
@@ -439,9 +442,8 @@ def test_pipeline_reuse_script_skips_gather_and_forwards_force_tts(
         runners=runners,
     )
     assert res.executed_stages == ["tts", "visuals", "render"]
-    assert calls == [
-        "tts:force=True",
-        "visuals:False",
+    assert set(calls[:2]) == {"tts:force=True", "visuals:False"}
+    assert calls[2:] == [
         "assemble:h264_amf",
         "thumbnail:auto",
     ]
@@ -527,3 +529,87 @@ def test_pipeline_rejects_upload_flags_without_upload_stage(tmp_path: Path) -> N
             dry_run=True,
             runners=runners,
         )
+
+
+def test_pipeline_runs_tts_and_visuals_concurrently_and_logs_on_main_thread(
+    tmp_path: Path,
+) -> None:
+    """When both tts and visuals run, they overlap in parallel and log safely."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+    barrier = threading.Barrier(2, timeout=3.0)
+
+    def _tts(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        barrier.wait()
+        return (
+            SimpleNamespace(
+                beats=[SimpleNamespace(beat_id="beat_00")],
+                total_duration_sec=4.2,
+                voice_id="Puck",
+            ),
+            output_dir / "audio" / "timings.json",
+        )
+
+    def _visuals(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        barrier.wait()
+        return (
+            [SimpleNamespace(beat_id="beat_00")],
+            None,
+            output_dir / "visuals" / "visuals.json",
+        )
+
+    runners.tts_fn = _tts
+    runners.visuals_fn = _visuals
+
+    with RunLogDB(tmp_path / "logs" / "run_logs.db") as run_log:
+        res = run_pipeline(
+            cfg,
+            target="all",
+            run_date=date(2026, 12, 18),
+            approve=True,
+            runners=runners,
+            run_log=run_log,
+        )
+        rows = run_log.recent_logs(limit=20, episode_date="2026-12-18")
+
+    assert res.executed_stages == ["gather", "script", "tts", "visuals", "render"]
+    assert {"timings", "visuals"} <= set(res.artifacts)
+    stage_rows = {r["action"]: r for r in rows if r["category"] == "pipeline_stage"}
+    assert stage_rows["tts"]["status"] == "success"
+    assert stage_rows["visuals"]["status"] == "success"
+    assert '"concurrent_with": "visuals"' in stage_rows["tts"]["details_json"]
+    assert '"concurrent_with": "tts"' in stage_rows["visuals"]["details_json"]
+
+
+def test_pipeline_concurrent_tts_visuals_propagates_error_and_logs_both(
+    tmp_path: Path,
+) -> None:
+    """If visuals fails while tts succeeds, run fails loudly and logs both stages."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+
+    def _visuals_fail(**_kwargs):
+        raise RuntimeError("stock provider boom")
+
+    runners.visuals_fn = _visuals_fail
+
+    with RunLogDB(tmp_path / "logs" / "run_logs.db") as run_log:
+        with pytest.raises(RuntimeError, match="stock provider boom"):
+            run_pipeline(
+                cfg,
+                target="all",
+                run_date=date(2026, 12, 18),
+                approve=True,
+                runners=runners,
+                run_log=run_log,
+            )
+        rows = run_log.recent_logs(limit=20, episode_date="2026-12-18")
+        runs = run_log.recent_runs(limit=1)
+
+    stage_rows = {r["action"]: r for r in rows if r["category"] == "pipeline_stage"}
+    assert stage_rows["tts"]["status"] == "success"
+    assert stage_rows["visuals"]["status"] == "failed"
+    assert "stock provider boom" in (stage_rows["visuals"]["error_message"] or "")
+    assert runs[0]["status"] == "failed"

@@ -16,9 +16,11 @@ Supports both ``python -m src.pipeline --stage <stage> --date YYYY-MM-DD`` and
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
+import time
 from typing import Any, Callable, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -350,6 +352,102 @@ def _run_upload(
     return {"upload_result": str(receipt_path)}
 
 
+def _run_tts_and_visuals_concurrent(
+    cfg: AppConfig,
+    episode_dir: Path,
+    *,
+    allow_unapproved: bool,
+    allow_english: bool,
+    force_tts: bool,
+    runners: PipelineStageRunners,
+    run_log: Optional[RunLogDB],
+    run_id: Optional[str],
+    ep_date_str: str,
+) -> tuple[list[StageName], dict[str, str]]:
+    """Run independent ``tts`` and ``visuals`` in parallel; log on main thread."""
+
+    def _timed(
+        fn: Callable[[], dict[str, str]],
+    ) -> tuple[str, str, float, Optional[dict[str, str]], Optional[BaseException]]:
+        started = datetime.now(timezone.utc).isoformat()
+        t0 = time.perf_counter()
+        try:
+            arts = fn()
+            err: Optional[BaseException] = None
+        except BaseException as exc:
+            arts = None
+            err = exc
+        elapsed = round(time.perf_counter() - t0, 3)
+        return started, datetime.now(timezone.utc).isoformat(), elapsed, arts, err
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        tts_fut = pool.submit(
+            _timed,
+            lambda: _run_tts(
+                cfg,
+                episode_dir,
+                allow_unapproved=allow_unapproved,
+                allow_english=allow_english,
+                force_tts=force_tts,
+                runners=runners,
+            ),
+        )
+        vis_fut = pool.submit(
+            _timed,
+            lambda: _run_visuals(
+                cfg,
+                episode_dir,
+                allow_unapproved=allow_unapproved,
+                runners=runners,
+            ),
+        )
+        outcomes: list[
+            tuple[
+                StageName,
+                StageName,
+                tuple[
+                    str, str, float, Optional[dict[str, str]], Optional[BaseException]
+                ],
+            ]
+        ] = [
+            ("tts", "visuals", tts_fut.result()),
+            ("visuals", "tts", vis_fut.result()),
+        ]
+
+    done_stages: list[StageName] = []
+    merged_arts: dict[str, str] = {}
+    first_error: Optional[BaseException] = None
+    for stage_name, peer_name, (started, finished, elapsed, arts, err) in outcomes:
+        if run_log is not None:
+            run_log.log_action(
+                run_id=run_id,
+                episode_date=ep_date_str,
+                category="pipeline_stage",
+                action=stage_name,
+                status="failed" if err is not None else "success",
+                started_at=started,
+                finished_at=finished,
+                duration_sec=elapsed,
+                summary=f"Stage {stage_name}",
+                output_path=next(iter(arts.values()), None) if arts else None,
+                error_type=type(err).__name__ if err is not None else None,
+                error_message=str(err) if err is not None else None,
+                details={
+                    "artifacts": sorted(arts.keys()) if arts else [],
+                    "concurrent_with": peer_name,
+                },
+            )
+        if err is not None:
+            if first_error is None:
+                first_error = err
+        elif arts is not None:
+            done_stages.append(stage_name)
+            merged_arts.update(arts)
+    if first_error is not None:
+        raise first_error
+    return done_stages, merged_arts
+
+
 def run_pipeline(
     cfg: AppConfig,
     *,
@@ -476,7 +574,30 @@ def run_pipeline(
         stages_to_run.append("qa")
 
     try:
-        for stage in stages_to_run:
+        idx = 0
+        while idx < len(stages_to_run):
+            stage = stages_to_run[idx]
+            if (
+                stage == "tts"
+                and idx + 1 < len(stages_to_run)
+                and stages_to_run[idx + 1] == "visuals"
+            ):
+                done_pair, pair_arts = _run_tts_and_visuals_concurrent(
+                    active_cfg,
+                    episode_dir,
+                    allow_unapproved=allow_unapproved,
+                    allow_english=allow_english,
+                    force_tts=force_tts,
+                    runners=active_runners,
+                    run_log=run_log,
+                    run_id=run_id,
+                    ep_date_str=ep_date_str,
+                )
+                result.executed_stages.extend(done_pair)
+                result.artifacts.update(pair_arts)
+                idx += 2
+                continue
+            idx += 1
             log_cm = (
                 run_log.track_action(
                     category="pipeline_stage",

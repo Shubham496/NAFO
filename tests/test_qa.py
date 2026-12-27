@@ -408,3 +408,84 @@ def test_stat_card_numeric_consistency_warns_only_on_mismatch(
     assert res.details["stat_card_mismatches"] == 1
     assert any("beat_bad" in w and "17" in w for w in res.warnings)
     assert not any("beat_ok" in w for w in res.warnings)
+
+
+def test_stat_card_word_numbers_reduce_false_positives_and_catch_decimal_mismatch(
+    tmp_path: Path,
+) -> None:
+    """Spelled-out English numbers match cards while 40.5 vs 44.5 still warns."""
+    from src.qa import check_source_citations
+    from src.schemas import CardSpec, EpisodeScript, ScriptBeat, StorySourceRef
+
+    ep_dir = tmp_path / "ep_words"
+    ep_dir.mkdir(parents=True)
+    ref = StorySourceRef(
+        story_id="s1",
+        title="Test",
+        source_name="Test",
+        url="https://example.com/s1",
+    )
+
+    def _beat(bid: str, nar: str, eng: str, stat: str) -> ScriptBeat:
+        return ScriptBeat(
+            beat_id=bid,
+            story_id="s1",
+            section="story",
+            chapter_title="Stat",
+            narration=nar,
+            english_text=eng,
+            visual_type="stat_card",
+            card=CardSpec(
+                headline="Stat",
+                stat_value=stat,
+                stat_label="Label",
+                source_label="Source: Test",
+            ),
+            on_screen_source="Source: Test",
+            source_url="https://example.com/s1",
+        )
+
+    script = EpisodeScript(
+        run_date=date(2026, 12, 27),
+        approved=True,
+        episode_title="Word Numbers",
+        stories_used=[ref],
+        beats=[
+            _beat(
+                "b_eight",
+                "Economy aath percent grow hui.",
+                "Grew eight percent.",
+                "8% GDP",
+            ),
+            _beat(
+                "b_tf",
+                "Cheques twenty-five lakh ke diye gaye.",
+                "Cheques of twenty-five lakh rupees.",
+                "₹25 Lakh",
+            ),
+            _beat(
+                "b_age",
+                "Nominee seventy-three years ke hain.",
+                "Nominee is seventy-three years old.",
+                "Age 73",
+            ),
+            _beat(
+                "b_clock",
+                "Border par round-the-clock monitoring.",
+                "Round-the-clock monitoring at border.",
+                "24 Hours",
+            ),
+            _beat(
+                "b_dec_bad",
+                "Milk ne chalis point paanch crore record kiye.",
+                "Milk recorded forty point five crore purchases.",
+                "44.5 Crore",
+            ),
+        ],
+    )
+    (ep_dir / "script.json").write_text(script.model_dump_json(), encoding="utf-8")
+    res = check_source_citations(ep_dir, allow_unapproved=True)
+    assert res.details["stat_card_mismatches"] == 1
+    assert any("b_dec_bad" in w and "44.5" in w for w in res.warnings)
+    for ok_id in ("b_eight", "b_tf", "b_age", "b_clock"):
+        assert not any(ok_id in w for w in res.warnings)

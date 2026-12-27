@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 83] - 2026-12-27 (Parse Spelled-Out English Numbers in `stat_card` QA Check)
+- **Feature Added / Modified**:
+  - Added `_WORD_UNITS`, `_WORD_TENS`, and `_extract_word_numbers` in [`src/qa.py`](src/qa.py) called by `_extract_normalized_numbers` so spelled-out English numbers (compounds like `twenty-five`/`seventy-three`, `hundred` forms, `'point'` decimals like `forty point five` -> `40.5`, and `round-the-clock` -> `24`) match numeric `stat_card` values without masking genuine mismatches.
+  - Added regression test `test_stat_card_word_numbers_reduce_false_positives_and_catch_decimal_mismatch` in [`tests/test_qa.py`](tests/test_qa.py).
+  - Verified read-only against `output/2026-12-27/script.json`: false-positive `stat_card` warnings dropped from `12` to `5` genuine catches (`beat_07` `44.5` vs `40.5`, `beat_11` `5.43` vs `5`, `beat_27` `213.14`, `beat_31` `312`, `beat_44` `5`).
+  - Archived `[Entry 68]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/qa.py`, `tests/test_qa.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Eliminated 7 spelled-out-number false positives in `check_source_citations`'s `stat_card` numeric consistency check discovered during real-episode comparison against `main`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 82] - 2026-12-27 (Bounded HTTP Concurrency for Stock Searches & Downloads in `src/visuals/` — Task 9.4)
 - **Feature Added / Modified**:
   - Added `DEFAULT_STOCK_FETCH_WORKERS = 4`, `_run_provider_search`, and `_execute_search_batch` in [`src/visuals/providers.py`](src/visuals/providers.py) so `fetch_remote_candidates` runs enabled Wikimedia Commons / Pixabay / Unsplash / Pexels searches (and `broad_query` / `tail_query` fallback batches when `<6` results) concurrently via bounded `ThreadPoolExecutor(max_workers=min(workers, len(tasks)))` + `pool.map`, preserving priority order and mutating `skip_providers` strictly on the main thread.
@@ -196,19 +209,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Bugs Fixed**: Prevented potential duplicate Instagram posts when a multi-item `publish-due` batch times out or crashes mid-run before persisting queue state.
 - **Breaking Changes**: None.
 
----
-
-## [Entry 68] - 2026-12-27 (Raise Bottom Text Safe Zones Above YouTube Bar & Shorts/Reels UI)
-- **Feature Added / Modified**:
-  - Updated `visual_zone_height` (`1240 -> 920`) in [`config/channel.yaml`](config/channel.yaml) and refactored `mews_9x16` `_render_lower_third_overlay` in [`src/assembler.py`](src/assembler.py) to accept `visual_zone_h` and keep all badge/headline/`english_text`/source copy above `y=1480` (`>=440px` clear of the bottom edge; previously source sat at `y=1858`, only `62px` from bottom!).
-  - Updated `src/cards.py` `_safe_margins` (`9:16` `bottom_pad`: `380 -> 440`, `16:9` `bottom_pad`: `64 -> 136`), `_render_intro_welcome_card` (`height - 74 -> height - 136`), and `16:9` `eng_reserve` (`255 -> 220`).
-  - Lifted `16:9` overlays in [`src/assembler.py`](src/assembler.py) above YouTube's bottom video bar (~`130–136px`): `_render_split_left_overlay` source strip (`height - bar_h - 124 = 944`), `_render_lower_third_overlay` band (`y=796..1068`, headline `y=880..950`), and `_render_card_english_overlay` (`9:16` `1070..1360`, `16:9` `636..846`).
-  - Updated [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py) (`y=1525 -> 1455`) and added pixel regression test `test_bottom_safe_zones_clear_youtube_and_shorts_ui` in [`tests/test_assembler.py`](tests/test_assembler.py) (`20 passed, 5 warnings`, `flake8` & `black --check` clean; visually inspected `9:16` and `16:9` mockups).
-  - Archived `[Entry 53]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `config/channel.yaml`, `src/cards.py`, `src/assembler.py`, `tests/test_cards_and_qa.py`, `tests/test_assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `mews_9x16` `visual_zone_height` is now `920`; `_render_lower_third_overlay` accepts optional `visual_zone_h`.
-- **Bugs Fixed**: Prevented bottom source/headline/`english_text` copy from being covered by the YouTube player bar (`16:9`) and Shorts/Reels channel name, caption, and progress bar (`9:16`).
-- **Breaking Changes**: None.
 
 
 

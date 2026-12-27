@@ -50,10 +50,95 @@ _EBUR_PEAK_RE = re.compile(r"True peak:\s*Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS")
 _SRT_ARROW_RE = re.compile(r"\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}")
 _PLACEHOLDER_SOURCES = {"unknown", "n/a", "na", "none", "todo", "tbd", "-"}
 _NUMBER_RE = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
+_WORD_NUM_TOKEN_RE = re.compile(r"[a-z]+")
+_WORD_UNITS: dict[str, int] = {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+}
+_WORD_TENS: dict[str, int] = {
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
+}
+
+
+def _extract_word_numbers(text: str) -> set[str]:
+    """Parse spelled-out English numbers (incl. compounds and 'point' decimals)."""
+    low = text.lower()
+    found: set[str] = set()
+    if "round-the-clock" in low or "round the clock" in low:
+        found.add("24")
+    tokens = _WORD_NUM_TOKEN_RE.findall(low)
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok not in _WORD_UNITS and tok not in _WORD_TENS:
+            i += 1
+            continue
+        val = _WORD_UNITS[tok] if tok in _WORD_UNITS else _WORD_TENS[tok]
+        j = i + 1
+        if tok in _WORD_TENS and j < len(tokens) and tokens[j] in _WORD_UNITS:
+            if _WORD_UNITS[tokens[j]] < 10:
+                val += _WORD_UNITS[tokens[j]]
+                j += 1
+        if j < len(tokens) and tokens[j] == "hundred" and 0 < val < 100:
+            val *= 100
+            j += 1
+            if j < len(tokens) and tokens[j] == "and":
+                j += 1
+            if j < len(tokens) and tokens[j] in _WORD_TENS:
+                val += _WORD_TENS[tokens[j]]
+                j += 1
+                if j < len(tokens) and tokens[j] in _WORD_UNITS:
+                    if _WORD_UNITS[tokens[j]] < 10:
+                        val += _WORD_UNITS[tokens[j]]
+                        j += 1
+            elif j < len(tokens) and tokens[j] in _WORD_UNITS:
+                val += _WORD_UNITS[tokens[j]]
+                j += 1
+        if j + 1 < len(tokens) and tokens[j] == "point":
+            frac_digits: list[str] = []
+            k = j + 1
+            while k < len(tokens) and tokens[k] in _WORD_UNITS:
+                u = _WORD_UNITS[tokens[k]]
+                if u >= 10:
+                    break
+                frac_digits.append(str(u))
+                k += 1
+            if frac_digits:
+                found.add(f"{val}.{''.join(frac_digits)}".rstrip("0").rstrip("."))
+                i = k
+                continue
+        found.add(str(val))
+        i = j
+    return found
 
 
 def _extract_normalized_numbers(text: str) -> set[str]:
-    """Extract comma-stripped, trailing-zero-normalized numeric tokens."""
+    """Extract digit and spelled-out English numeric tokens, normalized."""
     found: set[str] = set()
     for raw in _NUMBER_RE.findall(text):
         cleaned = raw.replace(",", "")
@@ -61,6 +146,7 @@ def _extract_normalized_numbers(text: str) -> set[str]:
             cleaned = cleaned.rstrip("0").rstrip(".")
         if cleaned:
             found.add(cleaned)
+    found.update(_extract_word_numbers(text))
     return found
 
 

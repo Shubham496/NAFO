@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 72] - 2026-12-27 (Production Run 2026-12-27, Fact Alignment & Stock Catalog Cleanup)
+- **Feature Added / Modified**:
+  - Produced and owner-approved `output/2026-12-27/` (`NAFO: 2026 India Achievements, Zepto Trends & Sheikh Hasina Return | Dec 27, 2026`, `455.06s`, `70` beats, `12` tier-1 stories, `70/70` `english_text`, mandatory Hinglish `Puck` audio, `1920x1080@30fps` `h264_amf`, **QA PASS — 0 errors, 0 warnings**).
+  - Replaced 12 plain text-only `local_card`/`headline_card`/`quote_card` beats with visually verified stock photos (only yellow hero stat cards + `beat_69` outro remain full-screen graphics).
+  - Replaced 5 visually mismatched photos caught on contact sheets (`beat_08` Amazon Prime, `beat_49` LEGO police, `beat_53` Danish `POLITI`, `beat_58` UK street → snowy night road, `beat_66` Icelandic cottage) and permanently rejected **9** mislabeled/off-brand rows (`visual_ok=0`) in `assets/stock/catalog.db` (`pixabay_6725599`, `pixabay_3609461`, `unsplash_fd61bb2mbz8`, `pixabay_1108599`, `unsplash_qsuibqtr0xk`, `pixabay_51058`, `unsplash_cfxnazw9tkk`, `pixabay_5417264`, `pixabay_4969572`).
+  - Fixed factual narration/display drift against *The Hindu* `summary_text` and re-synthesized targeted TTS (`Puck`): `beat_35` (`42 confirmed deaths, 36 bodies recovered` — narration previously said `40`/`30`) and `beat_57` (`94 lakh+ pilgrims` — narration previously said `96 lakh`, `english_text` said `6 lakh`).
+  - Indexed final `output/2026-12-27` (`162` media files) in `logs/run_logs.db` and documented durable gotchas + cross-day story-dedup gap in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md).
+  - Archived `[Entry 57]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `Changes_logs.md`, `docs/Changes_logs_old.md`, `docs/CURRENT_STATE.md` (plus git-ignored `output/2026-12-27/`, `assets/stock/catalog.db`, and `logs/run_logs.db`).
+- **Important Pipeline / Schema Changes**: None (documentation, production run, and local SQLite data hygiene only).
+- **Bugs Fixed**: Corrected `beat_35`/`beat_57` source-data drift, eliminated plain text-only story frames for `2026-12-27`, and permanently blocked 9 mislabeled stock assets from future reuse. Noted open gaps: Google News trends noise (`Dream11`/`Panchjanya`), missing auto-`english_text` & Hinglish retry in `src/scriptwriter.py`, and absence of cross-day published-story tracking in `src/gather.py`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 71] - 2026-12-27 (Cloudflare Worker R2 Smart Due-Item Check)
 - **Feature Added / Modified**:
   - Updated [`infra/cf_cron_worker/worker.js`](infra/cf_cron_worker/worker.js), [`wrangler.toml`](infra/cf_cron_worker/wrangler.toml), and [`README.md`](infra/cf_cron_worker/README.md) so the Worker checks `queues/social_queue.json` via R2 binding `QUEUE_BUCKET` (or optional `QUEUE_PUBLIC_URL` fallback) before calling GitHub Actions.
@@ -182,17 +197,4 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None (documentation sync only).
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 57] - 2026-12-26 (Display Complete English Beat Translation On Screen At Once)
-- **Feature Added / Modified**:
-  - Updated `render_chapter_segment` in [`src/assembler.py`](src/assembler.py) to display each beat's **complete** `english_text` on screen at once (no `step 1/3` chunk chopping, no progress dots, single clean overlay PNG per beat) instead of splitting one sentence into sequential fragments.
-  - Updated `_draw_english_caption_strip`, `_render_card_english_overlay`, `_render_lower_third_overlay`, and `_render_split_left_overlay` in [`src/assembler.py`](src/assembler.py) to auto-fit up to 4–5 balanced lines (`max_lines=5`, shrinking smoothly down to `26px` only when needed) inside the enlarged reading boxes freed up by `[Entry 56]`.
-  - Updated `test_english_text_one_line_at_a_time_splitting_and_filter` in [`tests/test_assembler.py`](tests/test_assembler.py) (`5 passed` in `test_assembler.py`; `flake8` & `black` clean) and re-rendered/verified both `output/samples/english_lines_test/` clips (`briefing_16x9` + `reels_9x16`).
-  - Archived `[Entry 43]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md).
-- **Files Affected**: `src/assembler.py`, `tests/test_assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (`english_text` field unchanged; `split_english_lines` helper retained).
-- **Bugs Fixed**: Stopped chopping a beat's single English sentence into partial chunks across 3 separate frames.
 - **Breaking Changes**: None.

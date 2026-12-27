@@ -394,6 +394,21 @@ def run_pipeline(
         new_channel = active_cfg.channel.model_copy(update={"channel": new_meta})
         active_cfg = active_cfg.model_copy(update={"channel": new_channel})
 
+    if target != "upload" and (schedule_upload or publish_at or dry_run):
+        upload_flags = [
+            flag
+            for flag, enabled in (
+                ("--schedule-upload", schedule_upload),
+                ("--publish-at", bool(publish_at)),
+                ("--dry-run", dry_run),
+            )
+            if enabled
+        ]
+        raise ValueError(
+            f"Upload option(s) {', '.join(upload_flags)} require --stage upload "
+            f"(got target={target!r}); refusing to ignore them silently."
+        )
+
     resolved_date = run_date or resolve_run_date(None, active_cfg)
     base_dir = active_cfg.project_root / "output" / resolved_date.isoformat()
     if output_dir is not None:

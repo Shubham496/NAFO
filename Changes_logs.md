@@ -5,6 +5,33 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 75] - 2026-12-27 (Fix Critical Review Bugs #1–#4: Dedup Eligibility, Upload CLI, TTS Cache, Beat Pacing)
+- **Feature Added / Modified**:
+  - **#1 Cross-day dedup eligibility & same-URL updates** ([`src/gather.py`](src/gather.py)): Filtered `load_recent_published_stories` to `AND status = 'published'` so unuploaded `selected`/`approved` rows (all 24 existing rows in `logs/run_logs.db`) never suppress coverage; updated `apply_cross_day_dedup` so same-URL articles whose title gains a new update marker (e.g., `verdict`, `arrested`) survive with `is_update=True` even without a new numeric figure.
+  - **#2 Explicit upload CLI guard** ([`src/pipeline.py`](src/pipeline.py)): `run_pipeline` now raises `ValueError` before creating dirs or run rows if `--schedule-upload`, `--publish-at`, or `--dry-run` are supplied when `target != "upload"`, preventing silent no-ops.
+  - **#3 Versioned TTS cache identity** ([`src/tts.py`](src/tts.py)): Added `_TTS_CACHE_VERSION = 2` and included `style_prompt`, `is_custom_voice_id`, and `model_chain` in `_beat_tts_fingerprint` so style/model changes invalidate stale WAVs cleanly instead of mixing styles in one episode.
+  - **#4 Single source of truth for beat pacing** ([`src/scriptwriter.py`](src/scriptwriter.py), [`src/qa.py`](src/qa.py)): Added `_beat_pacing_guide(cfg)` deriving word guidance (`10-18 words (~3-5.5s spoken)` at measured `~3.25 wps` / `195-198 wpm`) from `config/channel.yaml` (`beat_min_sec`/`beat_max_sec`), replacing hardcoded `18-26 words` in prompt, batch prompt, expansion prompt, and schema description; updated `check_duration_sanity` to warn above `cfg.channel.video.beat_max_sec` instead of `15.0s`.
+  - Updated stale `"maroon context cards"` wording to `"cobalt branded headline & context cards"` in [`README.md`](README.md) and marked Findings #1–#4 fixed in [`docs/CRITICAL_REVIEW.md`](docs/CRITICAL_REVIEW.md).
+  - Added/updated regression tests in [`tests/test_gather.py`](tests/test_gather.py), [`tests/test_pipeline.py`](tests/test_pipeline.py), [`tests/test_tts.py`](tests/test_tts.py), [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py), and [`tests/test_qa.py`](tests/test_qa.py) (`42 passed, 10 warnings`, `flake8` & `black --check` clean).
+  - Archived `[Entry 60]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/gather.py`, `src/pipeline.py`, `src/tts.py`, `src/scriptwriter.py`, `src/qa.py`, `tests/test_gather.py`, `tests/test_pipeline.py`, `tests/test_tts.py`, `tests/test_scriptwriter.py`, `tests/test_qa.py`, `README.md`, `docs/CRITICAL_REVIEW.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `audio/tts_cache.json` entries now carry `cache_version: 2` and hash synthesis settings (invalidating legacy v1 entries on next TTS run); `run_pipeline` rejects upload-only options unless `target == "upload"`; `qa.py` warns when beats exceed `video.beat_max_sec`.
+- **Bugs Fixed**: Prevented unuploaded `selected`/`approved` DB rows from suppressing future episodes; fixed dropped same-URL status updates without new numbers; eliminated silent no-op upload CLI flags; prevented mixed-style TTS audio from stale cache reuse; aligned production beat pacing (`2026-12-27` had 48/70 beats > `5.5s` with 0 QA warnings).
+- **Breaking Changes**: CLI invocations passing `--schedule-upload`, `--publish-at`, or `--dry-run` with stages other than `upload` now raise `ValueError`.
+
+---
+
+## [Entry 74] - 2026-12-27 (Document Critical Production Review Findings)
+- **Feature Added / Modified**:
+  - Added [`docs/CRITICAL_REVIEW.md`](docs/CRITICAL_REVIEW.md) with prioritized findings and acceptance criteria for cross-day deduplication, upload CLI semantics, TTS cache invalidation, beat pacing, recovery state, and measured efficiency work.
+  - Added the review document to the [`docs/README.md`](docs/README.md) index.
+- **Files Affected**: `docs/CRITICAL_REVIEW.md`, `docs/README.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: None; this entry records review findings for future implementation.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 73] - 2026-12-27 (Cross-Day Story Dedup & Tightened Trends Filtering — Tasks 8.1 & 8.2)
 - **Feature Added / Modified**:
   - **Task 8.1**: Added `StoryItem.is_update: bool = False` in [`src/schemas.py`](src/schemas.py), `cross_day_dedup_enabled: true` / `cross_day_dedup_days: 5` in [`config/sources.yaml`](config/sources.yaml) and `SourceFiltering` ([`src/config_loader.py`](src/config_loader.py)), plus `load_recent_published_stories` and `apply_cross_day_dedup` in [`src/gather.py`](src/gather.py) to skip unchanged repeats from `logs/run_logs.db` `published_stories` (`episode_date < target_date`, avoiding self-dedup on same-day reruns) while keeping follow-ups with new numbers/status markers flagged `is_update=True`.
@@ -175,28 +202,3 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Bugs Fixed**: Fixed `qa_report.json` `fps: 0.0` regex bug, missing `chapter_video` duration/dims in `media_files`, unindexed `social/` artifacts, stale `running` pipeline run row, and unverifiable legacy `Cached Stock` local-path eligibility in `catalog.db`.
 - **Breaking Changes**: None.
 
----
-
-## [Entry 60] - 2026-12-26 (Block Framing-Word & Missing-Place Stock False Positives + Log Vision QA Fallbacks)
-- **Feature Added / Modified**:
-  - Added framing/composition stop-words (`close`, `closeup`, `shot`, `wide`, `angle`, `macro`, `focus`, `background`, `detail`, `texture`, `overhead`, `aerial`, `portrait`, `landscape`, `indoor`, `outdoor`, etc.) to `_GENERIC_QUERY_TOKENS` in [`src/visuals.py`](src/visuals.py) so generic photography terms cannot spoof 2-token subject overlap.
-  - Added a structural place-noun guard in `evaluate_candidate_relevance` ([`src/visuals.py`](src/visuals.py)): when a query contains a place noun (`building`, `court`, `hall`, `office`, `hq`, `parliament`, `ministry`, etc.) and fewer than 2 subject tokens overlap, candidates without a matching structural place noun fail closed.
-  - Added warning logging via `_LOGGER.warning(...)` in `run_visual_qa` ([`src/visual_qa.py`](src/visual_qa.py)) whenever Gemini Vision QA raises an exception and falls back to pixel heuristics instead of failing silently.
-  - Added regression test `test_relevance_rejects_framing_words_and_missing_place_nouns` in [`tests/test_visuals.py`](tests/test_visuals.py) (`10 passed`; `flake8` & `black` clean) and rejected mislabeled mallard duck asset `237` in `assets/stock/catalog.db`.
-  - Archived the oldest `[Entry 45]` (Instagram review) to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/visuals.py`, `src/visual_qa.py`, `tests/test_visuals.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: Fixed `2026-12-26` production contact-sheet catches where `beat_65` (`electronic voting machine close up`) matched a mallard duck via `"close up"` and `beat_66` (`indian city municipal building`) matched a yellow street-sweeper broom via `"municipal"` when Vision QA fell back to heuristics silently; both now fail closed to `local_card`.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 59] - 2026-12-26 (Fix Missing Pillow Dependency in Instagram Publisher GitHub Action)
-- **Feature Added / Modified**:
-  - Added `pillow` to the `pip install` step in [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml) (`src.meta_uploader` imports `src.config_loader` -> `src.theme` -> `PIL` at module load time).
-  - Added regression test `test_social_publish_workflow_installs_pillow` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
-  - Archived the oldest `[Entry 45]` (Meta Graph API Scheduler) to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `.github/workflows/social_publish.yml`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: Fixed `publish-due` exit code 1 (`ModuleNotFoundError: No module named 'PIL'`) in the `Instagram Scheduled Publisher` GitHub Actions workflow.
-- **Breaking Changes**: None.

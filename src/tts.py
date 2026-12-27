@@ -794,15 +794,28 @@ def concat_beat_wavs(
     return measure_wav_duration(output_path)
 
 
+_TTS_CACHE_VERSION = 2
+
+
 def _beat_tts_fingerprint(
-    beat: ScriptBeat, voice_id: str, language_mode: LanguageMode
+    beat: ScriptBeat,
+    voice_id: str,
+    language_mode: LanguageMode,
+    *,
+    style_prompt: Optional[str] = None,
+    is_custom_voice_id: bool = False,
+    model_chain: Optional[list[str]] = None,
 ) -> str:
-    """Compute a deterministic SHA-256 hash for a beat's spoken text and voice."""
+    """Compute a versioned SHA-256 hash for a beat's text and synthesis settings."""
     payload = {
+        "cache_version": _TTS_CACHE_VERSION,
         "beat_id": beat.beat_id,
         "text": (beat.tts_text or beat.narration).strip(),
         "voice_id": voice_id,
+        "is_custom_voice_id": is_custom_voice_id,
         "language_mode": language_mode,
+        "style_prompt": (style_prompt or "").strip(),
+        "model_chain": list(model_chain or ()),
     }
     encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -910,8 +923,16 @@ def generate_tts_for_episode(
 
     cache_path = audio_dir / "tts_cache.json"
     cache = {} if force else _load_tts_cache(cache_path)
+    model_chain = build_tts_model_chain(cfg)
     fingerprints = {
-        b.beat_id: _beat_tts_fingerprint(b, voice_id, script.language_mode)
+        b.beat_id: _beat_tts_fingerprint(
+            b,
+            voice_id,
+            script.language_mode,
+            style_prompt=style_prompt,
+            is_custom_voice_id=is_custom_voice_id,
+            model_chain=model_chain,
+        )
         for b in script.beats
     }
     resolved: dict[str, tuple[Path, BeatAudioTiming]] = {}
@@ -969,6 +990,7 @@ def generate_tts_for_episode(
             )
             resolved[beat.beat_id] = (beat_wav, timing)
             cache[beat.beat_id] = {
+                "cache_version": _TTS_CACHE_VERSION,
                 "fingerprint": fingerprints[beat.beat_id],
                 "tts_model": used_model,
             }

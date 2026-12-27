@@ -398,6 +398,34 @@ def test_cross_day_dedup_skips_repeats_and_flags_updates(tmp_path: Path) -> None
             status="published",
         )
         db.upsert_published_story(
+            episode_date="2026-12-26",
+            story_id="prev_unuploaded_sel",
+            url="https://alpha.example.com/unuploaded-selected",
+            title="Railways launches new night express schedule",
+            source_name="Feed Alpha",
+            summary_text="Night express adds 4 new stops.",
+            status="selected",
+        )
+        db.upsert_published_story(
+            episode_date="2026-12-26",
+            story_id="prev_unuploaded_app",
+            url="https://alpha.example.com/unuploaded-approved",
+            title="Ports authority upgrades cargo crane fleet",
+            source_name="Feed Alpha",
+            summary_text="Six cranes enter service this month.",
+            status="approved",
+        )
+        db.upsert_published_story(
+            episode_date="2026-12-26",
+            story_id="prev_same_url",
+            url="https://alpha.example.com/court-case",
+            title="Court hears appeal in telecom licensing matter",
+            source_name="Feed Alpha",
+            summary_text="Hearing adjourned after preliminary arguments.",
+            status="published",
+            youtube_video_id="yt_case",
+        )
+        db.upsert_published_story(
             episode_date="2026-12-27",
             story_id="today_self",
             url="https://alpha.example.com/fresh-today",
@@ -424,6 +452,24 @@ def test_cross_day_dedup_skips_repeats_and_flags_updates(tmp_path: Path) -> None
         <description>Rescue operation reached day 14 with 36 recovered.</description>
       </item>
       <item>
+        <title>Railways launches new night express schedule</title>
+        <link>https://alpha.example.com/unuploaded-selected</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Night express adds 4 new stops.</description>
+      </item>
+      <item>
+        <title>Ports authority upgrades cargo crane fleet</title>
+        <link>https://alpha.example.com/unuploaded-approved</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Six cranes enter service this month.</description>
+      </item>
+      <item>
+        <title>Court verdict delivered in telecom licensing matter</title>
+        <link>https://alpha.example.com/court-case</link>
+        <pubDate>{fresh_rfc}</pubDate>
+        <description>Bench confirms licensing terms with no new penalty.</description>
+      </item>
+      <item>
         <title>RBI keeps repo rate steady at 6.5 percent</title>
         <link>https://alpha.example.com/fresh-today</link>
         <pubDate>{fresh_rfc}</pubDate>
@@ -444,6 +490,9 @@ def test_cross_day_dedup_skips_repeats_and_flags_updates(tmp_path: Path) -> None
     by_url = {str(s.url): s for s in bundle.stories}
     assert "https://alpha.example.com/static-policy" not in by_url
     assert by_url["https://alpha.example.com/mine-blast-day14"].is_update is True
+    assert by_url["https://alpha.example.com/unuploaded-selected"].is_update is False
+    assert by_url["https://alpha.example.com/unuploaded-approved"].is_update is False
+    assert by_url["https://alpha.example.com/court-case"].is_update is True
     assert by_url["https://alpha.example.com/fresh-today"].is_update is False
 
 

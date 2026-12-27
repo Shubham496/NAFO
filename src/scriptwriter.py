@@ -139,8 +139,8 @@ class _LlmBeatDraft(BaseModel):
     )
     narration: str = Field(
         description=(
-            "Spoken Roman-script Hinglish narration (10-18 words, ~3-6s) "
-            "strictly grounded in the source story."
+            "Spoken Roman-script Hinglish narration paced to the prompt's "
+            "beat word/duration range, strictly grounded in the source story."
         ),
     )
     on_screen_text: str = Field(
@@ -306,6 +306,20 @@ def select_stories_for_episode(
     return selected
 
 
+def _beat_pacing_guide(cfg: AppConfig) -> tuple[int, int, str]:
+    """Derive per-beat word bounds and prompt guidance from ``config/channel.yaml``."""
+    video = cfg.channel.video
+    # Measured Puck Hinglish speaking rate is ~195-198 wpm (~3.25 words/sec).
+    wps = 3.25
+    min_words = max(6, int(round(video.beat_min_sec * wps)))
+    max_words = max(min_words + 2, int(round(video.beat_max_sec * wps)))
+    guide = (
+        f"{min_words}-{max_words} words "
+        f"(~{video.beat_min_sec:g}-{video.beat_max_sec:g}s spoken)"
+    )
+    return min_words, max_words, guide
+
+
 def build_scriptwriter_prompt(
     stories: list[StoryItem],
     cfg: AppConfig,
@@ -316,17 +330,16 @@ def build_scriptwriter_prompt(
     channel = cfg.channel.channel
     scripting = cfg.channel.scripting
     active_mode = mode or channel.default_run_mode
+    _min_words, _max_words, words_guide = _beat_pacing_guide(cfg)
     if active_mode == "test":
         min_beats = scripting.test_min_beats_per_story
         max_beats = scripting.test_max_beats_per_story
         target_mins = scripting.test_target_duration_minutes
-        words_guide = "10-18 words (~3-6s spoken)"
         dur_note = "short test run (~1.2-1.5 min total)"
     else:
         min_beats = scripting.min_beats_per_story
         max_beats = scripting.max_beats_per_story
         target_mins = scripting.target_duration_minutes
-        words_guide = "18-26 words (~6-8s spoken)"
         target_words_min = int(round(target_mins * 180))
         target_words_max = int(round(target_mins * 210))
         dur_note = (
@@ -809,6 +822,7 @@ def _generate_batched_production_draft(
 ) -> _LlmEpisodeDraft:
     """Generate production drafts in small batches so Gemini never drops stories."""
     scripting = cfg.channel.scripting
+    _min_w, _max_w, words_guide = _beat_pacing_guide(cfg)
     all_story_drafts: list[_LlmStoryScriptDraft] = []
     all_tags: list[str] = []
     first_draft: Optional[_LlmEpisodeDraft] = None
@@ -821,7 +835,7 @@ def _generate_batched_production_draft(
             f"{build_scriptwriter_prompt(chunk, cfg, mode='production')}\n\n"
             f"IMPORTANT: Return ALL {len(chunk)} stories in order with "
             f"{scripting.min_beats_per_story}-{scripting.max_beats_per_story} "
-            "beats each (18-26 words per beat). Keep each story's opening "
+            f"beats each ({words_guide}). Keep each story's opening "
             "`on_screen_text` <= 10 words."
         )
         batch_draft = _call_gemini_structured(batch_prompt, cfg, client=client)
@@ -887,13 +901,14 @@ def generate_script_and_metadata(
         draft = _call_gemini_structured(prompt, cfg, client=client)
         if active_mode == "production" and _needs_production_expansion(draft, cfg):
             scripting = cfg.channel.scripting
+            _min_w, _max_w, words_guide = _beat_pacing_guide(cfg)
             expand_prompt = (
                 f"{prompt}\n\n"
                 "CRITICAL LENGTH CORRECTION: Your previous draft was only "
                 f"{_draft_word_count(draft)} words, which is too short for an "
                 "8-10 minute video. Rewrite with EXACTLY "
                 f"{scripting.min_beats_per_story}-{scripting.max_beats_per_story} "
-                "beats per story and 18-26 words per beat narration "
+                f"beats per story and {words_guide} narration "
                 f"(target ~{int(scripting.target_duration_minutes * 180)}-"
                 f"{int(scripting.target_duration_minutes * 210)} total words)."
             )

@@ -249,7 +249,7 @@ def test_select_stories_balances_categories_and_prompt_enforces_hindi(
     assert "hinglish_audio_en_text" in prompt
     assert "ROMAN (Latin) script" in prompt
     assert "FEW-SHOT HINGLISH EXAMPLES" in prompt
-    assert "18-26 words" in prompt
+    assert "10-18 words (~3-5.5s spoken)" in prompt
     assert "Welcome-Only Intro" in prompt
     assert "st_india_01" in prompt
     assert "st_tech_01" in prompt
@@ -615,8 +615,8 @@ def test_production_duration_target_and_expansion_check(tmp_path: Path) -> None:
 
     prompt = build_scriptwriter_prompt(_sample_stories(), cfg, mode="production")
     assert "6-7 beats per story" in prompt
-    assert "18-26 words" in prompt
-    assert "10-18 words" not in prompt
+    assert "10-18 words (~3-5.5s spoken)" in prompt
+    assert "18-26 words" not in prompt
 
     short_draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
     assert _draft_word_count(short_draft) < 200

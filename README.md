@@ -44,7 +44,7 @@ See [`AGENTS.md`](AGENTS.md) for the mandatory default audio/text language rule 
 2. **6:05 – 6:15 PM (`script` + Fact Check)**: Draft beat-by-beat narration (`gemini-3.5-flash-lite`) with inline source citations; human verifies facts and story selection.
 3. **6:15 – 6:35 PM (`tts` + `visuals` + `render`)**:
    - Normalize acronyms via [`config/pronunciation.json`](config/pronunciation.json) and synthesize consistent narrator audio (`gemini-3.8-flash-tts`).
-   - Fetch licensed stock photos (Pixabay / Unsplash / Pexels), filter out mockups/mismatches, and render branded headline & maroon context cards.
+   - Fetch licensed stock photos (Pixabay / Unsplash / Pexels), filter out mockups/mismatches, and render cobalt branded headline & context cards.
    - Assemble `final.mp4` (Ken Burns motion, karaoke captions, `-14 LUFS` audio mix) + `thumbnail.png`.
 4. **6:35 – 6:45 PM (QA)**: Quick watch-through and thumbnail check.
 5. **6:45 – 7:00 PM (Publish)**: Upload by 6:45 PM scheduled for **7:00 PM** so YouTube finishes HD processing before launch.

@@ -501,6 +501,7 @@ def check_duration_sanity(
             details=details,
         )
 
+    beat_max_sec = cfg.channel.video.beat_max_sec
     beat_sum = 0.0
     for timing in manifest.beats:
         beat_sum += timing.duration_sec
@@ -516,10 +517,10 @@ def check_duration_sanity(
             errors.append(
                 f"Beat {timing.beat_id!r} too long ({timing.duration_sec:.2f}s)"
             )
-        elif timing.duration_sec > 15.0:
+        elif timing.duration_sec > beat_max_sec:
             warnings.append(
                 f"Beat {timing.beat_id!r} long visual hold "
-                f"({timing.duration_sec:.2f}s)"
+                f"({timing.duration_sec:.2f}s > {beat_max_sec:g}s)"
             )
 
     total_sec = manifest.total_duration_sec

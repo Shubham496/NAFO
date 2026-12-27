@@ -305,3 +305,41 @@ def test_real_ffmpeg_probe_and_ebur128_measurement(tmp_path: Path) -> None:
     loud = measure_audio_loudness(mp4_path)
     assert -20.0 <= loud.integrated_lufs <= -10.0
     assert loud.true_peak_dbfs <= 0.0
+
+
+def test_duration_sanity_warns_above_configured_beat_max_sec(
+    tmp_path: Path,
+) -> None:
+    """Beats exceeding config video.beat_max_sec emit a QA pacing warning."""
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-27"
+    _seed_valid_episode(ep_dir, approved=True, total_duration_sec=18.0)
+
+    manifest_path = ep_dir / "manifest.json"
+    manifest = manifest_path.read_text(encoding="utf-8")
+    # _seed_valid_episode creates a 6.0s beat (> default beat_max_sec=5.5s).
+    assert "6.0" in manifest or "duration_sec" in manifest
+
+    probe_ok = StreamProbeInfo(
+        video_codec="h264",
+        width=1920,
+        height=1080,
+        fps=30.0,
+        audio_codec="aac",
+        sample_rate=44100,
+        channel_layout="mono",
+        duration_sec=18.0,
+    )
+    loud_ok = LoudnessMetrics(
+        integrated_lufs=-14.0,
+        lra_lu=3.0,
+        true_peak_dbfs=-1.2,
+    )
+    report, _ = run_prepublish_qa(
+        ep_dir,
+        cfg,
+        stream_probe_fn=lambda _p, _d: probe_ok,
+        loudness_fn=lambda _p: loud_ok,
+    )
+    assert report.passed is True
+    assert any("5.5s" in w and "long visual hold" in w for w in report.warnings)

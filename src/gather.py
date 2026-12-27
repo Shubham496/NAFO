@@ -584,6 +584,7 @@ def load_recent_published_stories(
                        key_numbers_json, status
                   FROM published_stories
                  WHERE episode_date >= ? AND episode_date < ?
+                   AND status = 'published'
                  ORDER BY episode_date DESC
                 """,
                 (min_date, max_date),
@@ -631,19 +632,20 @@ def apply_cross_day_dedup(
         new_nums = _extract_numbers(f"{item.title} {item.summary_text}")
         has_new_numbers = bool(new_nums - old_nums)
 
+        old_markers = {
+            m.lower()
+            for m in _UPDATE_MARKER_RE.findall(str(matched.get("title") or ""))
+        }
+        new_markers = {m.lower() for m in _UPDATE_MARKER_RE.findall(item.title)}
+        has_new_markers = bool(new_markers - old_markers)
+
         if same_url:
             old_hash = matched.get("summary_hash")
             new_hash = _summary_hash(item.summary_text)
-            is_genuine_update = bool(
-                old_hash and new_hash and new_hash != old_hash and has_new_numbers
-            )
+            summary_changed = bool(old_hash and new_hash and new_hash != old_hash)
+            is_genuine_update = (summary_changed and has_new_numbers) or has_new_markers
         else:
-            old_markers = set(
-                m.lower()
-                for m in _UPDATE_MARKER_RE.findall(str(matched.get("title") or ""))
-            )
-            new_markers = set(m.lower() for m in _UPDATE_MARKER_RE.findall(item.title))
-            is_genuine_update = has_new_numbers or bool(new_markers - old_markers)
+            is_genuine_update = has_new_numbers or has_new_markers
 
         if is_genuine_update:
             updated = item.model_copy(update={"is_update": True})

@@ -5,6 +5,32 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 60] - 2026-12-26 (Block Framing-Word & Missing-Place Stock False Positives + Log Vision QA Fallbacks)
+- **Feature Added / Modified**:
+  - Added framing/composition stop-words (`close`, `closeup`, `shot`, `wide`, `angle`, `macro`, `focus`, `background`, `detail`, `texture`, `overhead`, `aerial`, `portrait`, `landscape`, `indoor`, `outdoor`, etc.) to `_GENERIC_QUERY_TOKENS` in [`src/visuals.py`](src/visuals.py) so generic photography terms cannot spoof 2-token subject overlap.
+  - Added a structural place-noun guard in `evaluate_candidate_relevance` ([`src/visuals.py`](src/visuals.py)): when a query contains a place noun (`building`, `court`, `hall`, `office`, `hq`, `parliament`, `ministry`, etc.) and fewer than 2 subject tokens overlap, candidates without a matching structural place noun fail closed.
+  - Added warning logging via `_LOGGER.warning(...)` in `run_visual_qa` ([`src/visual_qa.py`](src/visual_qa.py)) whenever Gemini Vision QA raises an exception and falls back to pixel heuristics instead of failing silently.
+  - Added regression test `test_relevance_rejects_framing_words_and_missing_place_nouns` in [`tests/test_visuals.py`](tests/test_visuals.py) (`10 passed`; `flake8` & `black` clean) and rejected mislabeled mallard duck asset `237` in `assets/stock/catalog.db`.
+  - Archived the oldest `[Entry 45]` (Instagram review) to [`docs/Changes_logs_old.md`](Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/visuals.py`, `src/visual_qa.py`, `tests/test_visuals.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Fixed `2026-12-26` production contact-sheet catches where `beat_65` (`electronic voting machine close up`) matched a mallard duck via `"close up"` and `beat_66` (`indian city municipal building`) matched a yellow street-sweeper broom via `"municipal"` when Vision QA fell back to heuristics silently; both now fail closed to `local_card`.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 59] - 2026-12-26 (Fix Missing Pillow Dependency in Instagram Publisher GitHub Action)
+- **Feature Added / Modified**:
+  - Added `pillow` to the `pip install` step in [`.github/workflows/social_publish.yml`](../.github/workflows/social_publish.yml) (`src.meta_uploader` imports `src.config_loader` -> `src.theme` -> `PIL` at module load time).
+  - Added regression test `test_social_publish_workflow_installs_pillow` in [`tests/test_meta_uploader.py`](../tests/test_meta_uploader.py).
+  - Archived the oldest `[Entry 45]` (Meta Graph API Scheduler) to [`docs/Changes_logs_old.md`](Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `.github/workflows/social_publish.yml`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None.
+- **Bugs Fixed**: Fixed `publish-due` exit code 1 (`ModuleNotFoundError: No module named 'PIL'`) in the `Instagram Scheduled Publisher` GitHub Actions workflow.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 58] - 2026-12-26 (Sync GUIDE.md With Complete English Overlay, Hard-Cut Card & Stock Guard Updates)
 - **Feature Added / Modified**:
   - Updated [`GUIDE.md`](GUIDE.md) to reflect commits `a92b93d`, `ec6423f`, `62ddb9e`, and `cc6eb75`: optional `ScriptBeat.english_text` complete-sentence overlay, adaptive compact card sizing in `src/cards.py`, hard-cut card boundaries (`concat=n=2`) and disabled cobalt stat bar in `src/assembler.py`, local filename/India-vs-US stock relevance guards in `src/visuals.py`, and `output/samples/english_lines_test/` (`briefing_16x9` + `reels_9x16`).

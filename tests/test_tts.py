@@ -428,6 +428,14 @@ def test_generate_tts_reuses_cached_beats_and_resynthesizes_only_edits(
     assert len(synth_texts) == 2
     assert synth_texts[-1] == "नई अपडेटेड महंगाई रिपोर्ट।"
 
+    # Changing style_prompt invalidates cache and re-synthesizes all beats.
+    script.voice_style_prompt = "Crisp, brisk evening-bulletin delivery."
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+    generate_tts_for_episode(
+        script_path, cfg, output_dir=ep_dir, synthesizer=_fake_synth
+    )
+    assert len(synth_texts) == 3
+
     # force=True bypasses cache and re-synthesizes full batch.
     generate_tts_for_episode(
         script_path,
@@ -436,7 +444,7 @@ def test_generate_tts_reuses_cached_beats_and_resynthesizes_only_edits(
         force=True,
         synthesizer=_fake_synth,
     )
-    assert len(synth_texts) == 3
+    assert len(synth_texts) == 4
 
 
 def test_tts_style_prompt_metadata_and_legacy_fallback(tmp_path: Path) -> None:

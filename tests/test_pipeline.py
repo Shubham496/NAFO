@@ -493,3 +493,37 @@ def test_pipeline_dispatches_social_stage_and_flag(tmp_path: Path) -> None:
         runners=runners,
     )
     assert res_combo.executed_stages == ["render", "social", "qa"]
+
+
+def test_pipeline_rejects_upload_flags_without_upload_stage(tmp_path: Path) -> None:
+    """Upload-only CLI flags fail loudly unless target='upload'."""
+    cfg = _isolated_cfg(tmp_path)
+    runners = _make_fake_runners([])
+
+    with pytest.raises(ValueError, match="--schedule-upload"):
+        run_pipeline(
+            cfg,
+            target="all",
+            run_date=date(2026, 12, 18),
+            schedule_upload=True,
+            runners=runners,
+        )
+
+    with pytest.raises(ValueError, match="--publish-at"):
+        run_pipeline(
+            cfg,
+            target="render",
+            run_date=date(2026, 12, 18),
+            publish_at="2026-12-18T19:00:00+05:30",
+            allow_unapproved=True,
+            runners=runners,
+        )
+
+    with pytest.raises(ValueError, match="--dry-run"):
+        run_pipeline(
+            cfg,
+            target="all",
+            run_date=date(2026, 12, 18),
+            dry_run=True,
+            runners=runners,
+        )

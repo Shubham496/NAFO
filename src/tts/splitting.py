@@ -1,0 +1,457 @@
+"""WAV/PCM I/O, RMS speech windows, DP silence splitting, and beat concat."""
+
+from __future__ import annotations
+
+import math
+import shutil
+import subprocess
+import wave
+from array import array
+from pathlib import Path
+from typing import Optional
+
+import imageio_ffmpeg
+
+from src.schemas import ScriptBeat, TtsStrategy
+from src.tts.models import SpeechWindow, _FFMPEG_DUR_RE
+from src.tts.synthesis import _downmix_to_mono
+
+
+def read_wav_pcm(wav_path: Path) -> tuple[array, int, int]:
+    """Read a WAV file into mono 16-bit PCM samples, sample rate, and channels."""
+    if not wav_path.is_file():
+        raise FileNotFoundError(f"WAV file not found: {wav_path}")
+    with wave.open(str(wav_path), "rb") as reader:
+        channels = reader.getnchannels()
+        sampwidth = reader.getsampwidth()
+        sample_rate = reader.getframerate()
+        frames = reader.readframes(reader.getnframes())
+    if sampwidth != 2:
+        raise ValueError(f"Expected 16-bit PCM WAV, got {sampwidth * 8}-bit")
+    samples = array("h")
+    samples.frombytes(frames)
+    if channels > 1:
+        samples = _downmix_to_mono(samples, channels)
+    return samples, sample_rate, channels
+
+
+def write_wav_pcm(wav_path: Path, samples: array, sample_rate: int) -> None:
+    """Write 16-bit mono PCM samples to a WAV file."""
+    wav_path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(wav_path), "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(sample_rate)
+        writer.writeframes(samples.tobytes())
+
+
+def measure_wav_duration(wav_path: Path) -> float:
+    """Measure exact duration in seconds of a WAV file via ``wave`` stdlib."""
+    with wave.open(str(wav_path), "rb") as reader:
+        frames = reader.getnframes()
+        rate = reader.getframerate()
+    if rate <= 0 or frames <= 0:
+        raise ValueError(f"WAV file has zero playable duration: {wav_path}")
+    return round(frames / float(rate), 4)
+
+
+def probe_audio_duration(audio_path: Path) -> float:
+    """Measure audio duration using ``wave`` for WAVs or ``ffprobe``/``ffmpeg``."""
+    if audio_path.suffix.lower() == ".wav":
+        return measure_wav_duration(audio_path)
+
+    ffprobe_exe = shutil.which("ffprobe")
+    if ffprobe_exe:
+        proc = subprocess.run(
+            [
+                ffprobe_exe,
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(audio_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return round(float(proc.stdout.strip()), 4)
+
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    proc = subprocess.run(
+        [ffmpeg_exe, "-i", str(audio_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    match = _FFMPEG_DUR_RE.search(proc.stderr)
+    if match:
+        hh, mm, ss = int(match.group(1)), int(match.group(2)), float(match.group(3))
+        return round(hh * 3600 + mm * 60 + ss, 4)
+    raise RuntimeError(f"Unable to probe audio duration for {audio_path}")
+
+
+def _frame_rms_envelope(
+    samples: array,
+    sample_rate: int,
+    frame_ms: int = 20,
+    hop_ms: int = 20,
+) -> tuple[list[float], int]:
+    """Compute per-frame RMS energy across 16-bit PCM samples."""
+    frame_len = max(1, int(sample_rate * frame_ms / 1000))
+    hop_len = max(1, int(sample_rate * hop_ms / 1000))
+    if not samples:
+        return [], hop_len
+
+    envelope: list[float] = []
+    total = len(samples)
+    pos = 0
+    while pos < total:
+        end = min(total, pos + frame_len)
+        window = samples[pos:end]
+        sq_sum = sum(float(s) * float(s) for s in window)
+        envelope.append(math.sqrt(sq_sum / len(window)))
+        if end == total:
+            break
+        pos += hop_len
+    return envelope, hop_len
+
+
+def detect_speech_windows(
+    wav_path: Path,
+    *,
+    frame_ms: int = 25,
+    hop_ms: int = 10,
+    min_speech_ms: int = 80,
+    merge_gap_ms: int = 120,
+) -> list[SpeechWindow]:
+    """Detect active speech windows from a WAV file's RMS energy envelope."""
+    samples, sample_rate, _ = read_wav_pcm(wav_path)
+    envelope, hop_len = _frame_rms_envelope(
+        samples, sample_rate, frame_ms=frame_ms, hop_ms=hop_ms
+    )
+    if not envelope:
+        return []
+
+    peak_rms = max(envelope)
+    if peak_rms <= 0.0:
+        return []
+    threshold = max(120.0, peak_rms * 0.08)
+    hop_sec = hop_len / float(sample_rate)
+
+    raw_windows: list[tuple[int, int]] = []
+    in_speech = False
+    start_idx = 0
+    for idx, val in enumerate(envelope):
+        if val >= threshold and not in_speech:
+            in_speech = True
+            start_idx = idx
+        elif val < threshold and in_speech:
+            in_speech = False
+            raw_windows.append((start_idx, idx))
+    if in_speech:
+        raw_windows.append((start_idx, len(envelope)))
+
+    if not raw_windows:
+        # Fall back to the full clip so caption sync always has at least one window.
+        return [
+            SpeechWindow(
+                start_sec=0.0,
+                end_sec=round(len(samples) / float(sample_rate), 4),
+                rms=round(peak_rms, 2),
+            )
+        ]
+
+    merge_frames = max(1, int(merge_gap_ms / hop_ms))
+    merged: list[tuple[int, int]] = [raw_windows[0]]
+    for start_i, end_i in raw_windows[1:]:
+        prev_start, prev_end = merged[-1]
+        if start_i - prev_end <= merge_frames:
+            merged[-1] = (prev_start, end_i)
+        else:
+            merged.append((start_i, end_i))
+
+    min_frames = max(1, int(min_speech_ms / hop_ms))
+    total_sec = len(samples) / float(sample_rate)
+    windows: list[SpeechWindow] = []
+    for start_i, end_i in merged:
+        if end_i - start_i < min_frames and len(merged) > 1:
+            continue
+        seg_rms = sum(envelope[start_i:end_i]) / max(1, end_i - start_i)
+        windows.append(
+            SpeechWindow(
+                start_sec=round(start_i * hop_sec, 4),
+                end_sec=round(min(total_sec, end_i * hop_sec), 4),
+                rms=round(seg_rms, 2),
+            )
+        )
+    return windows
+
+
+def split_pcm_by_dp_silences(
+    samples: array,
+    sample_rate: int,
+    segment_texts: list[str],
+    *,
+    min_segment_sec: float = 0.5,
+    hop_ms: int = 20,
+) -> list[array]:
+    """Split a batched 16-bit mono PCM array at optimal DP silence valleys.
+
+    Uses an ``O(K * M)`` prefix-min dynamic program over ``20 ms`` RMS frames,
+    combining silence-valley energy cost with proportional spoken-text position
+    guidance so cuts land inside ``<short pause>`` gaps without clipping speech.
+    """
+    k = len(segment_texts)
+    if k <= 0:
+        raise ValueError("segment_texts must contain at least one segment")
+    if k == 1:
+        return [samples]
+
+    envelope, hop_len = _frame_rms_envelope(
+        samples, sample_rate, frame_ms=hop_ms, hop_ms=hop_ms
+    )
+    m = len(envelope)
+    if m < k * 2:
+        # Degenerate ultra-short buffer fallback: split uniformly by samples.
+        step = max(1, len(samples) // k)
+        cuts = [i * step for i in range(1, k)]
+        return _slice_pcm_at_indices(samples, cuts)
+
+    peak_rms = max(envelope) or 1.0
+    norm_energy = [val / peak_rms for val in envelope]
+    # Smooth over +/-2 frames (100ms) and +/-4 frames (180ms) so DP rejects
+    # active speech and prefers true inter-beat <short pause> gaps over brief dips.
+    smooth_energy = [
+        sum(norm_energy[max(0, idx - 2) : min(m, idx + 3)])
+        / float(min(m, idx + 3) - max(0, idx - 2))
+        for idx in range(m)
+    ]
+    wide_energy = [
+        sum(norm_energy[max(0, idx - 4) : min(m, idx + 5)])
+        / float(min(m, idx + 5) - max(0, idx - 4))
+        for idx in range(m)
+    ]
+
+    # Minimum spacing between consecutive split points in envelope frames.
+    hop_sec = hop_len / float(sample_rate)
+    min_gap = max(1, int(min_segment_sec / hop_sec))
+    if min_gap * k >= m:
+        min_gap = max(1, (m - 1) // k)
+
+    weights = [max(4, len(" ".join(t.split()))) for t in segment_texts]
+    total_weight = float(sum(weights))
+    expected_frames = [w / total_weight * m for w in weights]
+    targets: list[float] = []
+    running = 0.0
+    for ef in expected_frames[:-1]:
+        running += ef
+        targets.append(running)
+
+    avg_seg_frames = max(4.0, m / float(k))
+    inf = 1e18
+
+    num_cuts = k - 1
+    dp = [[inf] * m for _ in range(num_cuts)]
+    back = [[-1] * m for _ in range(num_cuts)]
+
+    def _silence_cost(frame_idx: int) -> float:
+        return (smooth_energy[frame_idx] ** 2) * 300.0 + (
+            wide_energy[frame_idx] ** 2
+        ) * 120.0
+
+    def _seg_cost(seg_len: float, exp_len: float) -> float:
+        diff = (seg_len - exp_len) / max(4.0, exp_len)
+        return 0.1 * (diff * diff)
+
+    def _glob_cost(cut_idx: int, frame_idx: int) -> float:
+        diff = (frame_idx - targets[cut_idx]) / avg_seg_frames
+        return 0.3 * (diff * diff)
+
+    for c in range(min_gap, m - min_gap * num_cuts):
+        dp[0][c] = (
+            _silence_cost(c)
+            + _seg_cost(float(c), expected_frames[0])
+            + (_glob_cost(0, c))
+        )
+
+    for layer in range(1, num_cuts):
+        lo = min_gap * (layer + 1)
+        hi = m - min_gap * (num_cuts - layer)
+        max_span = max(min_gap + 10, int(expected_frames[layer] * 3.0))
+        for c in range(lo, hi):
+            p_lo = max(min_gap * layer, c - max_span)
+            p_hi = c - min_gap + 1
+            sc = _silence_cost(c)
+            gc = _glob_cost(layer, c)
+            best_val = inf
+            best_pos = -1
+            for p in range(p_lo, p_hi):
+                prev_val = dp[layer - 1][p]
+                if prev_val >= inf * 0.5:
+                    continue
+                val = (
+                    prev_val + sc + gc + _seg_cost(float(c - p), expected_frames[layer])
+                )
+                if val < best_val:
+                    best_val = val
+                    best_pos = p
+            if best_pos == -1 and p_lo > min_gap * layer:
+                for p in range(min_gap * layer, p_lo):
+                    prev_val = dp[layer - 1][p]
+                    if prev_val >= inf * 0.5:
+                        continue
+                    val = (
+                        prev_val
+                        + sc
+                        + gc
+                        + _seg_cost(float(c - p), expected_frames[layer])
+                    )
+                    if val < best_val:
+                        best_val = val
+                        best_pos = p
+            dp[layer][c] = best_val
+            back[layer][c] = best_pos
+
+    last_layer = num_cuts - 1
+    best_last = min(
+        range(m),
+        key=lambda idx: dp[last_layer][idx]
+        + _seg_cost(float(m - idx), expected_frames[-1]),
+    )
+    if dp[last_layer][best_last] >= inf * 0.5:
+        # Fall back to proportional text targets if no valid frame chain existed.
+        cut_frames = [int(round(t)) for t in targets]
+    else:
+        cut_frames = [0] * num_cuts
+        curr = best_last
+        for layer in range(last_layer, -1, -1):
+            cut_frames[layer] = curr
+            curr = back[layer][curr]
+
+    sample_cuts = [max(1, min(len(samples) - 1, cf * hop_len)) for cf in cut_frames]
+    return _slice_pcm_at_indices(samples, sample_cuts)
+
+
+def trim_pcm_silence(
+    samples: array,
+    sample_rate: int,
+    *,
+    lead_sec: float = 0.06,
+    tail_sec: float = 0.10,
+    hop_ms: int = 10,
+) -> array:
+    """Trim excess leading/trailing silence while preserving a crisp natural breath."""
+    if not samples or sample_rate <= 0:
+        return samples
+    envelope, hop_len = _frame_rms_envelope(
+        samples, sample_rate, frame_ms=20, hop_ms=hop_ms
+    )
+    if not envelope:
+        return samples
+    peak_rms = max(envelope)
+    if peak_rms <= 0.0:
+        return samples
+    threshold = max(120.0, peak_rms * 0.08)
+    active = [idx for idx, val in enumerate(envelope) if val >= threshold]
+    if not active:
+        return samples
+
+    lead_samples = int(round(max(0.0, lead_sec) * sample_rate))
+    tail_samples = int(round(max(0.0, tail_sec) * sample_rate))
+    start_sample = max(0, active[0] * hop_len - lead_samples)
+    end_sample = min(len(samples), (active[-1] + 1) * hop_len + tail_samples)
+    if end_sample <= start_sample + int(0.05 * sample_rate):
+        # Refuse to trim down below 50 ms so quiet clips aren't wiped out.
+        return samples
+    return samples[start_sample:end_sample]
+
+
+def _slice_pcm_at_indices(samples: array, cut_indices: list[int]) -> list[array]:
+    """Slice a PCM array at sorted sample indices."""
+    segments: list[array] = []
+    prev = 0
+    for idx in cut_indices:
+        clamped = max(prev + 1, min(len(samples) - 1, idx))
+        segments.append(samples[prev:clamped])
+        prev = clamped
+    segments.append(samples[prev:])
+    return segments
+
+
+def group_beats_into_batches(
+    beats: list[ScriptBeat],
+    *,
+    strategy: TtsStrategy = "single_batch",
+    max_chars_per_batch: int = 1800,
+    max_beats_per_batch: int = 18,
+) -> list[list[ScriptBeat]]:
+    """Group script beats into TTS API call batches."""
+    if not beats:
+        return []
+    if strategy == "per_segment":
+        return [[beat] for beat in beats]
+
+    batches: list[list[ScriptBeat]] = []
+    current: list[ScriptBeat] = []
+    current_chars = 0
+
+    for beat in beats:
+        text_len = len((beat.tts_text or beat.narration).strip())
+        would_exceed = current and (
+            current_chars + text_len > max_chars_per_batch
+            or len(current) >= max_beats_per_batch
+        )
+        if would_exceed:
+            batches.append(current)
+            current = []
+            current_chars = 0
+        current.append(beat)
+        current_chars += text_len
+
+    if current:
+        batches.append(current)
+    return batches
+
+
+def concat_beat_wavs(
+    beat_wav_paths: list[tuple[ScriptBeat, Path]],
+    output_path: Path,
+    *,
+    gap_between_beats_sec: float = 0.15,
+    gap_between_stories_sec: float = 0.45,
+) -> float:
+    """Concatenate per-beat WAVs into ``narration_full.wav`` with story/beat gaps."""
+    if not beat_wav_paths:
+        raise ValueError("No beat WAV paths provided for concatenation")
+
+    merged = array("h")
+    target_rate: Optional[int] = None
+    prev_story_id: Optional[str] = None
+
+    for idx, (beat, wav_path) in enumerate(beat_wav_paths):
+        samples, sample_rate, _ = read_wav_pcm(wav_path)
+        if target_rate is None:
+            target_rate = sample_rate
+        elif sample_rate != target_rate:
+            raise ValueError(
+                f"Sample rate mismatch in {wav_path.name}: "
+                f"{sample_rate} != {target_rate}"
+            )
+
+        if idx > 0:
+            is_new_story = beat.story_id != prev_story_id
+            gap_sec = gap_between_stories_sec if is_new_story else gap_between_beats_sec
+            pad_samples = int(round(gap_sec * target_rate))
+            if pad_samples > 0:
+                merged.extend([0] * pad_samples)
+
+        merged.extend(samples)
+        prev_story_id = beat.story_id
+
+    assert target_rate is not None
+    write_wav_pcm(output_path, merged, target_rate)
+    return measure_wav_duration(output_path)

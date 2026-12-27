@@ -6,20 +6,23 @@ turn and record results in the project changelog.
 
 ## High priority
 
+- [x] **E0 — Overlap `tts` and `visuals` stages**
+  - Implemented `_run_tts_and_visuals_concurrent` in `src/pipeline.py` (commit `a9ad77e`, branch `dev`) with `ThreadPoolExecutor(max_workers=2)` and main-thread-only `RunLogDB` writes. Saves ~`93s` avg (up to `230s`) on full daily runs.
+
 - [ ] **E1 — Benchmark render scaling**
   - Measure chapter render time and peak memory for the 2× zoom input scaling in
-    `src/assembler.py`. Compare smaller intermediate sizes on representative
+    `src/assembler/render.py` (split from `src/assembler.py` in commit `3935040`). Compare smaller intermediate sizes on representative
     16:9 and 9:16 chapters.
   - Keep a change only if visual quality, motion, timing and output dimensions
     remain acceptable. Record hardware, encoder and timings.
 
-- [ ] **E2 — Fetch feeds concurrently**
+- [ ] **E2 — Fetch feeds concurrently** *(tracked in `docs/ROADMAP.md` Task 9.2)*
   - Add bounded concurrency to feed fetching in `src/gather.py`, retaining
     timeouts, source attribution, the 24-hour cutoff and deterministic ranking.
   - Test slow and failing feeds with mocked responses. Compare gather time and
     resulting stories against the sequential baseline.
 
-- [ ] **E3 — Reduce repeated stock searches**
+- [ ] **E3 — Reduce repeated stock searches** *(pair with `docs/ROADMAP.md` Task 9.3/9.4)*
   - Inspect provider and query fallback requests in `src/visuals.py`. Cache
     equivalent searches within a run and stop when sufficient relevant
     candidates are available.

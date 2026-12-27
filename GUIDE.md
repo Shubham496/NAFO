@@ -88,7 +88,7 @@ TubeProject/
 │   ├── research/                    # Competitor reviews & strategy notes
 │   └── archive/                     # Archived root pointer stubs
 │
-├── src/                             # Application source code (19 Python modules)
+├── src/                             # Application source code (20 Python modules)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── theme.py                     # Theme palettes, font stack resolver & NAFO brand asset generator
@@ -97,14 +97,26 @@ TubeProject/
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
 │   ├── scriptwriter.py              # Stage 2: Fact-grounded batched script & metadata generation
 │   ├── tts.py                       # Stage 3: Pronunciation pass + Gemini TTS + ffprobe durations
-│   ├── visuals.py                   # Stage 4: Strict relevance stock resolver (filename/India-US guards) & fail-closed cards
+│   ├── visuals/                       # Stage 4 package: strict relevance stock resolver & fail-closed cards
+│   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
+│   │   ├── __main__.py              # `python -m src.visuals` CLI entrypoint
+│   │   ├── relevance.py             # Anti-noise, subtype conflicts, category & PD license/query heuristics
+│   │   ├── providers.py             # Wikimedia Commons, Pixabay, Unsplash, Pexels & image validation
+│   │   └── resolver.py              # Local-first resolution, Vision QA gating, card fallback & visuals.json
 │   ├── cards.py                     # Stage 4: Pillow cobalt/navy cards (adaptive compact sizing with english_text)
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
-│   ├── assembler.py                 # Stage 5: ffmpeg Ken Burns, card hard-cuts, full-sentence english_text box, limiter & final.mp4
+│   ├── assembler/                   # Stage 5 package: ffmpeg Ken Burns, overlays, ducking, SRT & final.mp4
+│   │   ├── __init__.py              # Facade: merge_stage_manifests, assemble_episode, main & re-exports
+│   │   ├── __main__.py              # `python -m src.assembler` CLI entrypoint
+│   │   ├── captions.py              # BeatSlot, chapter grouping, SRT & English line chunking
+│   │   ├── audio.py                 # Background music lookup, ducking & -14 LUFS loudnorm
+│   │   ├── overlays.py              # Pillow lower-thirds, split panels & English caption strips
+│   │   └── render.py                # Encoder probe, motion filters, chapter render & concat
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
 │   ├── run_log.py                   # SQLite run, timing & media_files log (logs/run_logs.db)
+│   ├── run_state.py                 # Per-episode run.json state, failure policy & resume helpers
 │   ├── uploader.py                  # Stage 6: YouTube Data API v3 private/scheduled uploader
 │   ├── meta_uploader.py             # Stage 6: Meta Graph API Instagram Reels/carousel scheduler
 │   └── pipeline.py                  # CLI orchestrator, stage runner & auto-log integration
@@ -123,6 +135,7 @@ TubeProject/
 │       ├── captions.srt             # Synced subtitles
 │       ├── thumbnail.png            # 1280x720 thumbnail
 │       ├── metadata.json            # YouTube title, description, chapters & tags
+│       ├── run.json                 # Per-stage status, timestamps, input hashes & resume state
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │

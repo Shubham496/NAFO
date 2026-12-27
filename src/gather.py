@@ -15,6 +15,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
@@ -45,6 +46,17 @@ _UPDATE_MARKER_RE = re.compile(
     r"launch(?:ed|es)?|returns?|reach(?:ed|es)?|confirms?|confirmed)\b",
     re.IGNORECASE,
 )
+DEFAULT_FETCH_WORKERS = 5
+
+
+def _fetch_url_text(client: httpx.Client, url: str) -> Optional[str]:
+    """Fetch URL body text, returning ``None`` on timeout or HTTP error."""
+    try:
+        resp = client.get(url)
+        resp.raise_for_status()
+        return resp.text
+    except Exception:
+        return None
 
 
 def resolve_timezone(tz_name: str) -> tzinfo:
@@ -312,7 +324,12 @@ def _parse_google_trends_rss(
     return topics
 
 
-def fetch_trending_topics(cfg: AppConfig, client: httpx.Client) -> list[TrendingTopic]:
+def fetch_trending_topics(
+    cfg: AppConfig,
+    client: httpx.Client,
+    *,
+    max_workers: int = DEFAULT_FETCH_WORKERS,
+) -> list[TrendingTopic]:
     """Fetch and filter trending topics (India prioritized, no celeb/gossip)."""
     trends_cfg = cfg.sources.trends
     blocked = [
@@ -323,20 +340,28 @@ def fetch_trending_topics(cfg: AppConfig, client: httpx.Client) -> list[Trending
     limit = trends_cfg.max_trends_per_source
     collected: list[TrendingTopic] = []
     seen_queries: set[str] = set()
+    sources = list(cfg.sources.enabled_trend_sources)
+    if not sources:
+        return []
+    workers = max(1, min(max_workers, len(sources)))
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            texts = list(
+                pool.map(lambda s: _fetch_url_text(client, str(s.url)), sources)
+            )
+    else:
+        texts = [_fetch_url_text(client, str(s.url)) for s in sources]
 
-    for src in cfg.sources.enabled_trend_sources:
-        try:
-            resp = client.get(str(src.url))
-            resp.raise_for_status()
-        except Exception:
+    for src, body in zip(sources, texts):
+        if body is None:
             continue
         if src.kind == "trends24":
             parsed = _parse_trends24_html(
-                resp.text, src, blocked, limit, require_latin_script=req_latin
+                body, src, blocked, limit, require_latin_script=req_latin
             )
         else:
             parsed = _parse_google_trends_rss(
-                resp.text, src, blocked, limit, require_latin_script=req_latin
+                body, src, blocked, limit, require_latin_script=req_latin
             )
 
         for topic in parsed:
@@ -661,6 +686,7 @@ def gather_news(
     http_client: Optional[httpx.Client] = None,
     fetch_full_text: bool = False,
     recent_published: Optional[list[dict[str, Any]]] = None,
+    max_workers: int = DEFAULT_FETCH_WORKERS,
 ) -> tuple[StoriesBundle, Path]:
     """Fetch, filter (<=24h), deduplicate, rank, and save ``stories.json``."""
     resolved_now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -683,16 +709,29 @@ def gather_news(
         headers={"User-Agent": "TubeProject/1.0"},
     )
     raw_items: list[StoryItem] = []
+    workers = max(1, max_workers)
 
     try:
-        for src in cfg.sources.enabled_sources:
-            try:
-                resp = client.get(str(src.url))
-                resp.raise_for_status()
-            except Exception:
-                continue
+        enabled_sources = list(cfg.sources.enabled_sources)
+        if len(enabled_sources) > 1 and workers > 1:
+            with ThreadPoolExecutor(
+                max_workers=min(workers, len(enabled_sources))
+            ) as pool:
+                feed_texts = list(
+                    pool.map(
+                        lambda s: _fetch_url_text(client, str(s.url)), enabled_sources
+                    )
+                )
+        else:
+            feed_texts = [_fetch_url_text(client, str(s.url)) for s in enabled_sources]
 
-            feed = feedparser.parse(resp.text)
+        candidates: list[dict[str, Any]] = []
+        urls_for_body: list[str] = []
+        seen_body_urls: set[str] = set()
+        for src, feed_text in zip(enabled_sources, feed_texts):
+            if feed_text is None:
+                continue
+            feed = feedparser.parse(feed_text)
             for entry in getattr(feed, "entries", []):
                 pub_dt = parse_entry_timestamp(entry)
                 if pub_dt is None or pub_dt < cutoff_utc:
@@ -708,28 +747,65 @@ def gather_news(
                 if _is_blocked(title, summary, blocked):
                     continue
 
-                if fetch_full_text and len(summary) < 400:
-                    body = extract_article_plain_text(link, client)
-                    if body:
-                        summary = body
+                if (
+                    fetch_full_text
+                    and len(summary) < 400
+                    and link not in seen_body_urls
+                ):
+                    seen_body_urls.add(link)
+                    urls_for_body.append(link)
+                candidates.append(
+                    {
+                        "title": title,
+                        "link": link,
+                        "pub_dt": pub_dt,
+                        "summary": summary,
+                        "source_name": src.name,
+                        "category": src.category,
+                        "trust_tier": src.trust_tier,
+                    }
+                )
 
-                try:
-                    item = StoryItem(
-                        id=story_id_from_url(link),
-                        title=title,
-                        source_name=src.name,
-                        url=link,  # type: ignore[arg-type]
-                        published_at=pub_dt,
-                        category=src.category,
-                        trust_tier=src.trust_tier,
-                        summary_text=summary,
+        body_by_url: dict[str, str] = {}
+        if urls_for_body:
+            if len(urls_for_body) > 1 and workers > 1:
+                with ThreadPoolExecutor(
+                    max_workers=min(workers, len(urls_for_body))
+                ) as pool:
+                    bodies = list(
+                        pool.map(
+                            lambda u: extract_article_plain_text(u, client),
+                            urls_for_body,
+                        )
                     )
-                except Exception:
-                    continue
-                raw_items.append(item)
+            else:
+                bodies = [extract_article_plain_text(u, client) for u in urls_for_body]
+            body_by_url = {
+                url: body for url, body in zip(urls_for_body, bodies) if body
+            }
+
+        for cand in candidates:
+            link = cand["link"]
+            summary = cand["summary"]
+            if fetch_full_text and len(summary) < 400 and link in body_by_url:
+                summary = body_by_url[link]
+            try:
+                item = StoryItem(
+                    id=story_id_from_url(link),
+                    title=cand["title"],
+                    source_name=cand["source_name"],
+                    url=link,  # type: ignore[arg-type]
+                    published_at=cand["pub_dt"],
+                    category=cand["category"],
+                    trust_tier=cand["trust_tier"],
+                    summary_text=summary,
+                )
+            except Exception:
+                continue
+            raw_items.append(item)
 
         if cfg.sources.enabled_trend_sources:
-            trends = fetch_trending_topics(cfg, client)
+            trends = fetch_trending_topics(cfg, client, max_workers=workers)
             covered_queries: set[str] = set()
             for item in raw_items:
                 matched = _match_trend_to_story(item.title, item.summary_text, trends)
@@ -739,20 +815,35 @@ def gather_news(
                     item.trend_rank = matched.rank
                     covered_queries.add(matched.query.lower())
 
-            queried = 0
+            pending_trends = []
             max_queries = cfg.sources.trends.max_news_queries
             for trend in trends:
-                if queried >= max_queries:
+                if len(pending_trends) >= max_queries:
                     break
                 # Only fetch extra news searches for trends not already covered by RSS.
                 if trend.query.lower() in covered_queries:
                     continue
-                queried += 1
-                raw_items.extend(
-                    _fetch_trend_news_items(
-                        trend, cfg, client, cutoff_utc, fetch_full_text
+                pending_trends.append(trend)
+
+            if len(pending_trends) > 1 and workers > 1:
+                with ThreadPoolExecutor(
+                    max_workers=min(workers, len(pending_trends))
+                ) as pool:
+                    trend_batches = list(
+                        pool.map(
+                            lambda t: _fetch_trend_news_items(
+                                t, cfg, client, cutoff_utc, fetch_full_text
+                            ),
+                            pending_trends,
+                        )
                     )
-                )
+            else:
+                trend_batches = [
+                    _fetch_trend_news_items(t, cfg, client, cutoff_utc, fetch_full_text)
+                    for t in pending_trends
+                ]
+            for batch in trend_batches:
+                raw_items.extend(batch)
     finally:
         if own_client:
             client.close()

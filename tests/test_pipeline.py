@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from pathlib import Path
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,7 @@ from src.pipeline import (
     main,
     run_pipeline,
 )
+from src.run_log import RunLogDB
 from src.schemas import (
     BeatTiming,
     EpisodeManifest,
@@ -234,12 +236,13 @@ def test_full_daily_run_respects_human_gate_and_completes_when_approved(
         "visuals",
         "render",
     ]
-    assert full_calls == [
+    assert full_calls[:3] == [
         "gather:2026-12-18:False",
         "script:4",
         "approve:True",
-        "tts:False:False",
-        "visuals:False",
+    ]
+    assert set(full_calls[3:5]) == {"tts:False:False", "visuals:False"}
+    assert full_calls[5:] == [
         "assemble:h264_amf",
         "thumbnail:auto",
     ]
@@ -439,9 +442,8 @@ def test_pipeline_reuse_script_skips_gather_and_forwards_force_tts(
         runners=runners,
     )
     assert res.executed_stages == ["tts", "visuals", "render"]
-    assert calls == [
-        "tts:force=True",
-        "visuals:False",
+    assert set(calls[:2]) == {"tts:force=True", "visuals:False"}
+    assert calls[2:] == [
         "assemble:h264_amf",
         "thumbnail:auto",
     ]
@@ -526,4 +528,280 @@ def test_pipeline_rejects_upload_flags_without_upload_stage(tmp_path: Path) -> N
             run_date=date(2026, 12, 18),
             dry_run=True,
             runners=runners,
+        )
+
+
+def test_pipeline_runs_tts_and_visuals_concurrently_and_logs_on_main_thread(
+    tmp_path: Path,
+) -> None:
+    """When both tts and visuals run, they overlap in parallel and log safely."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+    barrier = threading.Barrier(2, timeout=3.0)
+
+    def _tts(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        barrier.wait()
+        return (
+            SimpleNamespace(
+                beats=[SimpleNamespace(beat_id="beat_00")],
+                total_duration_sec=4.2,
+                voice_id="Puck",
+            ),
+            output_dir / "audio" / "timings.json",
+        )
+
+    def _visuals(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        barrier.wait()
+        return (
+            [SimpleNamespace(beat_id="beat_00")],
+            None,
+            output_dir / "visuals" / "visuals.json",
+        )
+
+    runners.tts_fn = _tts
+    runners.visuals_fn = _visuals
+
+    with RunLogDB(tmp_path / "logs" / "run_logs.db") as run_log:
+        res = run_pipeline(
+            cfg,
+            target="all",
+            run_date=date(2026, 12, 18),
+            approve=True,
+            runners=runners,
+            run_log=run_log,
+        )
+        rows = run_log.recent_logs(limit=20, episode_date="2026-12-18")
+
+    assert res.executed_stages == ["gather", "script", "tts", "visuals", "render"]
+    assert {"timings", "visuals"} <= set(res.artifacts)
+    stage_rows = {r["action"]: r for r in rows if r["category"] == "pipeline_stage"}
+    assert stage_rows["tts"]["status"] == "success"
+    assert stage_rows["visuals"]["status"] == "success"
+    assert '"concurrent_with": "visuals"' in stage_rows["tts"]["details_json"]
+    assert '"concurrent_with": "tts"' in stage_rows["visuals"]["details_json"]
+
+
+def test_pipeline_concurrent_tts_visuals_propagates_error_and_logs_both(
+    tmp_path: Path,
+) -> None:
+    """If visuals fails while tts succeeds, run fails loudly and logs both stages."""
+    cfg = _isolated_cfg(tmp_path)
+    calls: list[str] = []
+    runners = _make_fake_runners(calls)
+
+    def _visuals_fail(**_kwargs):
+        raise RuntimeError("stock provider boom")
+
+    runners.visuals_fn = _visuals_fail
+
+    with RunLogDB(tmp_path / "logs" / "run_logs.db") as run_log:
+        with pytest.raises(RuntimeError, match="stock provider boom"):
+            run_pipeline(
+                cfg,
+                target="all",
+                run_date=date(2026, 12, 18),
+                approve=True,
+                runners=runners,
+                run_log=run_log,
+            )
+        rows = run_log.recent_logs(limit=20, episode_date="2026-12-18")
+        runs = run_log.recent_runs(limit=1)
+
+    stage_rows = {r["action"]: r for r in rows if r["category"] == "pipeline_stage"}
+    assert stage_rows["tts"]["status"] == "success"
+    assert stage_rows["visuals"]["status"] == "failed"
+    assert "stock provider boom" in (stage_rows["visuals"]["error_message"] or "")
+    assert runs[0]["status"] == "failed"
+
+
+def _make_disk_writing_runners(calls: list[str], *, approved: bool = True):
+    """Fake runners that actually materialize artifact files for resume tests."""
+    base = _make_fake_runners(calls, approved_on_generate=approved)
+
+    def _tts(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        calls.append("tts")
+        timings_path = output_dir / "audio" / "timings.json"
+        timings_path.parent.mkdir(parents=True, exist_ok=True)
+        timings_path.write_text("{}", encoding="utf-8")
+        return (
+            SimpleNamespace(
+                beats=[SimpleNamespace(beat_id="beat_00")],
+                total_duration_sec=4.2,
+                voice_id="Puck",
+            ),
+            timings_path,
+        )
+
+    def _visuals(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        calls.append("visuals")
+        vis_path = output_dir / "visuals" / "visuals.json"
+        vis_path.parent.mkdir(parents=True, exist_ok=True)
+        vis_path.write_text("[]", encoding="utf-8")
+        return ([SimpleNamespace(beat_id="beat_00")], None, vis_path)
+
+    def _assemble(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        manifest, video_path, srt_path = base.assemble_fn(
+            script_path=script_path, cfg=cfg, output_dir=output_dir, **kwargs
+        )
+        (output_dir / "manifest.json").write_text("{}", encoding="utf-8")
+        video_path.write_bytes(b"mp4")
+        srt_path.write_text("", encoding="utf-8")
+        return manifest, video_path, srt_path
+
+    def _thumbnail(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        calls.append("thumbnail")
+        thumb_path = output_dir / "thumbnail.png"
+        thumb_path.write_bytes(b"png")
+        return thumb_path, None
+
+    return PipelineStageRunners(
+        gather_fn=base.gather_fn,
+        script_fn=base.script_fn,
+        approve_fn=base.approve_fn,
+        tts_fn=_tts,
+        visuals_fn=_visuals,
+        assemble_fn=_assemble,
+        thumbnail_fn=_thumbnail,
+    )
+
+
+def test_quota_failure_persists_run_json_and_resumes_cleanly(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """429 TTS failure stops cleanly without English fallback; auto resume works."""
+    from src.run_state import load_run_state
+
+    cfg = _isolated_cfg(tmp_path)
+    target_date = date(2026, 12, 18)
+    ep_dir = tmp_path / "output" / target_date.isoformat()
+
+    calls: list[str] = []
+    runners = _make_disk_writing_runners(calls, approved=True)
+
+    def _tts_quota_fail(**_kwargs):
+        calls.append("tts_fail")
+        raise RuntimeError("429 RESOURCE_EXHAUSTED: all TTS models exhausted quota")
+
+    runners.tts_fn = _tts_quota_fail
+    with pytest.raises(RuntimeError, match="RESOURCE_EXHAUSTED"):
+        run_pipeline(cfg, target="all", run_date=target_date, runners=runners)
+
+    out = capsys.readouterr().out
+    assert "No English audio fallback was used" in out
+    assert "--resume-from tts --date 2026-12-18" in out
+
+    state = load_run_state(ep_dir)
+    assert state is not None
+    assert state.language_mode == cfg.channel.audio.language_mode
+    assert state.stages["gather"].status == "done"
+    assert state.stages["script"].status == "done"
+    assert state.stages["visuals"].status == "done"
+    assert state.stages["tts"].status == "failed"
+    assert state.stages["tts"].failure_kind == "quota_exhausted"
+    assert state.stages["render"].status == "pending"
+
+    resume_calls: list[str] = []
+    resume_runners = _make_disk_writing_runners(resume_calls, approved=True)
+    res = run_pipeline(
+        cfg,
+        target="all",
+        run_date=target_date,
+        resume_from="auto",
+        runners=resume_runners,
+    )
+    assert res.skipped_stages == ["gather", "script", "visuals"]
+    assert res.executed_stages == ["tts", "render"]
+    assert resume_calls == ["tts", "assemble:h264_amf", "thumbnail"]
+
+
+def test_resume_invalidates_on_input_or_config_change_and_keeps_gate(
+    tmp_path: Path,
+) -> None:
+    """Changed script.json or config invalidates downstream; approval gate holds."""
+    cfg = _isolated_cfg(tmp_path)
+    target_date = date(2026, 12, 18)
+    ep_dir = tmp_path / "output" / target_date.isoformat()
+
+    calls1: list[str] = []
+    run_pipeline(
+        cfg,
+        target="all",
+        run_date=target_date,
+        runners=_make_disk_writing_runners(calls1, approved=True),
+    )
+
+    # 1. Nothing changed -> all 5 core stages are skipped cleanly.
+    calls_noop: list[str] = []
+    res_noop = run_pipeline(
+        cfg,
+        target="all",
+        run_date=target_date,
+        resume_from="auto",
+        runners=_make_disk_writing_runners(calls_noop, approved=True),
+    )
+    assert res_noop.executed_stages == []
+    assert res_noop.skipped_stages == ["gather", "script", "tts", "visuals", "render"]
+    assert calls_noop == []
+
+    # 2. Editing script.json invalidates tts, visuals, render (keeps gather/script).
+    script_path = ep_dir / "script.json"
+    edited = EpisodeScript.model_validate_json(script_path.read_text(encoding="utf-8"))
+    edited.episode_title = "Edited Title"
+    script_path.write_text(edited.model_dump_json(), encoding="utf-8")
+
+    calls_edited: list[str] = []
+    res_edited = run_pipeline(
+        cfg,
+        target="all",
+        run_date=target_date,
+        resume_from="auto",
+        runners=_make_disk_writing_runners(calls_edited, approved=True),
+    )
+    assert res_edited.skipped_stages == ["gather", "script"]
+    assert res_edited.executed_stages == ["tts", "visuals", "render"]
+
+    # 3. Unapproved script still halts --resume-from tts unless allow_unapproved=True.
+    edited.approved = False
+    script_path.write_text(edited.model_dump_json(), encoding="utf-8")
+    calls_gate: list[str] = []
+    res_gate = run_pipeline(
+        cfg,
+        target="all",
+        run_date=target_date,
+        resume_from="tts",
+        runners=_make_disk_writing_runners(calls_gate, approved=False),
+    )
+    assert res_gate.halted_for_approval is True
+    assert calls_gate == []
+
+    # 4. Config/language change invalidates all stages under --resume-from auto.
+    edited.approved = True
+    script_path.write_text(edited.model_dump_json(), encoding="utf-8")
+    new_audio = cfg.channel.audio.model_copy(update={"target_lufs": -16.0})
+    new_channel = cfg.channel.model_copy(update={"audio": new_audio})
+    cfg_changed = cfg.model_copy(update={"channel": new_channel})
+
+    calls_cfg: list[str] = []
+    res_cfg = run_pipeline(
+        cfg_changed,
+        target="all",
+        run_date=target_date,
+        resume_from="auto",
+        runners=_make_disk_writing_runners(calls_cfg, approved=True),
+    )
+    assert res_cfg.skipped_stages == []
+    assert res_cfg.executed_stages == ["gather", "script", "tts", "visuals", "render"]
+
+
+def test_resume_from_rejects_non_all_target(tmp_path: Path) -> None:
+    """--resume-from raises ValueError when combined with a single-stage target."""
+    cfg = _isolated_cfg(tmp_path)
+    with pytest.raises(ValueError, match="requires target 'all'"):
+        run_pipeline(
+            cfg,
+            target="render",
+            run_date=date(2026, 12, 18),
+            resume_from="tts",
+            runners=_make_fake_runners([]),
         )

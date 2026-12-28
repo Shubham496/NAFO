@@ -28,8 +28,10 @@ from src.assembler.captions import (
     build_episode_karaoke_timings,
     export_srt_captions,
     group_slots_into_chapters,
+    recompute_chapters_from_manifest,
     split_english_lines,
     split_english_timings,
+    sync_metadata_chapters,
 )
 from src.assembler.overlays import (
     _draw_english_caption_strip,
@@ -88,10 +90,12 @@ __all__ = [
     "main",
     "merge_stage_manifests",
     "mix_episode_audio",
+    "recompute_chapters_from_manifest",
     "render_chapter_segment",
     "select_video_encoder",
     "split_english_lines",
     "split_english_timings",
+    "sync_metadata_chapters",
 ]
 
 
@@ -326,6 +330,7 @@ def assemble_episode(
     manifest_path.write_text(
         updated_manifest.model_dump_json(indent=2), encoding="utf-8"
     )
+    sync_metadata_chapters(target_dir / "metadata.json", script, updated_manifest)
     return updated_manifest, final_mp4, srt_path
 
 

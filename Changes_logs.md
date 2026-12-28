@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 97] - 2026-12-28 (Incremental Social `--story-ids` & Exact `metadata.json` Chapters — Tasks 10.4 & 10.5)
+- **Feature Added / Modified**:
+  - **Task 10.4**: Added `--story-ids` (comma-separated or repeatable CLI flag) and `story_ids: Optional[Iterable[str]]` parameter to `export_episode_social()` in [`src/social_export.py`](src/social_export.py) via `_parse_story_ids()` and `_merge_social_report()`. Validates unknown IDs loudly, preserves original 1-based episode folder indices (`02_<story_id>/`), and merges partial exports (respecting `--shorts-only`/`--posts-only`) into existing `social/social_export.json` in episode order.
+  - **Task 10.5**: Added `_format_chapter_timestamp()`, `recompute_chapters_from_manifest()`, and `sync_metadata_chapters()` in [`src/assembler/captions.py`](src/assembler/captions.py) (re-exported in [`src/assembler/__init__.py`](src/assembler/__init__.py)), and wired `sync_metadata_chapters()` at the end of `assemble_episode()` so `metadata.json` `chapters` and the `Chapters:` block in `description` are rewritten from exact floored `manifest.json` `start_sec` timestamps after render (handles cold opens without intro beats by starting the first chapter at `00:00:00`, and no-ops cleanly when `metadata.json` is absent for Shorts).
+  - Added regression tests `test_export_episode_social_story_ids_partial_and_merge` ([`tests/test_social_export.py`](tests/test_social_export.py)) and `test_sync_metadata_chapters_updates_timestamps_and_cold_open` ([`tests/test_assembler.py`](tests/test_assembler.py)); verified read-only against `output/2026-12-28` (`Outro & Sources` moved from pre-TTS `00:06:14` to exact `00:05:58`, cold-open Story 1 at `00:00:00`).
+  - Marked Tasks 10.4 and 10.5 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 82]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/social_export.py`, `src/assembler/captions.py`, `src/assembler/__init__.py`, `tests/test_social_export.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `export_episode_social()` adds optional `story_ids` kwarg (`--story-ids` CLI flag); `assemble_episode()` now syncs `metadata.json` chapter timestamps from `manifest.json` `start_sec` when `metadata.json` exists.
+- **Bugs Fixed**: Eliminated pre-TTS chapter timestamp drift in `metadata.json` (and erroneous `Intro` / offset timestamps on cold-open episodes); avoided full-episode social rebuilds when patching 1–5 stories.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 96] - 2026-12-28 (Trim Completed Phases 0–7 from `docs/ROADMAP.md`)
 - **Feature Added / Modified**:
   - Removed completed **Phases 0–7** and **Structure Fixes (Phases A–G)** from [`docs/ROADMAP.md`](docs/ROADMAP.md) per owner request, adding a pointer to git history and [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md). Kept **Phases 8–10** intact.
@@ -188,20 +201,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/qa.py`, `tests/test_qa.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None.
 - **Bugs Fixed**: Eliminated 7 spelled-out-number false positives in `check_source_citations`'s `stat_card` numeric consistency check discovered during real-episode comparison against `main`.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 82] - 2026-12-27 (Bounded HTTP Concurrency for Stock Searches & Downloads in `src/visuals/` — Task 9.4)
-- **Feature Added / Modified**:
-  - Added `DEFAULT_STOCK_FETCH_WORKERS = 4`, `_run_provider_search`, and `_execute_search_batch` in [`src/visuals/providers.py`](src/visuals/providers.py) so `fetch_remote_candidates` runs enabled Wikimedia Commons / Pixabay / Unsplash / Pexels searches (and `broad_query` / `tail_query` fallback batches when `<6` results) concurrently via bounded `ThreadPoolExecutor(max_workers=min(workers, len(tasks)))` + `pool.map`, preserving priority order and mutating `skip_providers` strictly on the main thread.
-  - Added `_download_candidate_bytes` and `_prefetch_candidates` in [`src/visuals/resolver.py`](src/visuals/resolver.py) and plumbed optional `max_workers` through `resolve_visuals_for_episode` -> `resolve_stock_image_for_beat` -> `fetch_remote_candidates` so top candidate payloads (`<= 5`) download concurrently while all `catalog.db` SQLite reads/writes, filesystem saves, and Vision QA stay strictly on the main thread in score order.
-  - Re-exported `DEFAULT_STOCK_FETCH_WORKERS` in [`src/visuals/__init__.py`](src/visuals/__init__.py).
-  - Added barrier-verified regression test `test_stock_search_and_download_run_concurrently_and_keep_sqlite_main_thread` in [`tests/test_visuals.py`](tests/test_visuals.py) (`28 passed, 6 warnings in 4.47s`, `flake8` & `black --check` clean).
-  - Marked Task 9.4 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 67]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/visuals/providers.py`, `src/visuals/resolver.py`, `src/visuals/__init__.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `fetch_remote_candidates`, `resolve_stock_image_for_beat`, and `resolve_visuals_for_episode` accept optional `max_workers: int = 4`.
-- **Bugs Fixed**: None (eliminates sequential per-provider search and per-candidate download waits in Stage 4 while keeping SQLite main-thread-only).
 - **Breaking Changes**: None.
 
 ---

@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 82] - 2026-12-27 (Bounded HTTP Concurrency for Stock Searches & Downloads in `src/visuals/` — Task 9.4)
+- **Feature Added / Modified**:
+  - Added `DEFAULT_STOCK_FETCH_WORKERS = 4`, `_run_provider_search`, and `_execute_search_batch` in [`src/visuals/providers.py`](src/visuals/providers.py) so `fetch_remote_candidates` runs enabled Wikimedia Commons / Pixabay / Unsplash / Pexels searches (and `broad_query` / `tail_query` fallback batches when `<6` results) concurrently via bounded `ThreadPoolExecutor(max_workers=min(workers, len(tasks)))` + `pool.map`, preserving priority order and mutating `skip_providers` strictly on the main thread.
+  - Added `_download_candidate_bytes` and `_prefetch_candidates` in [`src/visuals/resolver.py`](src/visuals/resolver.py) and plumbed optional `max_workers` through `resolve_visuals_for_episode` -> `resolve_stock_image_for_beat` -> `fetch_remote_candidates` so top candidate payloads (`<= 5`) download concurrently while all `catalog.db` SQLite reads/writes, filesystem saves, and Vision QA stay strictly on the main thread in score order.
+  - Re-exported `DEFAULT_STOCK_FETCH_WORKERS` in [`src/visuals/__init__.py`](src/visuals/__init__.py).
+  - Added barrier-verified regression test `test_stock_search_and_download_run_concurrently_and_keep_sqlite_main_thread` in [`tests/test_visuals.py`](tests/test_visuals.py) (`28 passed, 6 warnings in 4.47s`, `flake8` & `black --check` clean).
+  - Marked Task 9.4 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 67]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/visuals/providers.py`, `src/visuals/resolver.py`, `src/visuals/__init__.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `fetch_remote_candidates`, `resolve_stock_image_for_beat`, and `resolve_visuals_for_episode` accept optional `max_workers: int = 4`.
+- **Bugs Fixed**: None (eliminates sequential per-provider search and per-candidate download waits in Stage 4 while keeping SQLite main-thread-only).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 81] - 2026-12-27 (Split `src/visuals.py` into `src/visuals/` Package — Task 9.3 & T-G1)
 - **Feature Added / Modified**:
   - Split the `1,514`-line `src/visuals.py` monolith under `AGENTS.md` Rule 23 into the focused [`src/visuals/`](src/visuals/) package with zero behavior or import-path changes:

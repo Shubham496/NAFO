@@ -409,3 +409,162 @@ def test_export_episode_social_carousels_and_shorts_end_to_end(
         with Image.open(slide) as img:
             assert img.size == (1080, 1350)
     assert Path(post1.caption_text_path).is_file()
+
+
+def test_export_episode_social_story_ids_partial_and_merge(tmp_path: Path) -> None:
+    """Task 10.4: --story-ids re-exports subset, keeps indices & merges report."""
+    from src.social_export import _parse_story_ids
+
+    assert _parse_story_ids(["s2, s1", "s2"]) == ["s2", "s1"]
+    with pytest.raises(ValueError, match="at least one"):
+        _parse_story_ids([" , "])
+
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-28"
+    audio_dir = ep_dir / "audio"
+    vis_dir = ep_dir / "visuals"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    vis_dir.mkdir(parents=True, exist_ok=True)
+
+    wav1, wav2 = audio_dir / "beat_01.wav", audio_dir / "beat_02.wav"
+    _tone_wav(wav1, 1.0, 440.0)
+    _tone_wav(wav2, 1.0, 520.0)
+    photo1, photo2 = vis_dir / "beat_01.jpg", vis_dir / "beat_02.jpg"
+    _photo_jpg(photo1)
+    _photo_jpg(photo2)
+
+    script = EpisodeScript(
+        run_date=date(2026, 12, 28),
+        approved=True,
+        episode_title="Partial Social Test",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="First Story Headline",
+                source_name="The Hindu",
+                url="https://example.com/s1",
+            ),
+            StorySourceRef(
+                story_id="s2",
+                title="Second Story Headline",
+                source_name="Livemint",
+                url="https://example.com/s2",
+            ),
+        ],
+        beats=[
+            ScriptBeat(
+                beat_id="beat_01",
+                story_id="s1",
+                section="story",
+                chapter_title="First",
+                narration="Pehli khabar hai.",
+                on_screen_text="First Story",
+                visual_type="stock_photo",
+                visual_query="city",
+                on_screen_source="Source: The Hindu",
+                source_url="https://example.com/s1",
+            ),
+            ScriptBeat(
+                beat_id="beat_02",
+                story_id="s2",
+                section="story",
+                chapter_title="Second",
+                narration="Doosri khabar hai.",
+                on_screen_text="Second Story",
+                visual_type="stock_photo",
+                visual_query="market",
+                on_screen_source="Source: Livemint",
+                source_url="https://example.com/s2",
+            ),
+        ],
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    manifest = EpisodeManifest(
+        run_date=date(2026, 12, 28),
+        total_duration_sec=2.5,
+        beats=[
+            BeatTiming(
+                beat_id="beat_01",
+                audio_path=str(wav1),
+                duration_sec=1.0,
+                visual_asset=VisualAsset(
+                    beat_id="beat_01",
+                    local_path=str(photo1),
+                    provider="unsplash",
+                    license="Unsplash",
+                    source_url="https://unsplash.com/1",
+                    width=1280,
+                    height=720,
+                ),
+            ),
+            BeatTiming(
+                beat_id="beat_02",
+                audio_path=str(wav2),
+                duration_sec=1.0,
+                visual_asset=VisualAsset(
+                    beat_id="beat_02",
+                    local_path=str(photo2),
+                    provider="unsplash",
+                    license="Unsplash",
+                    source_url="https://unsplash.com/2",
+                    width=1280,
+                    height=720,
+                ),
+            ),
+        ],
+    )
+    (ep_dir / "manifest.json").write_text(
+        manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    called_dirs: list[str] = []
+
+    def _fake_assemble(
+        story_script_path: Path,
+        _cfg: AppConfig,
+        *,
+        output_dir: Path | None = None,
+        **_kwargs: object,
+    ) -> tuple[EpisodeManifest, Path, Path]:
+        assert output_dir is not None
+        called_dirs.append(output_dir.name)
+        m = EpisodeManifest.model_validate_json(
+            (output_dir / "manifest.json").read_text(encoding="utf-8")
+        )
+        mp4 = output_dir / "final.mp4"
+        srt = output_dir / "captions.srt"
+        mp4.write_bytes(b"fake")
+        srt.write_text("", encoding="utf-8")
+        return m, mp4, srt
+
+    full_report, _ = export_episode_social(
+        script_path, cfg, output_dir=ep_dir, assemble_fn=_fake_assemble
+    )
+    assert [s.story_id for s in full_report.shorts] == ["s1", "s2"]
+    assert [p.story_id for p in full_report.posts] == ["s1", "s2"]
+    assert set(called_dirs) == {"01_s1", "02_s2"}
+
+    called_dirs.clear()
+    partial_report, _ = export_episode_social(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        include_posts=False,
+        story_ids=["s2"],
+        assemble_fn=_fake_assemble,
+    )
+    assert called_dirs == ["02_s2"]
+    assert [s.story_id for s in partial_report.shorts] == ["s1", "s2"]
+    assert [p.story_id for p in partial_report.posts] == ["s1", "s2"]
+    assert Path(partial_report.shorts[1].output_dir).name == "02_s2"
+
+    with pytest.raises(ValueError, match="Unknown story_id"):
+        export_episode_social(
+            script_path,
+            cfg,
+            output_dir=ep_dir,
+            story_ids=["s_missing"],
+            assemble_fn=_fake_assemble,
+        )

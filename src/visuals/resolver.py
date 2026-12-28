@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -149,6 +149,85 @@ def _prefetch_candidates(
         )
 
 
+def _beat_wants_photo(beat: ScriptBeat) -> bool:
+    """Keep full-screen cards for hero stat_card callouts and intro/outro."""
+    return beat.visual_type != "stat_card" and beat.section in {"story", "context"}
+
+
+def _effective_query(beat: ScriptBeat) -> str:
+    """Return the canonical stock search query for a photo-eligible beat."""
+    return (
+        beat.visual_query
+        if beat.visual_type == "stock_photo"
+        else (beat.chapter_title or beat.visual_query)
+    )
+
+
+def _identify_local_miss_beats(
+    beats: list[ScriptBeat],
+    catalog: StockCatalog,
+    cfg: AppConfig,
+    aspect: AspectLabel,
+    min_width: int,
+    min_height: int,
+) -> list[tuple[ScriptBeat, str]]:
+    """Find photo-eligible beats whose local FTS5 pool is below threshold."""
+    misses: list[tuple[ScriptBeat, str]] = []
+    min_pool = cfg.channel.visuals.min_local_pool_size
+    for beat in beats:
+        if not _beat_wants_photo(beat):
+            continue
+        eff_q = _effective_query(beat)
+        raw = catalog.search_local(
+            eff_q,
+            aspect=aspect,
+            min_width=min_width,
+            min_height=min_height,
+            cooldown_days=None,
+            limit=25,
+        )
+        ctx = f"{beat.chapter_title or ''} {beat.on_screen_text or ''}".strip()
+        pool = _filter_local_records(raw, eff_q, catalog.stock_root, story_context=ctx)
+        if len(pool) < min_pool:
+            misses.append((beat, eff_q))
+    return misses
+
+
+def _run_beat_remote_search(
+    beat: ScriptBeat,
+    effective_query: str,
+    cfg: AppConfig,
+    aspect: AspectLabel,
+    min_width: int,
+    min_height: int,
+    http_client: httpx.Client,
+) -> tuple[list[StockCandidate], set[str]]:
+    """Run one beat's remote search with isolated skip state (thread-safe)."""
+    query_beat = (
+        beat
+        if effective_query == beat.visual_query
+        else (
+            beat.model_copy(update={"stock_query": effective_query})
+            if beat.visual_type == "stock_photo"
+            else beat
+        )
+    )
+    local_skip: set[str] = set()
+    # Keep inner max_workers=1 so total concurrency stays bounded by outer pool.
+    found = fetch_remote_candidates(
+        query_beat,
+        cfg,
+        aspect=aspect,
+        min_width=min_width,
+        min_height=min_height,
+        http_client=http_client,
+        skip_providers=local_skip,
+        query_override=effective_query,
+        max_workers=1,
+    )
+    return found, local_skip
+
+
 def resolve_stock_image_for_beat(
     beat: ScriptBeat,
     catalog: StockCatalog,
@@ -167,17 +246,14 @@ def resolve_stock_image_for_beat(
     story_used_ids: Optional[set[int]] = None,
     same_story_assets: Optional[list[VisualAsset]] = None,
     max_workers: int = DEFAULT_STOCK_FETCH_WORKERS,
+    prefetched_remote: Optional[tuple[list[StockCandidate], set[str]]] = None,
 ) -> VisualAsset:
     """Resolve one photo-eligible beat with story-switching, relevance & QA."""
     category = infer_stock_category(beat)
     vis_cfg = cfg.channel.visuals
     limited = rate_limited_providers if rate_limited_providers is not None else set()
     story_seen = story_used_ids if story_used_ids is not None else set()
-    effective_query = (
-        beat.visual_query
-        if beat.visual_type == "stock_photo"
-        else (beat.chapter_title or beat.visual_query)
-    )
+    effective_query = _effective_query(beat)
 
     # Step 1: Search local FTS5 pool for best-fitting assets (relevance > novelty).
     local_raw = catalog.search_local(
@@ -235,26 +311,31 @@ def resolve_stock_image_for_beat(
     # Step 2: Local pool is below diversity threshold -> fetch fresh remote stock.
     # Skip remote fetches entirely when Vision QA is unavailable.
     if not vision_unavailable:
-        query_beat = (
-            beat
-            if effective_query == beat.visual_query
-            else (
-                beat.model_copy(update={"stock_query": effective_query})
-                if beat.visual_type == "stock_photo"
-                else beat
+        if prefetched_remote is not None:
+            raw_prefetched, new_limited = prefetched_remote
+            limited.update(new_limited)
+            remote_raw = [c for c in raw_prefetched if c.provider not in limited]
+        else:
+            query_beat = (
+                beat
+                if effective_query == beat.visual_query
+                else (
+                    beat.model_copy(update={"stock_query": effective_query})
+                    if beat.visual_type == "stock_photo"
+                    else beat
+                )
             )
-        )
-        remote_raw = fetch_remote_candidates(
-            query_beat,
-            cfg,
-            aspect=aspect,
-            min_width=min_width,
-            min_height=min_height,
-            http_client=http_client,
-            skip_providers=limited,
-            query_override=effective_query,
-            max_workers=max_workers,
-        )
+            remote_raw = fetch_remote_candidates(
+                query_beat,
+                cfg,
+                aspect=aspect,
+                min_width=min_width,
+                min_height=min_height,
+                http_client=http_client,
+                skip_providers=limited,
+                query_override=effective_query,
+                max_workers=max_workers,
+            )
         scored_remote: list[tuple[StockCandidate, float, bool]] = []
         for cand in remote_raw:
             rel = evaluate_candidate_relevance(
@@ -502,61 +583,93 @@ def resolve_visuals_for_episode(
     client = http_client or httpx.Client(timeout=20.0, follow_redirects=True)
     try:
         with StockCatalog(resolved_stock_root) as catalog:
-            for beat in script.beats:
-                # Keep full-screen cards for hero stat_card callouts and intro/outro;
-                # prefer photo-backed beats for all other story/context beats.
-                wants_photo = beat.visual_type != "stat_card" and beat.section in {
-                    "story",
-                    "context",
-                }
-                if wants_photo:
-                    story_key = beat.story_id or beat.beat_id
-                    story_seen = story_used_by_id.setdefault(story_key, set())
-                    story_verified = story_verified_by_id.setdefault(story_key, [])
-                    asset = resolve_stock_image_for_beat(
-                        beat,
-                        catalog,
-                        cfg,
-                        episode_visuals_dir=visuals_dir,
-                        aspect=aspect,
-                        min_width=min_w,
-                        min_height=min_h,
-                        episode_used_ids=episode_used_ids,
-                        http_client=client,
-                        enable_qa=enable_qa,
-                        enable_vision_qa=enable_vision_qa,
-                        vision_checker=active_checker,
-                        rate_limited_providers=rate_limited_providers,
-                        story_used_ids=story_seen,
-                        same_story_assets=story_verified,
-                        max_workers=max_workers,
-                    )
-                    if asset.provider == "local_card":
-                        cw, ch = render_beat_card(
-                            beat,
-                            script.style_preset,
-                            Path(asset.local_path),
+            miss_beats = (
+                _identify_local_miss_beats(
+                    script.beats, catalog, cfg, aspect, min_w, min_h
+                )
+                if max_workers > 1
+                else []
+            )
+            use_cross_beat_pool = len(miss_beats) > 1 and max_workers > 1
+            pool: Optional[ThreadPoolExecutor] = (
+                ThreadPoolExecutor(max_workers=min(max_workers, len(miss_beats)))
+                if use_cross_beat_pool
+                else None
+            )
+            prefetch_futures: dict[
+                str, Future[tuple[list[StockCandidate], set[str]]]
+            ] = {}
+            try:
+                if pool is not None:
+                    for miss_beat, eff_q in miss_beats:
+                        prefetch_futures[miss_beat.beat_id] = pool.submit(
+                            _run_beat_remote_search,
+                            miss_beat,
+                            eff_q,
                             cfg,
+                            aspect,
+                            min_w,
+                            min_h,
+                            client,
                         )
-                        asset = asset.model_copy(update={"width": cw, "height": ch})
+                for beat in script.beats:
+                    if _beat_wants_photo(beat):
+                        story_key = beat.story_id or beat.beat_id
+                        story_seen = story_used_by_id.setdefault(story_key, set())
+                        story_verified = story_verified_by_id.setdefault(story_key, [])
+                        prefetched = (
+                            prefetch_futures[beat.beat_id].result()
+                            if beat.beat_id in prefetch_futures
+                            else None
+                        )
+                        asset = resolve_stock_image_for_beat(
+                            beat,
+                            catalog,
+                            cfg,
+                            episode_visuals_dir=visuals_dir,
+                            aspect=aspect,
+                            min_width=min_w,
+                            min_height=min_h,
+                            episode_used_ids=episode_used_ids,
+                            http_client=client,
+                            enable_qa=enable_qa,
+                            enable_vision_qa=enable_vision_qa,
+                            vision_checker=active_checker,
+                            rate_limited_providers=rate_limited_providers,
+                            story_used_ids=story_seen,
+                            same_story_assets=story_verified,
+                            max_workers=max_workers,
+                            prefetched_remote=prefetched,
+                        )
+                        if asset.provider == "local_card":
+                            cw, ch = render_beat_card(
+                                beat,
+                                script.style_preset,
+                                Path(asset.local_path),
+                                cfg,
+                            )
+                            asset = asset.model_copy(update={"width": cw, "height": ch})
+                        else:
+                            story_verified.append(asset)
                     else:
-                        story_verified.append(asset)
-                else:
-                    card_path = visuals_dir / f"{beat.beat_id}.png"
-                    card_w, card_h = render_beat_card(
-                        beat, script.style_preset, card_path, cfg
-                    )
-                    asset = VisualAsset(
-                        beat_id=beat.beat_id,
-                        local_path=str(card_path),
-                        provider="local_card",
-                        license="Original Branded Card",
-                        source_url="local",
-                        width=card_w,
-                        height=card_h,
-                        story_source_url=beat.source_url,
-                    )
-                assets.append(asset)
+                        card_path = visuals_dir / f"{beat.beat_id}.png"
+                        card_w, card_h = render_beat_card(
+                            beat, script.style_preset, card_path, cfg
+                        )
+                        asset = VisualAsset(
+                            beat_id=beat.beat_id,
+                            local_path=str(card_path),
+                            provider="local_card",
+                            license="Original Branded Card",
+                            source_url="local",
+                            width=card_w,
+                            height=card_h,
+                            story_source_url=beat.source_url,
+                        )
+                    assets.append(asset)
+            finally:
+                if pool is not None:
+                    pool.shutdown(wait=True, cancel_futures=True)
     finally:
         if owns_client:
             client.close()

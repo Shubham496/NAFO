@@ -1217,3 +1217,199 @@ def test_prefers_same_story_verified_photo_over_text_cards_keeps_stat_and_outro(
     assert by_id["beat_06"].provider == "local_card"
     # Unrelated story s2 with no verified match still fails closed to local_card.
     assert by_id["beat_05"].provider == "local_card"
+
+
+def test_cross_beat_remote_prefetch_is_concurrent_skips_local_hits_and_deterministic(
+    tmp_path: Path,
+) -> None:
+    """Task 10.11: local-miss beats prefetch concurrently; results match sequential."""
+    import threading
+
+    cfg = _isolated_cfg(tmp_path)
+    cfg = cfg.model_copy(
+        update={
+            "channel": cfg.channel.model_copy(
+                update={
+                    "visuals": cfg.channel.visuals.model_copy(
+                        update={
+                            "enable_public_domain_search": False,
+                            "min_local_pool_size": 1,
+                        }
+                    )
+                }
+            )
+        }
+    )
+
+    # Seed one local hit (beat_local) so we also verify it is NOT remotely fetched.
+    def _seed(root: Path) -> None:
+        with StockCatalog(root) as cat:
+            p = cat.target_path("infra", "metro train", 1920, 1080, "pixabay", "700")
+            p.write_bytes(_jpeg_bytes(1920, 1080, (25, 70, 120)))
+            cat.register_asset(
+                provider="pixabay",
+                provider_asset_id="700",
+                category="infra",
+                rel_path=p.relative_to(root).as_posix(),
+                width=1920,
+                height=1080,
+                tags="metro train station commuter rail",
+                description="Modern metro train arriving at station.",
+                query="metro train station",
+                license_name="Pixabay Content License",
+                source_url="https://pixabay.com/photos/700/",
+            )
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_local",
+            story_id="s1",
+            section="story",
+            chapter_title="Metro Update",
+            category="INFRA",
+            narration="Metro service update.",
+            on_screen_text="Metro Service Expanded",
+            visual_type="stock_photo",
+            visual_query="metro train station",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/s1",
+        ),
+        ScriptBeat(
+            beat_id="beat_miss_a",
+            story_id="s2",
+            section="story",
+            chapter_title="Solar Plant Update",
+            category="ENERGY",
+            narration="Solar plant update.",
+            on_screen_text="Solar Plant Opens",
+            visual_type="stock_photo",
+            visual_query="solar panel farm desert",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/s2",
+        ),
+        ScriptBeat(
+            beat_id="beat_miss_b",
+            story_id="s3",
+            section="story",
+            chapter_title="Cargo Port Update",
+            category="ECONOMY",
+            narration="Cargo port update.",
+            on_screen_text="Cargo Port Record",
+            visual_type="stock_photo",
+            visual_query="shipping container port crane",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/s3",
+        ),
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 28),
+        approved=True,
+        style_preset="briefing_16x9",
+        episode_title="Prefetch Test",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Metro",
+                source_name="PIB",
+                url="https://example.com/s1",
+            ),
+            StorySourceRef(
+                story_id="s2",
+                title="Solar",
+                source_name="PIB",
+                url="https://example.com/s2",
+            ),
+            StorySourceRef(
+                story_id="s3",
+                title="Port",
+                source_name="PIB",
+                url="https://example.com/s3",
+            ),
+        ],
+        beats=beats,
+    )
+    img_a = _jpeg_bytes(1920, 1080, (200, 150, 40))
+    img_b = _jpeg_bytes(1920, 1080, (40, 120, 180))
+
+    def _run_mode(name: str, workers: int, use_barrier: bool):
+        ep_dir = tmp_path / name / "output"
+        ep_dir.mkdir(parents=True)
+        script_path = ep_dir / "script.json"
+        script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+        stock_root = tmp_path / name / "stock"
+        _seed(stock_root)
+        # Only parallel mode can pass a 2-thread barrier across beat_miss_a & b.
+        barrier = threading.Barrier(2, timeout=5.0) if use_barrier else None
+        local_remote_hits: list[str] = []
+
+        def _handler(request: httpx.Request) -> httpx.Response:
+            url = str(request.url)
+            q = request.url.params.get("query") or request.url.params.get("q") or ""
+            if "metro" in q:
+                local_remote_hits.append(url)
+            if "api.unsplash.com/search/photos" in url:
+                if "solar" in q:
+                    if barrier is not None:
+                        barrier.wait()
+                    return httpx.Response(
+                        200,
+                        json={
+                            "results": [
+                                {
+                                    "id": "u_solar_1",
+                                    "width": 1920,
+                                    "height": 1080,
+                                    "urls": {"full": "https://cdn.example.com/a.jpg"},
+                                    "links": {"html": "https://unsplash.com/p/a"},
+                                    "alt_description": "solar panel farm desert",
+                                }
+                            ]
+                        },
+                    )
+                if "container" in q:
+                    if barrier is not None:
+                        barrier.wait()
+                    return httpx.Response(
+                        200,
+                        json={
+                            "results": [
+                                {
+                                    "id": "u_port_1",
+                                    "width": 1920,
+                                    "height": 1080,
+                                    "urls": {"full": "https://cdn.example.com/b.jpg"},
+                                    "links": {"html": "https://unsplash.com/p/b"},
+                                    "alt_description": "shipping container port crane",
+                                }
+                            ]
+                        },
+                    )
+            if "pixabay.com/api" in url:
+                return httpx.Response(200, json={"hits": []})
+            if url.endswith("/a.jpg"):
+                return httpx.Response(200, content=img_a)
+            if url.endswith("/b.jpg"):
+                return httpx.Response(200, content=img_b)
+            return httpx.Response(404)
+
+        client = httpx.Client(transport=httpx.MockTransport(_handler))
+        assets, _, _ = resolve_visuals_for_episode(
+            script_path,
+            cfg,
+            output_dir=ep_dir,
+            stock_root=stock_root,
+            http_client=client,
+            enable_vision_qa=False,
+            max_workers=workers,
+        )
+        assert local_remote_hits == []
+        return [(a.beat_id, a.provider, str(a.source_url)) for a in assets]
+
+    seq = _run_mode("seq", workers=1, use_barrier=False)
+    par = _run_mode("par", workers=4, use_barrier=True)
+    assert par == seq
+    assert par == [
+        ("beat_local", "pixabay", "https://pixabay.com/photos/700/"),
+        ("beat_miss_a", "unsplash", "https://unsplash.com/p/a"),
+        ("beat_miss_b", "unsplash", "https://unsplash.com/p/b"),
+    ]

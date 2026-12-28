@@ -5,6 +5,17 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 101] - 2026-12-28 (Record Flexible Pacing & Duration Target Decision — Task 10.7)
+- **Feature Added / Modified**:
+  - Recorded owner decision for **Task 10.7** in [`config/channel.yaml`](config/channel.yaml) comments: keep `stories_per_episode: 10`, treat `target_duration_minutes: 9.0` as a flexible pacing hint (no hard 9-min cap — longer/shorter episodes allowed based on news depth), and keep `min/max_beats_per_story` (`6–8`) and `beat_max_sec: 5.5` as soft guidance / advisory QA warnings only (existing `src/qa.py` behavior unchanged).
+  - Marked Task 10.7 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) (all Phase 8–10 roadmap items complete) and archived `[Entry 86]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation/comments only; config values unchanged).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 100] - 2026-12-28 (Stage 4 Cross-Beat Remote Search Prefetch & Profiling — Task 10.11)
 - **Feature Added / Modified**:
   - Profiled `output/2026-12-28` Stage 4 (`75` beats, `287.063s` wall clock in `logs/run_logs.db`): card rendering (`13` cards) `0.899s`, local FTS5 + relevance filter (`62` photo beats) `0.370s` (`50` hits / `12` misses vs current `catalog.db`), sample remote search `0.503–0.907s`/beat and top-1 download `0.184–0.921s`/beat (`~58s` est. max for `45` fresh downloads). **Finding**: Vision QA dominates (`~79%` of wall clock; Task 10.1's `5s` `VisionGate` pacing floor sets the serial ceiling).
@@ -182,22 +193,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `config/channel.yaml`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `config/channel.yaml` `scripting.max_beats_per_story: 7 -> 8`.
 - **Bugs Fixed**: None (pacing config adjustment).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 86] - 2026-12-28 (Split Remaining `>1,000`-Line Modules into Focused Packages — Task 9.3)
-- **Feature Added / Modified**:
-  - Completed `AGENTS.md` Rule 23 touch-to-split across the remaining 5 monoliths with backwards-compatible `__init__.py` re-exports and `__main__.py` entrypoints (zero behavior changes):
-    - `src/run_log.py` -> [`src/run_log/`](src/run_log/) (`schema.py`, `media.py`, `stories.py`, `db.py`, `cli.py`, `__init__.py`, `__main__.py`) — commit `561e8eb`.
-    - `src/theme.py` -> [`src/theme/`](src/theme/) (`models.py`, `brand.py`, `preview_card.py`, `samples.py`, `__init__.py`, `__main__.py`; fixed `_default_project_root()` parent depth for package location) — commit `7924f80`.
-    - `src/scriptwriter.py` -> [`src/scriptwriter/`](src/scriptwriter/) (`models.py`, `prompts.py`, `validation.py`, `generation.py`, `review.py`, `__init__.py`, `__main__.py`) — commit `4163f0f`.
-    - `src/tts.py` -> [`src/tts/`](src/tts/) (`models.py`, `synthesis.py`, `splitting.py`, `cache.py`, `__init__.py`, `__main__.py`) — commit `f715d59`.
-    - `src/pipeline.py` -> [`src/pipeline/`](src/pipeline/) (`stages.py`, `cli.py`, `__init__.py`, `__main__.py`; preserves `monkeypatch.setattr("src.pipeline.load_config", ...)` compatibility).
-  - Updated [`GUIDE.md`](GUIDE.md), [`docs/ROADMAP.md`](docs/ROADMAP.md) (`Task 9.3` marked `[x]`), and archived `[Entry 71]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/run_log/*`, `src/theme/*`, `src/scriptwriter/*`, `src/tts/*`, `src/pipeline/*` (deleted original single-file monoliths), `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (all `from src.<mod> import ...` and `python -m src.<mod>` interfaces preserved).
-- **Bugs Fixed**: None (structural refactor removing all remaining `>1,000`-line Python modules).
 - **Breaking Changes**: None.
 
 ---

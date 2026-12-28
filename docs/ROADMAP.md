@@ -125,7 +125,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - **Diagnostic**: only failures were logged before, so the 20 logged entries are not the total call count. Check locally why 3 of the 7 bad images were never banned.
   - **Done when**: no unverified stock photo reaches a video while Vision QA is enabled, and an outage bans nothing.
 
-- [ ] **Task 10.2 (P0 — Speed/SLA)**: Build social exports only after Human Gate #2.
+- [x] **Task 10.2 (P0 — Speed/SLA)**: Build social exports only after Human Gate #2.
   - `all` runs `social` only when `--social` is passed (`src/pipeline/__init__.py:188-189`), so no pipeline restructuring is needed.
   - In `.agents/skills/daily-news-runbook/SKILL.md` and `AGENTS.md`: the main run uses `--qa` without `--social`; after visual review and sign-off, run `python -m src.social_export --date YYYY-MM-DD`.
   - Keep the `social` ∥ `qa` pairing and its test in `tests/test_pipeline.py` for callers who pass both flags.

@@ -103,3 +103,4 @@ Step 6: Local Commit & Handoff
 4. **Early Upload Buffer**: Target upload completion by **6:45 PM** (as **Scheduled for 7:00 PM**) so YouTube completes HD processing and checks before viewers click.
 5. **Mandatory Hinglish/Hindi Audio**: Spoken narration in every production/sample render is strictly **Hinglish/Hindi** (`hinglish_audio_en_text`, `Puck`).
 6. **Story Count Cap**: Publish **10 stories** per daily production episode (no more than 10 stories published per episode).
+7. **Post-Gate Social Exports**: Run the main daily pipeline with `--qa` and **without** `--social` (`python -m src.pipeline all --qa --date YYYY-MM-DD`). Only export Reels/Shorts and IG carousels (`python -m src.social_export --date YYYY-MM-DD`) **after** AI visual review and Human Gate #2 sign-off (explicit `--social` remains available for callers who intentionally pass both flags).

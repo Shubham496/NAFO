@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 78] - 2026-12-27 (Persist `run.json` Stage State, Quota Failure Policy & `--resume-from` — T-F1 & T-F2)
+- **Feature Added / Modified**:
+  - **T-F2**: Added focused [`src/run_state.py`](src/run_state.py) (`StageState`, `EpisodeRunState`, `compute_config_hash`, `snapshot_stage_inputs`, atomic `save_run_state`, `load_run_state`, `mark_stage_done`, `mark_stage_failed`, `is_stage_reusable`, `collect_reused_artifacts`) to persist `output/YYYY-MM-DD/run.json` with `pending|done|failed` status, start/end timestamps, artifact paths, primary input SHA-256 hashes, `language_mode`, and non-secret `config_hash`.
+  - **T-F1**: Wired `run.json` persistence, `classify_failure_kind` (`429`/`RESOURCE_EXHAUSTED`/`QUOTA`/`RATE_LIMIT` -> `quota_exhausted`), `format_failure_next_step`, and `--resume-from <auto|stage>` into [`src/pipeline.py`](src/pipeline.py); documented quota-exhaustion recovery and resume commands in [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md). Preserves concurrent `tts`/`visuals` tracking (so a `tts` quota failure keeps a completed `visuals` stage reusable), enforces Stage 2 approval gate on resume, and rejects `--resume-from` when `target != "all"`.
+  - Added 3 regression tests in [`tests/test_pipeline.py`](tests/test_pipeline.py) (`14 passed in 2.31s`, `flake8` & `black --check` clean).
+  - Updated [`GUIDE.md`](GUIDE.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), [`docs/tasks/TASK_structure_and_hinglish_fixes.md`](docs/tasks/TASK_structure_and_hinglish_fixes.md), and marked Finding #5 fixed in [`docs/CRITICAL_REVIEW.md`](docs/CRITICAL_REVIEW.md); archived `[Entry 63]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/run_state.py`, `src/pipeline.py`, `tests/test_pipeline.py`, `.agents/skills/daily-news-runbook/SKILL.md`, `GUIDE.md`, `docs/ROADMAP.md`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`, `docs/CRITICAL_REVIEW.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Every pipeline run writes `output/YYYY-MM-DD/run.json`; `src/pipeline.py` adds `--resume-from {auto,gather,script,tts,visuals,render,social,qa}` and `PipelineRunResult.skipped_stages`.
+- **Bugs Fixed**: Resolved Critical Review Finding #5 (missing durable checkpoint state and safe resume on TTS quota exhaustion/failures; zero silent English audio fallback).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 77] - 2026-12-27 (Overlap `tts` and `visuals` Stages Concurrently in `src/pipeline.py`)
 - **Feature Added / Modified**:
   - Added `_run_tts_and_visuals_concurrent` in [`src/pipeline.py`](src/pipeline.py) using `ThreadPoolExecutor(max_workers=2)` when both `tts` and `visuals` run back-to-back (after the Stage 2 human approval gate).

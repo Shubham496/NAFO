@@ -88,7 +88,7 @@ TubeProject/
 │   ├── research/                    # Competitor reviews & strategy notes
 │   └── archive/                     # Archived root pointer stubs
 │
-├── src/                             # Application source code (20 modules/packages + __init__.py)
+├── src/                             # Application source code (21 modules/packages + __init__.py)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── theme/                         # Theme palettes, font stack resolver & NAFO brand asset package
@@ -100,6 +100,7 @@ TubeProject/
 │   │   └── samples.py               # Multi-preset sample frames & comparison grid
 │   ├── schemas.py                   # Core Pydantic stage contracts (stories, script + english_text, manifest)
 │   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
+│   ├── patch_helper.py              # CLI helper: catalog.db lookup/ban & Pydantic timings.json beat re-split
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
 │   ├── scriptwriter/                  # Stage 2 package: fact-grounded script & metadata generation
 │   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
@@ -170,12 +171,13 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (18 test files)
+└── tests/                           # Automated pytest suite (19 test files)
     ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
     ├── test_meta_uploader.py        # Unit tests for Meta Graph API IG scheduler & retry logic
+    ├── test_patch_helper.py         # Unit tests for catalog.db lookup/ban & timings.json beat re-split
     ├── test_pipeline.py             # Unit tests for Stage 6 CLI orchestrator & human gate
     ├── test_qa.py                   # Unit & ffmpeg tests for Stage 6 pre-publish QA checks
     ├── test_run_log.py              # Unit tests for SQLite run logs, media_files & credits CLI

@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 99] - 2026-12-28 (Patch/Review CLI Helper & Doc Consistency — Tasks 10.8 & 10.9)
+- **Feature Added / Modified**:
+  - **Task 10.8**: Added [`src/patch_helper.py`](src/patch_helper.py) (`python -m src.patch_helper`) with typed helpers and CLI subcommands: `stock lookup` (`--id`, `--key`, `--query`), `stock ban` (`--id` / `--key`, `--reason`), and `audio resplit` (`--date`, `--beats`, optional `--source-wav`, `--split-at`, `--min-segment-sec`, `--no-trim`, `--no-concat`). Reuses `StockCatalog` (no ad-hoc SQLite queries/column guessing) and Pydantic `SpeechWindow` / `BeatAudioTiming` / `TtsTimingsReport` models with atomic `os.replace` writes to `audio/timings.json`.
+  - Added [`tests/test_patch_helper.py`](tests/test_patch_helper.py) covering provider-key parsing, lookup/ban persistence (and rejected lookup), DP re-splitting, manual `split_points_sec`, out-of-bounds validation, and strict `TtsTimingsReport` reload.
+  - **Task 10.9**: Aligned `AGENTS.md` Lifecycle Step 4 with Rule 11 (targeted `pytest` vs full `pytest -v` only for shared core changes/requests), updated `docs/CURRENT_STATE.md` TTS batching note from "batch narration per story" to `single_batch` (up to `18` beats / `1,800` chars; `2026-12-28` used `5` API calls under `10 RPD`), and clarified `true_peak_db: -1.0` (QA warning threshold) vs `-1.5 dBTP` headroom / `-1.2 dB` limiter pre-AAC in `src/assembler/audio.py` and `±3.5 LUFS` QA tolerance in `src/qa.py`.
+  - Updated [`GUIDE.md`](GUIDE.md) (`src/patch_helper.py`, `tests/test_patch_helper.py`), marked Tasks 10.8 & 10.9 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 84]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/patch_helper.py`, `tests/test_patch_helper.py`, `AGENTS.md`, `docs/CURRENT_STATE.md`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Added standalone CLI module `src/patch_helper.py` (no changes to existing manifest schemas or pipeline stages).
+- **Bugs Fixed**: None (eliminates manual SQLite column guessing during stock bans and Pydantic `ValidationError` retries when re-splitting `audio/timings.json` beats; removes doc drift in `AGENTS.md` and `docs/CURRENT_STATE.md`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 98] - 2026-12-28 (Bundle OFL Fonts & Remove Windows Font Fallbacks — Task 10.10)
 - **Feature Added / Modified**:
   - Added OFL-licensed [`assets/fonts/JetBrainsMono-Bold.ttf`](assets/fonts/JetBrainsMono-Bold.ttf) (`JetBrains/JetBrainsMono` `v2.304`, `277,828` bytes) and [`assets/fonts/Merriweather-BoldItalic.ttf`](assets/fonts/Merriweather-BoldItalic.ttf) (`SorkinType/Merriweather` `master`, `272,088` bytes); verified both load cleanly in Pillow.
@@ -187,21 +200,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/schemas.py`, `src/assembler/__init__.py`, `src/run_state.py`, `src/pipeline.py`, `src/social_export.py`, `.gitignore`, `tests/fixtures/*`, `tests/test_assembler.py`, `tests/test_qa.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `BeatTiming` gains optional `start_sec` (`manifest.json` stays backwards compatible); `src/pipeline.py` adds `cleanup --keep-days N [--yes]`; `export_episode_social` adds `max_workers: int = 2` (`--workers`).
 - **Bugs Fixed**: Eliminated `manifest.json` contact-sheet timestamp drift by persisting exact gap-aware `start_sec`; fixed fake `visuals.json` shape (`[]` -> `{"assets": []}`) in `tests/test_pipeline.py`.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 84] - 2026-12-27 (Prefer Photo-Backed Beats & Same-Story Verified Photo Reuse — Task 8.4)
-- **Feature Added / Modified**:
-  - Updated `resolve_visuals_for_episode` in [`src/visuals/resolver.py`](src/visuals/resolver.py) so all non-`stat_card` beats in `story`/`context` sections attempt photo resolution (keeping full-screen graphics strictly for hero `stat_card` callouts and `intro`/`outro` chapter cards).
-  - Added Step 3.5 same-story verified photo reuse (`same_story_assets` parameter on `resolve_stock_image_for_beat`, tracked via `story_verified_by_id` in `resolve_visuals_for_episode`): when fresh/cross-story matches fail for a beat, it reuses an already-approved photo from the **same story** (alternating when `>=2` exist) before falling back to a plain text-only `local_card`, while unrelated stories with zero verified photos still fail closed to `local_card`.
-  - Fixed `effective_query` forwarding in `_passes_visual_qa` (`query_override`), `catalog.target_path`, and `catalog.register_asset` inside [`src/visuals/resolver.py`](src/visuals/resolver.py) so non-`stock_photo` beats (`headline_card`/`quote_card`) never pass empty queries to Vision QA or slug generation.
-  - Updated Rule 4 in `build_scriptwriter_prompt` ([`src/scriptwriter.py`](src/scriptwriter.py)) to prefer `stock_photo` for context beats and reserve full-screen cards for numeric `stat_card` callouts (preserving non-numeric `stat_card` -> `headline_card` downgrade).
-  - Added regression test `test_prefers_same_story_verified_photo_over_text_cards_keeps_stat_and_outro` in [`tests/test_visuals.py`](tests/test_visuals.py) (`45 passed, 6 warnings in 5.31s`, `flake8` & `black --check` clean).
-  - Marked Task 8.4 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 69]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/visuals/resolver.py`, `src/scriptwriter.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `resolve_stock_image_for_beat` accepts optional `same_story_assets: Optional[list[VisualAsset]] = None`; `_passes_visual_qa` accepts optional `query_override: Optional[str] = None`.
-- **Bugs Fixed**: Prevented empty-query slugs/Vision QA inputs when resolving photos for `headline_card`/`quote_card` beats, and avoided unnecessary plain text-only card fallbacks inside photo-backed stories.
 - **Breaking Changes**: None.
 
 ---

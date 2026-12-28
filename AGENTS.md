@@ -79,8 +79,8 @@ Step 3: Surgical Implementation
   └─ Ensure secrets stay in .env and configs stay in config/
 
 Step 4: Verification
-  ├─ Run targeted pytest on the modified module
-  └─ Run full suite (python -m pytest -v) before handoff
+  ├─ Run targeted pytest on modified modules/tests (plus shared callers/contracts)
+  └─ Run full suite (python -m pytest -v) only for shared core configs/schemas or when requested
 
 Step 5: Documentation & Changelog Maintenance
   ├─ Check off completed subtask(s) in docs/ROADMAP.md ([ ] -> [x])

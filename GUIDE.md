@@ -88,7 +88,7 @@ TubeProject/
 │   ├── research/                    # Competitor reviews & strategy notes
 │   └── archive/                     # Archived root pointer stubs
 │
-├── src/                             # Application source code (21 Python modules/packages)
+├── src/                             # Application source code (20 modules/packages + __init__.py)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
 │   ├── theme/                         # Theme palettes, font stack resolver & NAFO brand asset package
@@ -170,7 +170,8 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (17 test files)
+└── tests/                           # Automated pytest suite (18 test files)
+    ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
@@ -204,7 +205,7 @@ TubeProject/
 | Pipeline stages & JSON schemas | [`docs/architecture.md`](docs/architecture.md) |
 | Copyright & YouTube monetization rules | [`docs/copyright_and_policy.md`](docs/copyright_and_policy.md) |
 | Official visual design guide (active) | [`docs/DESIGN_GUIDE.md`](docs/DESIGN_GUIDE.md) (from [`docs/NAFO redesign.html`](docs/NAFO%20redesign.html)) |
-| Run timings, episode media index & credits | [`src/run_log.py`](src/run_log.py) (`logs/run_logs.db`) |
+| Run timings, episode media index & credits | [`src/run_log/`](src/run_log/__init__.py) (`logs/run_logs.db`) |
 | Changing news feeds or trust tiers | [`config/sources.yaml`](config/sources.yaml) |
 | Fixing TTS acronym pronunciation | [`config/pronunciation.json`](config/pronunciation.json) |
 | Changing resolution, FPS, LUFS, or schedule | [`config/channel.yaml`](config/channel.yaml) |

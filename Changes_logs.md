@@ -5,6 +5,17 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 96] - 2026-12-28 (Trim Completed Phases 0–7 from `docs/ROADMAP.md`)
+- **Feature Added / Modified**:
+  - Removed completed **Phases 0–7** and **Structure Fixes (Phases A–G)** from [`docs/ROADMAP.md`](docs/ROADMAP.md) per owner request, adding a pointer to git history and [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md). Kept **Phases 8–10** intact.
+  - Archived `[Entry 81]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation cleanup only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 95] - 2026-12-28 (Scripting Timeout/503 Model Fallback for Hinglish Rewrite — Task 10.6)
 - **Feature Added / Modified**:
   - Reviewed and committed [`src/scriptwriter/generation.py`](src/scriptwriter/generation.py): extended `_is_transient_gemini_error()` to inspect exception class names and `TIMEOUT`/`TIMED OUT` messages (catching `httpx.ReadTimeout`), extracted `_scripting_model_chain()` for deduplicated primary + fallback model lists, and reused it in both `_call_gemini_structured()` and `_rewrite_hinglish_beat()`.
@@ -191,22 +202,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/visuals/providers.py`, `src/visuals/resolver.py`, `src/visuals/__init__.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `fetch_remote_candidates`, `resolve_stock_image_for_beat`, and `resolve_visuals_for_episode` accept optional `max_workers: int = 4`.
 - **Bugs Fixed**: None (eliminates sequential per-provider search and per-candidate download waits in Stage 4 while keeping SQLite main-thread-only).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 81] - 2026-12-27 (Split `src/visuals.py` into `src/visuals/` Package — Task 9.3 & T-G1)
-- **Feature Added / Modified**:
-  - Split the `1,514`-line `src/visuals.py` monolith under `AGENTS.md` Rule 23 into the focused [`src/visuals/`](src/visuals/) package with zero behavior or import-path changes:
-    - `relevance.py` (`562` lines): anti-noise & subtype conflict tables, `RelevanceResult`, `_tokenize`, `evaluate_candidate_relevance`, `infer_stock_category`, `should_try_public_domain`, `_is_safe_commons_license`
-    - `providers.py` (`453` lines): `StockCandidate`, `target_visual_specs`, `_matches_orientation_and_size`, Wikimedia Commons / Pixabay / Unsplash / Pexels searchers, `fetch_remote_candidates`, `_verify_and_save_image`
-    - `resolver.py` (`469` lines): `_filter_local_records`, `_passes_visual_qa`, `resolve_stock_image_for_beat`, `resolve_visuals_for_episode`
-    - `__init__.py` (`105` lines) + `__main__.py` (`6` lines): backwards-compatible `__all__` re-exports (including test-imported helpers) and `python -m src.visuals` CLI entrypoint
-  - Updated [`GUIDE.md`](GUIDE.md), [`docs/ROADMAP.md`](docs/ROADMAP.md) (`T-G1` marked `[x]`; `Task 9.3` records `src/visuals.py` done and lists remaining targets), and [`docs/tasks/TASK_structure_and_hinglish_fixes.md`](docs/tasks/TASK_structure_and_hinglish_fixes.md); archived `[Entry 66]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-  - Verified with `pytest tests/test_visuals.py tests/test_cards_and_qa.py tests/test_pipeline.py -q` (`27 passed, 6 warnings in 4.52s`), `flake8 src\visuals`, `black --check src\visuals` (`5 files would be left unchanged`), and `python -m src.visuals --help`.
-- **Files Affected**: `src/visuals/__init__.py`, `src/visuals/__main__.py`, `src/visuals/relevance.py`, `src/visuals/providers.py`, `src/visuals/resolver.py`, deleted `src/visuals.py`, `GUIDE.md`, `docs/ROADMAP.md`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (`cards.py`, `visual_qa.py`, and `stock_catalog.py` remain standalone).
-- **Bugs Fixed**: None (structural refactor unblocking Task 9.4 HTTP concurrency in `providers.py` and Task 8.4 photo-backed beat preference in `resolver.py`).
 - **Breaking Changes**: None.
 
 ---

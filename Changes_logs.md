@@ -5,6 +5,42 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 102] - 2026-12-29 (Log Redacted Instagram Publish Errors in `publish_due_items`)
+- **Feature Added / Modified**:
+  - Added `_redact_secret()` (regex + exact token match for `access_token=...`) in [`src/meta_uploader.py`](src/meta_uploader.py) and updated the `except Exception` block in `publish_due_items()` to print `[ERROR] Failed to publish IG {item.item_id} ({item.title}): {err_text}` (`flush=True`) and store the redacted string in `item.ig_error` so GitHub Actions logs expose failure causes without leaking `META_PAGE_ACCESS_TOKEN`.
+  - Added `test_publish_due_items_logs_and_redacts_failure` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) covering stdout error logging and `access_token` redaction in both stdout and persisted `queues/social_queue.json`.
+  - Archived `[Entry 87]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader.py`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (logging & secret-redaction safeguard only).
+- **Bugs Fixed**: GitHub Actions `publish-due` failures previously swallowed exception text into `item.ig_error` on R2 without printing it to stdout, making CI diagnostics blind; raw `httpx.HTTPStatusError` strings on Graph API `GET` polling URLs could also contain `access_token=<secret>` in `item.ig_error`.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 101] - 2026-12-28 (Record Flexible Pacing & Duration Target Decision — Task 10.7)
+- **Feature Added / Modified**:
+  - Recorded owner decision for **Task 10.7** in [`config/channel.yaml`](config/channel.yaml) comments: keep `stories_per_episode: 10`, treat `target_duration_minutes: 9.0` as a flexible pacing hint (no hard 9-min cap — longer/shorter episodes allowed based on news depth), and keep `min/max_beats_per_story` (`6–8`) and `beat_max_sec: 5.5` as soft guidance / advisory QA warnings only (existing `src/qa.py` behavior unchanged).
+  - Marked Task 10.7 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) (all Phase 8–10 roadmap items complete) and archived `[Entry 86]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation/comments only; config values unchanged).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 100] - 2026-12-28 (Stage 4 Cross-Beat Remote Search Prefetch & Profiling — Task 10.11)
+- **Feature Added / Modified**:
+  - Profiled `output/2026-12-28` Stage 4 (`75` beats, `287.063s` wall clock in `logs/run_logs.db`): card rendering (`13` cards) `0.899s`, local FTS5 + relevance filter (`62` photo beats) `0.370s` (`50` hits / `12` misses vs current `catalog.db`), sample remote search `0.503–0.907s`/beat and top-1 download `0.184–0.921s`/beat (`~58s` est. max for `45` fresh downloads). **Finding**: Vision QA dominates (`~79%` of wall clock; Task 10.1's `5s` `VisionGate` pacing floor sets the serial ceiling).
+  - Updated [`src/visuals/resolver.py`](src/visuals/resolver.py): extracted `_beat_wants_photo()` and `_effective_query()`, added `_identify_local_miss_beats()` and thread-safe `_run_beat_remote_search()` (isolated `local_skip: set[str]`, inner `max_workers=1` so total concurrency stays bounded), and added optional `prefetched_remote` kwarg to `resolve_stock_image_for_beat()`. `resolve_visuals_for_episode()` now prefetches remote searches **only** for local-miss beats (`len(miss_beats) > 1 and max_workers > 1`), keeping `catalog.db`, selection, `rate_limited_providers`, Vision QA, and file writes strictly on the main thread in beat order.
+  - Added barrier-verified test `test_cross_beat_remote_prefetch_is_concurrent_skips_local_hits_and_deterministic` in [`tests/test_visuals.py`](tests/test_visuals.py) (`21 passed, 6 warnings in 7.92s`, `flake8` & `black` clean); 8-beat simulated HTTP benchmark improved from `9.347s` (`max_workers=1`) to `2.665s` (`max_workers=4`, **3.51× faster**) with exact deterministic parity.
+  - Marked Task 10.11 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 85]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/visuals/resolver.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `resolve_stock_image_for_beat()` accepts optional `prefetched_remote: Optional[tuple[list[StockCandidate], set[str]]] = None`.
+- **Bugs Fixed**: None (eliminates sequential per-beat remote search waits across local-miss beats with zero wasted API calls on local-hit beats and zero shared mutable state across threads).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 99] - 2026-12-28 (Patch/Review CLI Helper & Doc Consistency — Tasks 10.8 & 10.9)
 - **Feature Added / Modified**:
   - **Task 10.8**: Added [`src/patch_helper.py`](src/patch_helper.py) (`python -m src.patch_helper`) with typed helpers and CLI subcommands: `stock lookup` (`--id`, `--key`, `--query`), `stock ban` (`--id` / `--key`, `--reason`), and `audio resplit` (`--date`, `--beats`, optional `--source-wav`, `--split-at`, `--min-segment-sec`, `--no-trim`, `--no-concat`). Reuses `StockCatalog` (no ad-hoc SQLite queries/column guessing) and Pydantic `SpeechWindow` / `BeatAudioTiming` / `TtsTimingsReport` models with atomic `os.replace` writes to `audio/timings.json`.
@@ -157,49 +193,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/caption_timing.py`, `src/assembler/captions.py`, `src/assembler/__init__.py`, `tests/test_caption_timing.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: New standalone `src/caption_timing.py` module and `build_episode_karaoke_timings` helper (`faster-whisper` remains strictly optional).
 - **Bugs Fixed**: None (new capability completing the final pending item in `docs/ROADMAP.md`).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 87] - 2026-12-28 (Raise `max_beats_per_story` to `8` — Task 9.5)
-- **Feature Added / Modified**:
-  - Per owner decision (**Task 9.5**), raised `scripting.max_beats_per_story` from `7` to `8` in [`config/channel.yaml`](config/channel.yaml) so `12`-story episodes with `10–18 word` beats (`beat_max_sec: 5.5s`) can reach `~7.5–9.1 min` toward `target_duration_minutes: 9.0`.
-  - Updated production prompt assertions in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`max_beats_per_story == 8`, `"6-8 beats per story"`).
-  - Marked **Task 9.5** `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 72]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `config/channel.yaml`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `config/channel.yaml` `scripting.max_beats_per_story: 7 -> 8`.
-- **Bugs Fixed**: None (pacing config adjustment).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 86] - 2026-12-28 (Split Remaining `>1,000`-Line Modules into Focused Packages — Task 9.3)
-- **Feature Added / Modified**:
-  - Completed `AGENTS.md` Rule 23 touch-to-split across the remaining 5 monoliths with backwards-compatible `__init__.py` re-exports and `__main__.py` entrypoints (zero behavior changes):
-    - `src/run_log.py` -> [`src/run_log/`](src/run_log/) (`schema.py`, `media.py`, `stories.py`, `db.py`, `cli.py`, `__init__.py`, `__main__.py`) — commit `561e8eb`.
-    - `src/theme.py` -> [`src/theme/`](src/theme/) (`models.py`, `brand.py`, `preview_card.py`, `samples.py`, `__init__.py`, `__main__.py`; fixed `_default_project_root()` parent depth for package location) — commit `7924f80`.
-    - `src/scriptwriter.py` -> [`src/scriptwriter/`](src/scriptwriter/) (`models.py`, `prompts.py`, `validation.py`, `generation.py`, `review.py`, `__init__.py`, `__main__.py`) — commit `4163f0f`.
-    - `src/tts.py` -> [`src/tts/`](src/tts/) (`models.py`, `synthesis.py`, `splitting.py`, `cache.py`, `__init__.py`, `__main__.py`) — commit `f715d59`.
-    - `src/pipeline.py` -> [`src/pipeline/`](src/pipeline/) (`stages.py`, `cli.py`, `__init__.py`, `__main__.py`; preserves `monkeypatch.setattr("src.pipeline.load_config", ...)` compatibility).
-  - Updated [`GUIDE.md`](GUIDE.md), [`docs/ROADMAP.md`](docs/ROADMAP.md) (`Task 9.3` marked `[x]`), and archived `[Entry 71]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/run_log/*`, `src/theme/*`, `src/scriptwriter/*`, `src/tts/*`, `src/pipeline/*` (deleted original single-file monoliths), `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (all `from src.<mod> import ...` and `python -m src.<mod>` interfaces preserved).
-- **Bugs Fixed**: None (structural refactor removing all remaining `>1,000`-line Python modules).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 85] - 2026-12-28 (Beat `start_sec`, Committed Fixtures, Output Cleanup & `social`/`qa` Concurrency — Tasks 8.6, T-E2, T-F3, 9.6)
-- **Feature Added / Modified**:
-  - **Task 8.6**: Added optional `start_sec: Optional[float] = Field(default=None, ge=0.0)` to `BeatTiming` ([`src/schemas.py`](src/schemas.py)) and populated gap-aware `start_sec` per beat in `assemble_episode` / preserved it in `merge_stage_manifests` ([`src/assembler/__init__.py`](src/assembler/__init__.py)).
-  - **T-F3**: Added `cleanup_output_dirs` (`keep_days=14`, dry-run by default, protects `samples/` and `design_kit/` and non-date dirs) in [`src/run_state.py`](src/run_state.py) and wired `python -m src.pipeline cleanup --keep-days N [--yes]` in [`src/pipeline.py`](src/pipeline.py).
-  - **T-E2**: Added committed `tests/fixtures/` (`57.2 KB` total: `stories.json`, `script.json`, `beat_01.wav`, `photo_a.png`, `photo_b.png`), added `!tests/fixtures/*.wav` exception in [`.gitignore`](.gitignore), and added fixture tests in `tests/test_assembler.py`, `tests/test_qa.py`, and `tests/test_pipeline.py`.
-  - **Task 9.6**: Generalized `_run_stage_pair_concurrent` in [`src/pipeline.py`](src/pipeline.py) to overlap `social` and `qa` concurrently with main-thread-only `RunLogDB` logging and deterministic ordering; added `DEFAULT_SOCIAL_EXPORT_WORKERS = 2` (`--workers` CLI flag) in [`src/social_export.py`](src/social_export.py) using `ThreadPoolExecutor` + `pool.map`.
-  - Fixed `_make_disk_writing_runners` in `tests/test_pipeline.py` to write `{"assets": []}` (instead of `[]`) to `visuals/visuals.json` so `RunLogDB.register_episode_media` parses cleanly.
-  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 70]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/schemas.py`, `src/assembler/__init__.py`, `src/run_state.py`, `src/pipeline.py`, `src/social_export.py`, `.gitignore`, `tests/fixtures/*`, `tests/test_assembler.py`, `tests/test_qa.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `BeatTiming` gains optional `start_sec` (`manifest.json` stays backwards compatible); `src/pipeline.py` adds `cleanup --keep-days N [--yes]`; `export_episode_social` adds `max_workers: int = 2` (`--workers`).
-- **Bugs Fixed**: Eliminated `manifest.json` contact-sheet timestamp drift by persisting exact gap-aware `start_sec`; fixed fake `visuals.json` shape (`[]` -> `{"assets": []}`) in `tests/test_pipeline.py`.
 - **Breaking Changes**: None.
 
 ---

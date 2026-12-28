@@ -5,6 +5,49 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 87] - 2026-12-28 (Raise `max_beats_per_story` to `8` — Task 9.5)
+- **Feature Added / Modified**:
+  - Per owner decision (**Task 9.5**), raised `scripting.max_beats_per_story` from `7` to `8` in [`config/channel.yaml`](config/channel.yaml) so `12`-story episodes with `10–18 word` beats (`beat_max_sec: 5.5s`) can reach `~7.5–9.1 min` toward `target_duration_minutes: 9.0`.
+  - Updated production prompt assertions in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`max_beats_per_story == 8`, `"6-8 beats per story"`).
+  - Marked **Task 9.5** `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 72]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `config/channel.yaml` `scripting.max_beats_per_story: 7 -> 8`.
+- **Bugs Fixed**: None (pacing config adjustment).
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 86] - 2026-12-28 (Split Remaining `>1,000`-Line Modules into Focused Packages — Task 9.3)
+- **Feature Added / Modified**:
+  - Completed `AGENTS.md` Rule 23 touch-to-split across the remaining 5 monoliths with backwards-compatible `__init__.py` re-exports and `__main__.py` entrypoints (zero behavior changes):
+    - `src/run_log.py` -> [`src/run_log/`](src/run_log/) (`schema.py`, `media.py`, `stories.py`, `db.py`, `cli.py`, `__init__.py`, `__main__.py`) — commit `561e8eb`.
+    - `src/theme.py` -> [`src/theme/`](src/theme/) (`models.py`, `brand.py`, `preview_card.py`, `samples.py`, `__init__.py`, `__main__.py`; fixed `_default_project_root()` parent depth for package location) — commit `7924f80`.
+    - `src/scriptwriter.py` -> [`src/scriptwriter/`](src/scriptwriter/) (`models.py`, `prompts.py`, `validation.py`, `generation.py`, `review.py`, `__init__.py`, `__main__.py`) — commit `4163f0f`.
+    - `src/tts.py` -> [`src/tts/`](src/tts/) (`models.py`, `synthesis.py`, `splitting.py`, `cache.py`, `__init__.py`, `__main__.py`) — commit `f715d59`.
+    - `src/pipeline.py` -> [`src/pipeline/`](src/pipeline/) (`stages.py`, `cli.py`, `__init__.py`, `__main__.py`; preserves `monkeypatch.setattr("src.pipeline.load_config", ...)` compatibility).
+  - Updated [`GUIDE.md`](GUIDE.md), [`docs/ROADMAP.md`](docs/ROADMAP.md) (`Task 9.3` marked `[x]`), and archived `[Entry 71]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/run_log/*`, `src/theme/*`, `src/scriptwriter/*`, `src/tts/*`, `src/pipeline/*` (deleted original single-file monoliths), `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (all `from src.<mod> import ...` and `python -m src.<mod>` interfaces preserved).
+- **Bugs Fixed**: None (structural refactor removing all remaining `>1,000`-line Python modules).
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 85] - 2026-12-28 (Beat `start_sec`, Committed Fixtures, Output Cleanup & `social`/`qa` Concurrency — Tasks 8.6, T-E2, T-F3, 9.6)
+- **Feature Added / Modified**:
+  - **Task 8.6**: Added optional `start_sec: Optional[float] = Field(default=None, ge=0.0)` to `BeatTiming` ([`src/schemas.py`](src/schemas.py)) and populated gap-aware `start_sec` per beat in `assemble_episode` / preserved it in `merge_stage_manifests` ([`src/assembler/__init__.py`](src/assembler/__init__.py)).
+  - **T-F3**: Added `cleanup_output_dirs` (`keep_days=14`, dry-run by default, protects `samples/` and `design_kit/` and non-date dirs) in [`src/run_state.py`](src/run_state.py) and wired `python -m src.pipeline cleanup --keep-days N [--yes]` in [`src/pipeline.py`](src/pipeline.py).
+  - **T-E2**: Added committed `tests/fixtures/` (`57.2 KB` total: `stories.json`, `script.json`, `beat_01.wav`, `photo_a.png`, `photo_b.png`), added `!tests/fixtures/*.wav` exception in [`.gitignore`](.gitignore), and added fixture tests in `tests/test_assembler.py`, `tests/test_qa.py`, and `tests/test_pipeline.py`.
+  - **Task 9.6**: Generalized `_run_stage_pair_concurrent` in [`src/pipeline.py`](src/pipeline.py) to overlap `social` and `qa` concurrently with main-thread-only `RunLogDB` logging and deterministic ordering; added `DEFAULT_SOCIAL_EXPORT_WORKERS = 2` (`--workers` CLI flag) in [`src/social_export.py`](src/social_export.py) using `ThreadPoolExecutor` + `pool.map`.
+  - Fixed `_make_disk_writing_runners` in `tests/test_pipeline.py` to write `{"assets": []}` (instead of `[]`) to `visuals/visuals.json` so `RunLogDB.register_episode_media` parses cleanly.
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 70]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/schemas.py`, `src/assembler/__init__.py`, `src/run_state.py`, `src/pipeline.py`, `src/social_export.py`, `.gitignore`, `tests/fixtures/*`, `tests/test_assembler.py`, `tests/test_qa.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `BeatTiming` gains optional `start_sec` (`manifest.json` stays backwards compatible); `src/pipeline.py` adds `cleanup --keep-days N [--yes]`; `export_episode_social` adds `max_workers: int = 2` (`--workers`).
+- **Bugs Fixed**: Eliminated `manifest.json` contact-sheet timestamp drift by persisting exact gap-aware `start_sec`; fixed fake `visuals.json` shape (`[]` -> `{"assets": []}`) in `tests/test_pipeline.py`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 84] - 2026-12-27 (Prefer Photo-Backed Beats & Same-Story Verified Photo Reuse — Task 8.4)
 - **Feature Added / Modified**:
   - Updated `resolve_visuals_for_episode` in [`src/visuals/resolver.py`](src/visuals/resolver.py) so all non-`stat_card` beats in `story`/`context` sections attempt photo resolution (keeping full-screen graphics strictly for hero `stat_card` callouts and `intro`/`outro` chapter cards).

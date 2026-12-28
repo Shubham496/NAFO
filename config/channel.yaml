@@ -17,9 +17,9 @@ scripting:
   fallback_models:
     - "gemini-3.1-flash-lite"
   max_beats_per_short: 4
-  min_beats_per_story: 6
-  max_beats_per_story: 8
-  target_duration_minutes: 9.0 # Production target: ~8-10 min (slightly shorter/longer OK)
+  min_beats_per_story: 6 # Soft guidance; flexible based on news depth (Task 10.7)
+  max_beats_per_story: 8 # Soft guidance; flexible based on news depth (Task 10.7)
+  target_duration_minutes: 9.0 # Flexible pacing hint (no hard 9-min cap; shorter/longer OK)
   test_min_beats_per_story: 2
   test_max_beats_per_story: 4
   test_target_duration_minutes: 1.35 # Testing target: ~1.2-1.5 min
@@ -34,7 +34,7 @@ video:
   long_form_height: 1080
   fps: 30
   beat_min_sec: 3.0
-  beat_max_sec: 5.5
+  beat_max_sec: 5.5 # Advisory QA warning threshold only (not a hard error)
   ken_burns_zoom: 1.09
   caption_style: "karaoke_magenta_pill" # "karaoke_magenta_pill" or "bottom_bar"
   skip_intro_card: true # Cold-open straight on Story 1 with NAFO corner bug

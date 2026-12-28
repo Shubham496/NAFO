@@ -12,6 +12,7 @@ Central index for **TubeProject** governance, architecture, policy, and implemen
 | **[`ROADMAP.md`](ROADMAP.md)** | Product & Engineering | Phased implementation checklist (Phases 0–7 & A–G). |
 | **[`architecture.md`](architecture.md)** | Engineers | Stage contracts, JSON data models, and `ffmpeg` assembly architecture. |
 | **[`CRITICAL_REVIEW.md`](CRITICAL_REVIEW.md)** | Maintainers | Prioritized production correctness, delivery, cache, pacing, recovery, and efficiency work. |
+| **[`production_review_2026-12-28.md`](production_review_2026-12-28.md)** | Maintainers | Performance, delay breakdown, Vision QA `503`/`429` root-cause analysis & recommendations for `2026-12-28`. |
 | **[`copyright_and_policy.md`](copyright_and_policy.md)** | Channel Owner & AI | Copyright-safe image rules, YouTube Reused Content prevention, and disclosure guidelines. |
 | **[`DESIGN_GUIDE.md`](DESIGN_GUIDE.md)** | Design & Engineering | Official future NAFO visual design guide extracted from [`NAFO redesign.html`](NAFO%20redesign.html) (Cobalt/Navy/Yellow/White + `Archivo`). |
 | **[`tasks/`](tasks/)** | Product & Engineering | Active task lists (`nafo_reels_improvement_tasks.md`, `TASK_efficiency.md`, `TASK_structure_and_hinglish_fixes.md`). |

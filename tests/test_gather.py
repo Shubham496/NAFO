@@ -726,3 +726,179 @@ def test_gather_news_parallel_fetches_and_deterministic_ranking(
     assert [s.summary_text for s in par_bundle.stories] == [
         s.summary_text for s in seq_bundle.stories
     ]
+
+
+def test_cluster_2026_12_28_fixture_groups_events_and_yields_10_distinct(
+    tmp_path: Path,
+) -> None:
+    """Real 2026-12-28 top-40 headlines collapse duplicates & keep distinct events."""
+    import json
+    import re
+    from types import SimpleNamespace
+
+    from src.gather import title_similarity
+
+    fixture_path = (
+        Path(__file__).resolve().parent / "fixtures" / "gather_2026_12_28_top40.json"
+    )
+    bundle = StoriesBundle.model_validate_json(fixture_path.read_text(encoding="utf-8"))
+    now = datetime(2026, 12, 28, 12, 30, tzinfo=timezone.utc)
+    cfg = _make_test_config(tmp_path)
+
+    # Confirm title_similarity itself is unchanged and misses Hasina/Cuba variants.
+    by_id = {s.id: s for s in bundle.stories}
+    assert (
+        title_similarity(by_id["3aaecc6c4a94"].title, by_id["d09a2e4dee11"].title)
+        < 0.62
+    )
+    assert (
+        title_similarity(by_id["abc76cfcf717"].title, by_id["3710e52c7b33"].title)
+        < 0.62
+    )
+
+    event_sets = {
+        "hasina": {
+            "3aaecc6c4a94",
+            "d09a2e4dee11",
+            "f2fc20bcd4a6",
+            "051b7bbc0209",
+            "18512ed01e1c",
+            "998baf487e74",
+            "12397e67da47",
+            "b44a674131d3",
+        },
+        "cuba": {"abc76cfcf717", "3710e52c7b33", "0e1b0a4e4e02"},
+        "parl_tribal": {"3b71c94426af", "616b137e56f6"},
+        "kashmir_snow": {"d718ace5d619", "50877405e6f7"},
+    }
+    title_to_event = {
+        by_id[sid].title: ev for ev, sids in event_sets.items() for sid in sids
+    }
+    calls: list[str] = []
+
+    class _FakeModels:
+        def generate_content(self, **kwargs: object) -> object:
+            calls.append(str(kwargs.get("model")))
+            prompt = str(kwargs["contents"])
+            grouped: dict[str, list[int]] = {}
+            for line in prompt.splitlines():
+                m = re.match(r"^(\d+)\.\s+\[[^\]]+\]\s+(.+?)(?:\s+—\s+|$)", line)
+                if not m:
+                    continue
+                idx, title = int(m.group(1)), m.group(2).strip()
+                ev = title_to_event.get(title)
+                if ev is not None:
+                    grouped.setdefault(ev, []).append(idx)
+            payload = {
+                "groups": [
+                    {"indices": idxs, "event_label": ev} for ev, idxs in grouped.items()
+                ]
+            }
+            return SimpleNamespace(text=json.dumps(payload))
+
+    ranked = cluster_and_rank_stories(
+        bundle.stories,
+        similarity_threshold=0.62,
+        now_utc=now,
+        cfg=cfg,
+        gemini_client=SimpleNamespace(models=_FakeModels()),  # type: ignore[arg-type]
+    )
+    assert len(calls) == 1
+    assert len(ranked) == 29
+
+    # Each duplicate event collapses into exactly one cluster.
+    for ev, sids in event_sets.items():
+        heads = [s for s in ranked if s.id in sids]
+        assert len(heads) == 1, f"{ev} split into {[h.id for h in heads]}"
+        all_urls = {str(heads[0].url)} | {str(u) for u in heads[0].cluster_sources}
+        for sid in sids:
+            assert str(by_id[sid].url) in all_urls
+
+    # Similar-sounding distinct events remain separate.
+    ranked_ids = {s.id for s in ranked}
+    for distinct_id in (
+        "346812671803",  # Trump chip export bill != Cuba strike
+        "468e25243120",  # Tobacco Board bill != Parliament tribal debate
+        "7f159965679a",  # Rajya Sabha walkout != Parliament tribal debate
+        "37395eed47b9",  # TN fishermen != Mekedatu != bus crash
+        "0b66f57f8fab",  # TN Mekedatu dam
+        "abc1bf6c5e2d",  # TN govt bus collision
+    ):
+        assert distinct_id in ranked_ids
+
+    # Top 10 contains 10 distinct real-world events (no duplicate Hasina/Cuba/etc.).
+    top10 = ranked[:10]
+    assert len(top10) == 10
+    for ev, sids in event_sets.items():
+        assert sum(1 for s in top10 if s.id in sids) <= 1, f"Duplicate {ev} in top 10"
+
+
+def test_event_grouping_retries_503_and_falls_back_on_api_error(
+    tmp_path: Path,
+) -> None:
+    """503 falls back to next model; full outage preserves Pass 1 title clusters."""
+    import json
+    from types import SimpleNamespace
+
+    now = datetime(2026, 12, 28, 12, 30, tzinfo=timezone.utc)
+    cfg = _make_test_config(tmp_path)
+    items = [
+        StoryItem(
+            id="cuba_1",
+            title="Trump announces US strike on Havana military facilities in Cuba",
+            source_name="Source A",
+            url="https://example.com/c1",
+            published_at=now - timedelta(hours=1),
+            category="world",
+            trust_tier=1,
+            summary_text="Attack on Havana.",
+        ),
+        StoryItem(
+            id="cuba_2",
+            title="Lawmakers warn against military action as Trump targets Cuba",
+            source_name="Source B",
+            url="https://example.com/c2",
+            published_at=now - timedelta(hours=2),
+            category="world",
+            trust_tier=1,
+            summary_text="US lawmakers warn.",
+        ),
+    ]
+
+    tried: list[str] = []
+
+    class _FlakyModels:
+        def generate_content(self, **kwargs: object) -> object:
+            model = str(kwargs.get("model"))
+            tried.append(model)
+            if len(tried) == 1:
+                raise RuntimeError("503 UNAVAILABLE")
+            return SimpleNamespace(
+                text=json.dumps(
+                    {"groups": [{"indices": [0, 1], "event_label": "cuba"}]}
+                )
+            )
+
+    merged = cluster_and_rank_stories(
+        items,
+        similarity_threshold=0.62,
+        now_utc=now,
+        cfg=cfg,
+        gemini_client=SimpleNamespace(models=_FlakyModels()),  # type: ignore[arg-type]
+    )
+    assert len(tried) == 2
+    assert len(merged) == 1
+    assert len(merged[0].cluster_sources) == 1
+
+    class _BrokenModels:
+        def generate_content(self, **_kwargs: object) -> object:
+            raise RuntimeError("503 UNAVAILABLE")
+
+    fallback = cluster_and_rank_stories(
+        items,
+        similarity_threshold=0.62,
+        now_utc=now,
+        cfg=cfg,
+        gemini_client=SimpleNamespace(models=_BrokenModels()),  # type: ignore[arg-type]
+    )
+    assert len(fallback) == 2

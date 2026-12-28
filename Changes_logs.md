@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 94] - 2026-12-28 (Semantic Event Clustering Inside `cluster_and_rank_stories` — Task 10.3)
+- **Feature Added / Modified**:
+  - Diagnosed `output/2026-12-28/stories.json` (`126` stories): pairwise `title_similarity()` scored only `0.250–0.549` across 8 Sheikh Hasina/Bangladesh return articles and `0.311–0.500` across 3 Cuba/Havana strike articles (none reached `0.62`), while `_match_trend_to_story` tagged unrelated live blogs/articles (`#CongressFoundationDay`, `#DonaldTrump`, `Bangladesh`) with `+6.0` boosts.
+  - Empirically verified on all 126 stories that stopword/entity/number token rules both over-merged distinct stories (Appropriation Bill with Parliament tribal debate; Tamil Nadu fishermen with Mekedatu dam) and missed real duplicates (Hasina legal-entry/flight stories; Cuba lawmakers warning).
+  - Updated [`src/gather.py`](src/gather.py): extracted `_merge_cluster_member()`, added `group_stories_by_event_gemini()` (single structured Gemini call over top 40 pre-clustered candidates with `scripting.model` + fallback chain capped at 3, returning `None` on API errors/missing credentials), and wired optional Pass 2 grouping inside `cluster_and_rank_stories()` (with `cfg=cfg` passed from `gather_news()`). Left `title_similarity()` untouched for cross-day dedup.
+  - Saved slim real-headline fixture [`tests/fixtures/gather_2026_12_28_top40.json`](tests/fixtures/gather_2026_12_28_top40.json) (`34.8 KB`) and added `test_cluster_2026_12_28_fixture_groups_events_and_yields_10_distinct` and `test_event_grouping_retries_503_and_falls_back_on_api_error` in [`tests/test_gather.py`](tests/test_gather.py).
+  - Marked Task 10.3 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 79]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `tests/fixtures/gather_2026_12_28_top40.json`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `cluster_and_rank_stories()` adds optional `cfg`, `event_grouper`, and `gemini_client` keyword args; `gather_news()` passes `cfg=cfg`. `title_similarity()` is unchanged.
+- **Bugs Fixed**: Prevented one breaking event (e.g., 8 Sheikh Hasina or 3 Cuba/Havana stories) from occupying multiple top-10 episode slots when alternate headlines score below `0.62`.
+- **Breaking Changes**: None (falls back cleanly to Pass 1 `title_similarity` clusters without credentials or on Gemini errors).
+
+---
+
 ## [Entry 93] - 2026-12-28 (Defer Social Exports Until After Human Gate #2 — Task 10.2)
 - **Feature Added / Modified**:
   - Updated [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md) to run the main pipeline with `--qa` and **without** `--social` (`python -m src.pipeline all --qa --date YYYY-MM-DD`, including resume examples), and run `python -m src.social_export --date YYYY-MM-DD` only **after** AI visual review and Human Gate #2 sign-off.
@@ -194,19 +208,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `gather_news` and `fetch_trending_topics` accept optional `max_workers: int = 5`.
 - **Bugs Fixed**: None (eliminates sequential HTTP bottleneck in Stage 1 gathering; expected wall-clock `35s` -> `~5–8s`).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 79] - 2026-12-27 (Auto `english_text`, Single-Beat Hinglish Retry & `stat_card` QA Check — Tasks 8.3 & 8.5)
-- **Feature Added / Modified**:
-  - **Task 8.3**: Added optional `english_text` field to `_LlmBeatDraft`, updated `build_scriptwriter_prompt` (`hinglish_audio_en_text` mode) to emit complete-sentence `english_text` directly per beat, and wired it through `assemble_episode_script` in [`src/scriptwriter.py`](src/scriptwriter.py). Added `_LlmBeatRewrite`, `_rewrite_hinglish_beat`, and `_repair_hinglish_draft` (plus injectable `beat_rewriter` parameter on `generate_script_and_metadata`) to perform 1 bounded single-beat Roman-Hinglish rewrite retry before `assemble_episode_script`'s fail-closed `validate_hinglish_narration` check.
-  - **Task 8.5**: Added `_extract_normalized_numbers` and `_check_stat_card_numbers` inside `check_source_citations` ([`src/qa.py`](src/qa.py)), preserving the 4 existing QA check names while emitting a warning and recording `details["stat_card_mismatches"]` whenever any comma/zero-normalized number in a `stat_card` value is absent from its beat's `narration`/`english_text`.
-  - Added regression tests `test_english_text_and_bounded_single_beat_hinglish_retry` ([`tests/test_scriptwriter.py`](tests/test_scriptwriter.py)) and `test_stat_card_numeric_consistency_warns_only_on_mismatch` ([`tests/test_qa.py`](tests/test_qa.py)) (`21 passed, 6 warnings`, `flake8` & `black --check` clean).
-  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md); archived `[Entry 64]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/scriptwriter.py`, `src/qa.py`, `tests/test_scriptwriter.py`, `tests/test_qa.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `_LlmBeatDraft` adds optional `english_text`; `generate_script_and_metadata` adds optional `beat_rewriter`; `source_citations` check details add `stat_card_mismatches`.
-- **Bugs Fixed**: Eliminates manual post-hoc `english_text` backfill, recovers from single-beat English-hook/Devanagari slips with 1 bounded retry while keeping fail-closed enforcement, and catches mismatched `stat_card` figures during pre-publish QA.
 - **Breaking Changes**: None.
 
 ---

@@ -131,7 +131,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - Keep the `social` ∥ `qa` pairing and its test in `tests/test_pipeline.py` for callers who pass both flags.
   - **Done when**: the runbook cannot produce social files before sign-off. Expected saving: about `2.5–3 min` per pass.
 
-- [ ] **Task 10.3 (P0 — Dedup)**: Stop one event filling multiple episode slots (current cap: **10 stories**).
+- [x] **Task 10.3 (P0 — Dedup)**: Stop one event filling multiple episode slots (current cap: **10 stories**).
   - **Diagnose first**: from `output/2026-12-28/stories.json`, label the historically selected `12` stories by event and print pairwise `title_similarity` scores. The threshold is `0.62`, only titles are compared, and each candidate is compared only with a cluster's first story.
   - **Check this suspect**: trend searches add several articles per topic, and Indian trend items get a `+6.0` rank boost (`src/gather.py:444-572`). See how many of the selected stories share a `trending_topic`.
   - **Fix inside `cluster_and_rank_stories()`** (no second layer): try stopword removal, shared names and numbers from title + summary, and comparison with all cluster members. If token rules cannot separate the real cases, replace the matcher with one Gemini call that groups the top 40 candidates by event, falling back to the current matcher on API errors.

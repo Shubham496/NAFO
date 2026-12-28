@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 102] - 2026-12-29 (Log Redacted Instagram Publish Errors in `publish_due_items`)
+- **Feature Added / Modified**:
+  - Added `_redact_secret()` (regex + exact token match for `access_token=...`) in [`src/meta_uploader.py`](src/meta_uploader.py) and updated the `except Exception` block in `publish_due_items()` to print `[ERROR] Failed to publish IG {item.item_id} ({item.title}): {err_text}` (`flush=True`) and store the redacted string in `item.ig_error` so GitHub Actions logs expose failure causes without leaking `META_PAGE_ACCESS_TOKEN`.
+  - Added `test_publish_due_items_logs_and_redacts_failure` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) covering stdout error logging and `access_token` redaction in both stdout and persisted `queues/social_queue.json`.
+  - Archived `[Entry 87]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader.py`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (logging & secret-redaction safeguard only).
+- **Bugs Fixed**: GitHub Actions `publish-due` failures previously swallowed exception text into `item.ig_error` on R2 without printing it to stdout, making CI diagnostics blind; raw `httpx.HTTPStatusError` strings on Graph API `GET` polling URLs could also contain `access_token=<secret>` in `item.ig_error`.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 101] - 2026-12-28 (Record Flexible Pacing & Duration Target Decision — Task 10.7)
 - **Feature Added / Modified**:
   - Recorded owner decision for **Task 10.7** in [`config/channel.yaml`](config/channel.yaml) comments: keep `stories_per_episode: 10`, treat `target_duration_minutes: 9.0` as a flexible pacing hint (no hard 9-min cap — longer/shorter episodes allowed based on news depth), and keep `min/max_beats_per_story` (`6–8`) and `beat_max_sec: 5.5` as soft guidance / advisory QA warnings only (existing `src/qa.py` behavior unchanged).
@@ -181,18 +193,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/caption_timing.py`, `src/assembler/captions.py`, `src/assembler/__init__.py`, `tests/test_caption_timing.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: New standalone `src/caption_timing.py` module and `build_episode_karaoke_timings` helper (`faster-whisper` remains strictly optional).
 - **Bugs Fixed**: None (new capability completing the final pending item in `docs/ROADMAP.md`).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 87] - 2026-12-28 (Raise `max_beats_per_story` to `8` — Task 9.5)
-- **Feature Added / Modified**:
-  - Per owner decision (**Task 9.5**), raised `scripting.max_beats_per_story` from `7` to `8` in [`config/channel.yaml`](config/channel.yaml) so `12`-story episodes with `10–18 word` beats (`beat_max_sec: 5.5s`) can reach `~7.5–9.1 min` toward `target_duration_minutes: 9.0`.
-  - Updated production prompt assertions in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`max_beats_per_story == 8`, `"6-8 beats per story"`).
-  - Marked **Task 9.5** `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 72]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `config/channel.yaml`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `config/channel.yaml` `scripting.max_beats_per_story: 7 -> 8`.
-- **Bugs Fixed**: None (pacing config adjustment).
 - **Breaking Changes**: None.
 
 ---

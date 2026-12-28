@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 87] - 2026-12-28 (Raise `max_beats_per_story` to `8` — Task 9.5)
+- **Feature Added / Modified**:
+  - Per owner decision (**Task 9.5**), raised `scripting.max_beats_per_story` from `7` to `8` in [`config/channel.yaml`](config/channel.yaml) so `12`-story episodes with `10–18 word` beats (`beat_max_sec: 5.5s`) can reach `~7.5–9.1 min` toward `target_duration_minutes: 9.0`.
+  - Updated production prompt assertions in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`max_beats_per_story == 8`, `"6-8 beats per story"`).
+  - Marked **Task 9.5** `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 72]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `config/channel.yaml` `scripting.max_beats_per_story: 7 -> 8`.
+- **Bugs Fixed**: None (pacing config adjustment).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 86] - 2026-12-28 (Split Remaining `>1,000`-Line Modules into Focused Packages — Task 9.3)
 - **Feature Added / Modified**:
   - Completed `AGENTS.md` Rule 23 touch-to-split across the remaining 5 monoliths with backwards-compatible `__init__.py` re-exports and `__main__.py` entrypoints (zero behavior changes):

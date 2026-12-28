@@ -379,3 +379,69 @@ def test_social_publish_workflow_installs_pillow() -> None:
         "pillow",
     ):
         assert pkg in text
+
+
+def test_publish_due_items_logs_and_redacts_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Failure details must print to CI logs without leaking access_token."""
+    export = _make_export(tmp_path)
+    queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    )
+    due_item = queue.items[0]
+    due_item.ig_status = "queued"
+    due_item.r2_keys = ["social/reel.mp4"]
+    due_item.public_urls = ["https://cdn.example.com/reel.mp4"]
+    queue.items[1].ig_status = "skipped"
+
+    store: dict[str, bytes] = {
+        DEFAULT_QUEUE_KEY: queue.model_dump_json().encode("utf-8"),
+    }
+
+    def r2_handler(request: httpx.Request) -> httpx.Response:
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            store[key] = request.content
+            return httpx.Response(200)
+        return httpx.Response(405)
+
+    secret_token = "SUPER_SECRET_META_TOKEN"
+
+    def meta_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(500, json={"error": "boom"})
+        return httpx.Response(200, json={"id": "ig_c_fail"})
+
+    r2 = R2Client(
+        R2Config(
+            endpoint_url="https://acct.r2.cloudflarestorage.com",
+            access_key_id="AK",
+            secret_access_key="SK",
+            bucket_name="my-bucket",
+            public_base_url="https://cdn.example.com",
+        ),
+        client=httpx.Client(transport=httpx.MockTransport(r2_handler)),
+    )
+    meta = MetaConfig(ig_user_id="67890", page_access_token=secret_token)
+    updated, published, failed = publish_due_items(
+        meta,
+        r2,
+        now_utc=datetime(2026, 12, 24, 3, 5, tzinfo=timezone.utc),
+        http_client=httpx.Client(transport=httpx.MockTransport(meta_handler)),
+        poll_interval_sec=0.0,
+    )
+    assert published == 0
+    assert failed == 1
+    assert updated.items[0].ig_status == "failed"
+    assert updated.items[0].ig_error is not None
+    assert secret_token not in updated.items[0].ig_error
+    assert "access_token=***" in updated.items[0].ig_error
+
+    stdout = capsys.readouterr().out
+    assert f"[ERROR] Failed to publish IG {due_item.item_id}" in stdout
+    assert secret_token not in stdout
+    assert "access_token=***" in stdout

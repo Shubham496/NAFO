@@ -20,6 +20,7 @@ import json
 import mimetypes
 import os
 from pathlib import Path
+import re
 import time
 from typing import Any, Literal, Optional, TYPE_CHECKING
 from urllib.parse import quote, urlsplit
@@ -39,6 +40,15 @@ _GRAPH_HOST = "https://graph.facebook.com"
 _VIDEO_POLL_INTERVAL_SEC = 5.0
 # 36 * 5s = 3 minutes max wait for Meta server-side Reel/Carousel processing.
 _VIDEO_POLL_MAX_ATTEMPTS = 36
+_ACCESS_TOKEN_RE = re.compile(r"(access_token=)[^&\s'\"]+", re.IGNORECASE)
+
+
+def _redact_secret(text: str, secret: str = "") -> str:
+    """Redact Meta access tokens from exception strings before logging/persisting."""
+    cleaned = _ACCESS_TOKEN_RE.sub(r"\1***", text)
+    if secret:
+        cleaned = cleaned.replace(secret, "***")
+    return cleaned
 
 
 class SocialQueueItem(BaseModel):
@@ -649,8 +659,14 @@ def publish_due_items(
                 for key in item.r2_keys:
                     r2.delete_object(key)
         except Exception as exc:  # pragma: no cover - surfaced in queue JSON
+            err_text = _redact_secret(str(exc), meta.page_access_token)
             item.ig_status = "failed"
-            item.ig_error = str(exc)
+            item.ig_error = err_text
+            print(
+                f"[ERROR] Failed to publish IG {item.item_id} ({item.title}): "
+                f"{err_text}",
+                flush=True,
+            )
             failed_count += 1
             r2.save_queue(queue, queue_key)
         processed_count += 1

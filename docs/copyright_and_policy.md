@@ -29,7 +29,7 @@ YouTube frequently rejects channels that appear to be mass-produced slideshows r
 - **Synthesize, Don't Copy-Paste**: Combine 2–3 reputable sources into original explanatory writing (*What happened -> Why it matters -> What to watch next*). Never read RSS snippets verbatim.
 - **Consistent Branded Packaging**: Use a recurring intro sting, branded headline/stat cards, lower-third source citations, and a fixed custom narrator voice (`gemini-3.8-flash-tts` Voice Design).
 - **High Visual Pacing**: Switch visuals (photo -> card -> different photo angle) every **3–6 seconds** with subtle Ken Burns motion and clean captions.
-- **Human Editorial Selection**: Review which 3–5 stories make the cut at 6:10 PM rather than blindly rendering everything in a feed.
+- **Human Editorial Selection**: Review which 10 stories make the cut at 6:10 PM rather than blindly rendering everything in a feed.
 
 ---
 

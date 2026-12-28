@@ -12,9 +12,9 @@ Follow this staged runbook whenever executing or validating a daily news episode
 
 ## Target Timeline
 
-1. **6:00 – 6:05 PM (`gather`)**: Fetch last-24h articles from curated sources in `config/sources.yaml`, filter out blocked/celebrity/gossip topics silently, deduplicate overlapping stories, and rank top 3–5 candidates into `output/YYYY-MM-DD/stories.json`.
+1. **6:00 – 6:05 PM (`gather`)**: Fetch last-24h articles from curated sources in `config/sources.yaml`, filter out blocked/celebrity/gossip topics silently, deduplicate overlapping stories, and rank top 10 candidates into `output/YYYY-MM-DD/stories.json`.
 2. **6:05 – 6:15 PM (`script` + Human Gate #1)**:
-   - Generate `output/YYYY-MM-DD/script.json` with a hook, 3–5 concise stories (*What happened -> Why it matters -> What's next*), narration in the mandatory language mode defined in `AGENTS.md`, English on-screen cards/headlines, beat-level visual cues, and explicit source citations. Never write meta-exclusion labels (e.g., *"no celeb news"*) onto cards or scripts.
+   - Generate `output/YYYY-MM-DD/script.json` with a hook, 10 concise stories (*What happened -> Why it matters -> What's next*), narration in the mandatory language mode defined in `AGENTS.md`, English on-screen cards/headlines, beat-level visual cues, and explicit source citations. Never write meta-exclusion labels (e.g., *"no celeb news"*) onto cards or scripts.
    - **Pause for human review**: Confirm story selection, dates, numbers, names, and tone before rendering audio/video.
 3. **6:15 – 6:35 PM (`tts` + `visuals` + `render`)**:
    - Generate voiceover audio per story/beat (using `config/pronunciation.json` and the active voice configured per `AGENTS.md` / `config/channel.yaml`).

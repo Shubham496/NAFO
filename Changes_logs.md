@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 89] - 2026-12-28 (Update Docs: 10-Story Publishing Cap & `dev` Branch Push Policy)
+- **Feature Added / Modified**:
+  - Documented the owner's rule to publish **10 stories** per daily production episode across [`AGENTS.md`](AGENTS.md) (§4 SLA Invariants), [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md), [`docs/copyright_and_policy.md`](docs/copyright_and_policy.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 10.7 notes that `config/channel.yaml` `stories_per_episode` is still `12` pending a follow-up config/test slice).
+  - Updated git push policy across [`AGENTS.md`](AGENTS.md) (TL;DR, §2, §3), [`.agents/skills/slice-workflow/SKILL.md`](.agents/skills/slice-workflow/SKILL.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and [`docs/tasks/TASK_structure_and_hinglish_fixes.md`](docs/tasks/TASK_structure_and_hinglish_fixes.md) so AI agents may push/publish the `dev` branch (`git push origin dev`) while `main` remains protected (no direct push or force-push unless explicitly instructed).
+  - Archived `[Entry 74]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `AGENTS.md`, `GUIDE.md`, `README.md`, `.agents/skills/daily-news-runbook/SKILL.md`, `.agents/skills/slice-workflow/SKILL.md`, `docs/copyright_and_policy.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Documentation policy update only (`config/channel.yaml` and `tests/test_scriptwriter.py` untouched in this docs-only request).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 88] - 2026-12-28 (Hinglish Karaoke Word-Timestamp Alignment — Task T-D1)
 - **Feature Added / Modified**:
   - Added [`src/caption_timing.py`](src/caption_timing.py) providing `WhisperWord`, `WordTiming`, `KaraokeChunk`, `normalize_caption_token`, `proportional_word_timings`, `align_whisper_words`, `chunk_karaoke_words`, optional lazy-imported `transcribe_words_faster_whisper`, and `compute_beat_karaoke_timings`.
@@ -203,17 +215,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: `audio/tts_cache.json` entries now carry `cache_version: 2` and hash synthesis settings (invalidating legacy v1 entries on next TTS run); `run_pipeline` rejects upload-only options unless `target == "upload"`; `qa.py` warns when beats exceed `video.beat_max_sec`.
 - **Bugs Fixed**: Prevented unuploaded `selected`/`approved` DB rows from suppressing future episodes; fixed dropped same-URL status updates without new numbers; eliminated silent no-op upload CLI flags; prevented mixed-style TTS audio from stale cache reuse; aligned production beat pacing (`2026-12-27` had 48/70 beats > `5.5s` with 0 QA warnings).
 - **Breaking Changes**: CLI invocations passing `--schedule-upload`, `--publish-at`, or `--dry-run` with stages other than `upload` now raise `ValueError`.
-
----
-
-## [Entry 74] - 2026-12-27 (Document Critical Production Review Findings)
-- **Feature Added / Modified**:
-  - Added [`docs/CRITICAL_REVIEW.md`](docs/CRITICAL_REVIEW.md) with prioritized findings and acceptance criteria for cross-day deduplication, upload CLI semantics, TTS cache invalidation, beat pacing, recovery state, and measured efficiency work.
-  - Added the review document to the [`docs/README.md`](docs/README.md) index.
-- **Files Affected**: `docs/CRITICAL_REVIEW.md`, `docs/README.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: None; this entry records review findings for future implementation.
-- **Breaking Changes**: None.
 
 ---
 

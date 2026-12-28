@@ -1,7 +1,7 @@
 # TubeProject — Structure Fixes & Hinglish Audio Migration
 
 > **For the AI agent (Gemini / Antigravity)**: This file is a task list. Follow `AGENTS.md` and `agent.md` rules throughout:
-> 1–2 subtasks per slice, local commits only (**never `git push`**), never read or print `.env`, run tests before finishing each slice,
+> 1–2 subtasks per slice, commit locally (`dev` may be pushed; never push `main`), never read or print `.env`, run tests before finishing each slice,
 > update `docs/ROADMAP.md` and prepend an entry to `Changes_logs.md` after each slice.
 >
 > **Schema authorization**: The owner explicitly authorizes the schema and doc changes listed below. Outside this file, do not change manifest schemas or refactor working code.
@@ -158,4 +158,4 @@
 .\.venv\Scripts\black.exe --check src tests
 ```
 
-After each slice: tick the boxes in `docs/ROADMAP.md`, prepend a structured entry to `Changes_logs.md` (archive entries beyond 15 to `docs/Changes_logs_old.md`), and create a local commit with a conventional message (`feat:`, `fix:`, `docs:`, `chore:`). **Do not push.**
+After each slice: tick the boxes in `docs/ROADMAP.md`, prepend a structured entry to `Changes_logs.md` (archive entries beyond 15 to `docs/Changes_logs_old.md`), and commit with a conventional message (`feat:`, `fix:`, `docs:`, `chore:`). **Pushing `dev` (`git push origin dev`) is permitted; never push `main`.**

@@ -16,7 +16,7 @@
 
 **TubeProject** powers a daily automated YouTube briefing & Instagram Reels/Shorts news channel using the active **`nafo_cobalt_redesign`** identity (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `Archivo` fonts — copyright-safe stock visuals, fail-closed branded local cards, hard-cut overlays, and mandatory Hinglish/Hindi voiceover):
 - **6:00 PM**: Gather & deduplicate last-24h news from curated RSS/API feeds (`config/sources.yaml`).
-- **6:05–6:15 PM**: Generate fact-grounded batched beat script (`skip_intro_card: true` cold open, optional `english_text` per beat) + human verification checkpoint.
+- **6:05–6:15 PM**: Generate fact-grounded batched beat script (`10` stories, `skip_intro_card: true` cold open, optional `english_text` per beat) + human verification checkpoint.
 - **6:15–6:35 PM**: Synthesize TTS narration (`gemini-3.8-flash-tts`), fetch copyright-safe stock images (strict relevance + Vision QA, fail-closed to `local_card`), render branded cards, and assemble `final.mp4` + captions + thumbnail via Pillow + `ffmpeg` (`-1.2 dB` true-peak limiter) while indexing run/media metadata into `logs/run_logs.db`.
 - **6:35–6:45 PM**: Mandatory AI pre-handoff review (lowest-token contact sheets + `thumbnail.png` + `qa_report.json`) -> Human QA sign-off.
 - **6:45–7:00 PM**: Upload early and schedule for **7:00 PM** release so YouTube HD processing finishes on time.

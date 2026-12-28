@@ -40,6 +40,7 @@ assets/stock/**/*.webp
 *.mov
 *.mkv
 *.wav
+!tests/fixtures/*.wav
 *.mp3
 
 # Logs & IDE

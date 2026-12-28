@@ -1064,3 +1064,156 @@ def test_stock_search_and_download_run_concurrently_and_keep_sqlite_main_thread(
     assert assets[0].source_url == "https://unsplash.com/photos/u_solar"
     with StockCatalog(stock_root) as cat:
         assert cat.stats()["usable"] == 1
+
+
+def test_prefers_same_story_verified_photo_over_text_cards_keeps_stat_and_outro(
+    tmp_path: Path,
+) -> None:
+    """Task 8.4: non-stat story/context beats reuse verified story photo, not cards."""
+    cfg = _isolated_cfg(tmp_path)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-27"
+    ep_dir.mkdir(parents=True)
+
+    with StockCatalog(stock_root) as cat:
+        p1 = cat.target_path("infra", "metro viaduct", 1920, 1080, "pixabay", "951")
+        p1.write_bytes(_jpeg_bytes(1920, 1080, (30, 90, 150)))
+        rec1 = cat.register_asset(
+            provider="pixabay",
+            provider_asset_id="951",
+            category="infra",
+            rel_path=p1.relative_to(stock_root).as_posix(),
+            width=1920,
+            height=1080,
+            tags="metro rail viaduct concrete pillars bridge",
+            description="Elevated concrete metro rail viaduct corridor.",
+            query="metro rail viaduct concrete",
+            license_name="Pixabay Content License",
+            source_url="https://pixabay.com/photos/951/",
+        )
+        cat.mark_used(rec1.id)
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="City Metro Viaduct Trial Run",
+            category="INFRA",
+            narration="Metro viaduct ka trial run shuru hua.",
+            on_screen_text="Metro Viaduct Trial Begins",
+            visual_type="stock_photo",
+            visual_query="metro rail viaduct concrete",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/metro",
+        ),
+        ScriptBeat(
+            beat_id="beat_02",
+            story_id="s1",
+            section="context",
+            chapter_title="City Metro Viaduct Trial Run",
+            category="INFRA",
+            narration="Officials ne safety checks ki baat kahi.",
+            on_screen_text="Safety Checks On Track",
+            visual_type="quote_card",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/metro",
+        ),
+        ScriptBeat(
+            beat_id="beat_03",
+            story_id="s1",
+            section="context",
+            chapter_title="City Metro Viaduct Trial Run",
+            category="INFRA",
+            narration="Agle mahine passenger service expected hai.",
+            on_screen_text="Passenger Service Next Month",
+            visual_type="headline_card",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/metro",
+        ),
+        ScriptBeat(
+            beat_id="beat_04",
+            story_id="s1",
+            section="context",
+            chapter_title="City Metro Viaduct Trial Run",
+            category="INFRA",
+            narration="Total corridor length 18 km hai.",
+            on_screen_text="Corridor Length",
+            visual_type="stat_card",
+            stat_value="18 km",
+            stat_label="Elevated Corridor",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/metro",
+        ),
+        ScriptBeat(
+            beat_id="beat_05",
+            story_id="s2",
+            section="story",
+            chapter_title="Deep Sea Observatory Probe",
+            category="SCIENCE",
+            narration="Nayi deep sea probe launch hui.",
+            on_screen_text="Deep Sea Probe Launched",
+            visual_type="stock_photo",
+            visual_query="deep sea research submersible",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/sea",
+        ),
+        ScriptBeat(
+            beat_id="beat_06",
+            section="outro",
+            chapter_title="Closing",
+            narration="Kal milte hain.",
+            on_screen_text="NAFO Daily Briefing",
+            visual_type="chapter_card",
+            on_screen_source="NAFO",
+        ),
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 27),
+        approved=True,
+        style_preset="briefing_16x9",
+        episode_title="Metro Update",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Metro Trial",
+                source_name="PIB",
+                url="https://example.com/metro",
+            ),
+            StorySourceRef(
+                story_id="s2",
+                title="Deep Sea Probe",
+                source_name="The Hindu",
+                url="https://example.com/sea",
+            ),
+        ],
+        beats=beats,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(200, json={"hits": [], "results": []})
+        )
+    )
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+    )
+    by_id = {a.beat_id: a for a in assets}
+    assert by_id["beat_01"].provider == "pixabay"
+    # quote_card and headline_card in story s1 reuse s1's verified metro photo.
+    assert by_id["beat_02"].provider == "pixabay"
+    assert by_id["beat_02"].catalog_asset_id == by_id["beat_01"].catalog_asset_id
+    assert by_id["beat_03"].provider == "pixabay"
+    assert by_id["beat_03"].catalog_asset_id == by_id["beat_01"].catalog_asset_id
+    # stat_card and outro stay full-screen branded cards.
+    assert by_id["beat_04"].provider == "local_card"
+    assert by_id["beat_06"].provider == "local_card"
+    # Unrelated story s2 with no verified match still fails closed to local_card.
+    assert by_id["beat_05"].provider == "local_card"

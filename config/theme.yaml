@@ -10,43 +10,29 @@ brand:
   watermark_text: "NAFO | NEWS AND FACTS ONLY"
 
 fonts:
-  # Default resolution order per role: checks `assets/fonts/` first, then system fonts.
+  # All active font roles resolve strictly from bundled OFL fonts in `assets/fonts/`.
   display:
     candidates:
       - "assets/fonts/Archivo-Black.ttf"
-      - "assets/fonts/BarlowCondensed-Bold.ttf"
-      - "assets/fonts/SpaceGrotesk-Bold.ttf"
-      - "impact.ttf"
-      - "bahnschrift.ttf"
-      - "arialbd.ttf"
+      - "assets/fonts/Archivo-Bold.ttf"
   headline:
     candidates:
       - "assets/fonts/Archivo-Bold.ttf"
-      - "assets/fonts/Inter-Bold.ttf"
-      - "assets/fonts/Roboto-Bold.ttf"
-      - "bahnschrift.ttf"
-      - "segoeuib.ttf"
-      - "arialbd.ttf"
+      - "assets/fonts/Archivo-Black.ttf"
   body:
     candidates:
       - "assets/fonts/Archivo-Medium.ttf"
-      - "assets/fonts/Inter-Regular.ttf"
-      - "assets/fonts/Roboto-Regular.ttf"
-      - "segoeui.ttf"
-      - "arial.ttf"
+      - "assets/fonts/Archivo-Bold.ttf"
   emphasis_italic:
     candidates:
-      - "assets/fonts/Georgia-BoldItalic.ttf"
       - "assets/fonts/Merriweather-BoldItalic.ttf"
-      - "georgiaz.ttf"
-      - "georgiai.ttf"
-      - "arialbi.ttf"
+      - "assets/fonts/Archivo-Bold.ttf"
   mono:
     candidates:
       - "assets/fonts/JetBrainsMono-Bold.ttf"
-      - "consolab.ttf"
-      - "consola.ttf"
+      - "assets/fonts/Archivo-Bold.ttf"
   devanagari:
+    # Kept for schema compatibility only (narration is Roman Hinglish; cards are English).
     candidates:
       - "assets/fonts/NotoSansDevanagari-Bold.ttf"
       - "Nirmala.ttc"
@@ -81,11 +67,11 @@ themes:
     description: "Cobalt #1A3FD4 + deep navy #0C1747 + signal yellow #FFD23F + Archivo."
     font_overrides:
       display:
-        candidates: ["assets/fonts/Archivo-Black.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Black.ttf"]
       headline:
-        candidates: ["assets/fonts/Archivo-Bold.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Bold.ttf"]
       body:
-        candidates: ["assets/fonts/Archivo-Medium.ttf", "arial.ttf"]
+        candidates: ["assets/fonts/Archivo-Medium.ttf"]
     palette:
       bg_dark: "#0C1747"
       bg_chapter: "#0C1747"
@@ -110,9 +96,9 @@ themes:
     description: "Obsidian base + signal gold + maroon stat cards + magenta karaoke pills."
     font_overrides:
       display:
-        candidates: ["impact.ttf", "bahnschrift.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Black.ttf"]
       headline:
-        candidates: ["bahnschrift.ttf", "segoeuib.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Bold.ttf"]
     palette:
       bg_dark: "#0A0D14"
       bg_chapter: "#07090F"
@@ -137,9 +123,9 @@ themes:
     description: "Urgent newsroom slate + narrow wire type + editorial crimson & amber."
     font_overrides:
       display:
-        candidates: ["ARIALNB.TTF", "impact.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Black.ttf"]
       headline:
-        candidates: ["segoeuib.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Bold.ttf"]
     palette:
       bg_dark: "#090B10"
       bg_chapter: "#06080C"
@@ -164,9 +150,9 @@ themes:
     description: "Deep policy navy + geometric sans + factual cyan & gold highlights."
     font_overrides:
       display:
-        candidates: ["bahnschrift.ttf", "segoeuib.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Black.ttf"]
       headline:
-        candidates: ["trebucbd.ttf", "bahnschrift.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Bold.ttf"]
     palette:
       bg_dark: "#08101D"
       bg_chapter: "#050B14"
@@ -191,9 +177,9 @@ themes:
     description: "Deep pine charcoal + editorial serif numbers + emerald & bullion gold."
     font_overrides:
       display:
-        candidates: ["georgiab.ttf", "bahnschrift.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Merriweather-BoldItalic.ttf", "assets/fonts/Archivo-Black.ttf"]
       headline:
-        candidates: ["verdanab.ttf", "segoeuib.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Bold.ttf"]
     palette:
       bg_dark: "#06110E"
       bg_chapter: "#040B09"
@@ -218,9 +204,9 @@ themes:
     description: "Stark obsidian + clean humanist typography + electric yellow & ice white."
     font_overrides:
       display:
-        candidates: ["segoeuib.ttf", "bahnschrift.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Black.ttf"]
       headline:
-        candidates: ["ARIALNB.TTF", "bahnschrift.ttf", "arialbd.ttf"]
+        candidates: ["assets/fonts/Archivo-Bold.ttf"]
     palette:
       bg_dark: "#060608"
       bg_chapter: "#030304"

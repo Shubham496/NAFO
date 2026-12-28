@@ -166,3 +166,28 @@ def test_render_theme_samples_creates_all_presets_and_grid(tmp_path: Path) -> No
 
     with Image.open(outputs["comparison_grid"]) as grid_im:
         assert grid_im.size == (1920, 1080)
+
+
+def test_all_theme_presets_resolve_bundled_fonts_without_system_dirs(
+    tmp_path: Path,
+) -> None:
+    """Task 10.10: active roles resolve from bundled OFL fonts with zero OS fonts."""
+    root = default_project_root()
+    bundled_dir = (root / "assets" / "fonts").resolve()
+    theme_cfg = load_theme_config(root / "config" / "theme.yaml")
+    active_roles = ("display", "headline", "body", "emphasis_italic", "mono")
+
+    for slug, preset in theme_cfg.themes.items():
+        for role in active_roles:
+            spec = preset.font_overrides.get(role) or theme_cfg.fonts.for_role(role)
+            resolved = resolve_font_path(spec, project_root=root, system_font_dirs=[])
+            assert resolved.is_file(), f"{slug}.{role} missing: {resolved}"
+            assert (
+                resolved.resolve().parent == bundled_dir
+            ), f"{slug}.{role} escaped bundled fonts dir: {resolved}"
+
+    # Temp project_root without copied fonts must still resolve bundled repo fonts.
+    tmp_theme = resolve_theme(theme_cfg, project_root=tmp_path)
+    for role in active_roles:
+        resolved = tmp_theme.font_path(role)
+        assert resolved.resolve().parent == bundled_dir

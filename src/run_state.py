@@ -8,12 +8,14 @@ quota exhaustion or errors and resume safely via ``--resume-from``.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import logging
 import os
 from pathlib import Path
+import re
+import shutil
 from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -306,3 +308,43 @@ def format_failure_next_step(
         f"  State saved: {state_path}\n"
         f"  Next step: fix the error above and resume via:\n    {resume_cmd}"
     )
+
+
+_DATE_DIR_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+PROTECTED_OUTPUT_DIRS: frozenset[str] = frozenset({"samples", "design_kit"})
+
+
+def cleanup_output_dirs(
+    output_root: Path,
+    *,
+    keep_days: int = 14,
+    today: Optional[date] = None,
+    apply: bool = False,
+) -> list[Path]:
+    """Find (and optionally delete) dated ``output/YYYY-MM-DD/`` dirs older than cutoff.
+
+    Dry-run by default (``apply=False``). Never touches ``output/samples/``,
+    ``output/design_kit/``, or any non-date folder.
+    """
+    if keep_days < 0:
+        raise ValueError(f"keep_days must be >= 0 (got {keep_days})")
+    if not output_root.is_dir():
+        return []
+    ref_date = today or date.today()
+    cutoff = ref_date - timedelta(days=keep_days)
+    targets: list[Path] = []
+    for entry in sorted(output_root.iterdir()):
+        if not entry.is_dir():
+            continue
+        if entry.name in PROTECTED_OUTPUT_DIRS or not _DATE_DIR_RE.match(entry.name):
+            continue
+        try:
+            folder_date = date.fromisoformat(entry.name)
+        except ValueError:
+            continue
+        if folder_date < cutoff:
+            targets.append(entry)
+    if apply:
+        for path in targets:
+            shutil.rmtree(path)
+    return targets

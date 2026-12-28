@@ -16,4 +16,4 @@ description: >-
    - Prepend a structured entry to `Changes_logs.md`.
    - If `Changes_logs.md` has more than 15 entries, move the oldest entry to `docs/Changes_logs_old.md`.
    - Update `GUIDE.md` if file paths, schemas, or configs changed.
-6. **Local Commit Only**: Commit locally with a conventional message (`feat:`, `fix:`, `docs:`). Never run `git push`.
+6. **Commit & Branch Push Policy**: Commit locally with a conventional message (`feat:`, `fix:`, `docs:`). AI agents may push/publish the `dev` branch (`git push origin dev`); never push `main` unless explicitly instructed.

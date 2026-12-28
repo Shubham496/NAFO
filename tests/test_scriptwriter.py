@@ -482,7 +482,7 @@ def test_scriptwriter_prompt_supports_production_and_test_duration_modes(
     stories = _sample_stories()
 
     prod_prompt = build_scriptwriter_prompt(stories, cfg, mode="production")
-    assert "6-7 beats per story" in prod_prompt
+    assert "6-8 beats per story" in prod_prompt
     assert "8-10 min target" in prod_prompt
     assert "switch to a different, distinct `visual_query`" in prod_prompt
 
@@ -607,14 +607,14 @@ def test_assemble_episode_script_enforces_hinglish_and_allows_explicit_english(
 
 
 def test_production_duration_target_and_expansion_check(tmp_path: Path) -> None:
-    """Production defaults target 8-10 min (~1620-1890 words across 12 stories)."""
+    """Production defaults target 8-10 min across 10 stories per episode."""
     cfg = _make_app_config(tmp_path)
-    assert cfg.channel.channel.stories_per_episode == 12
+    assert cfg.channel.channel.stories_per_episode == 10
     assert cfg.channel.scripting.min_beats_per_story == 6
-    assert cfg.channel.scripting.max_beats_per_story == 7
+    assert cfg.channel.scripting.max_beats_per_story == 8
 
     prompt = build_scriptwriter_prompt(_sample_stories(), cfg, mode="production")
-    assert "6-7 beats per story" in prompt
+    assert "6-8 beats per story" in prompt
     assert "10-18 words (~3-5.5s spoken)" in prompt
     assert "18-26 words" not in prompt
 
@@ -764,3 +764,40 @@ def test_english_text_and_bounded_single_beat_hinglish_retry(
             draft_generator=lambda _p, _c: draft,
             beat_rewriter=lambda _t, _e, _x, _c: "Still purely English output.",
         )
+
+
+def test_hinglish_beat_rewrite_falls_back_on_503_and_timeout(tmp_path: Path) -> None:
+    """Single-beat Hinglish rewrite falls back across models on 503/timeout."""
+    import httpx
+
+    from src.scriptwriter.generation import (
+        _is_transient_gemini_error,
+        _rewrite_hinglish_beat,
+    )
+
+    assert _is_transient_gemini_error(httpx.ReadTimeout("timed out")) is True
+    cfg = _make_app_config(tmp_path)
+    cfg.channel.scripting.fallback_models = ["gemini-fallback-test"]
+    called_models: list[str] = []
+
+    def _flaky_generate(**kwargs: object) -> object:
+        model = str(kwargs["model"])
+        called_models.append(model)
+        if len(called_models) == 1:
+            raise RuntimeError("503 UNAVAILABLE: high demand")
+        return SimpleNamespace(
+            text='{"narration": "Aaj sarkar ne naya faisla liya hai."}'
+        )
+
+    fake_client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=_flaky_generate)
+    )
+    out = _rewrite_hinglish_beat(
+        "Government announced a new policy today.",
+        "purely English",
+        "Policy story",
+        cfg,
+        client=fake_client,  # type: ignore[arg-type]
+    )
+    assert called_models == [cfg.channel.scripting.model, "gemini-fallback-test"]
+    assert "faisla liya hai" in out

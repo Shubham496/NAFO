@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.config_loader import AppConfig, load_config
 from src.gather import resolve_timezone
-from src.schemas import EpisodeManifest, EpisodeScript, StylePreset
+from src.schemas import EpisodeManifest, EpisodeScript, StylePreset, VisualsManifest
 from src.scriptwriter import (
     _META_EXCLUSION_RE,
     EpisodeMetadata,
@@ -702,6 +702,7 @@ def check_source_citations(
     episode_dir: Path,
     *,
     allow_unapproved: bool = False,
+    max_stories: Optional[int] = None,
 ) -> QaCheckResult:
     """Verify script approval, beat source citations, assets, and description."""
     errors: list[str] = []
@@ -729,6 +730,11 @@ def check_source_citations(
 
     details["approved"] = script.approved
     details["stories_used"] = len(script.stories_used)
+    if max_stories is not None and len(script.stories_used) > max_stories:
+        errors.append(
+            f"script.json has {len(script.stories_used)} stories, "
+            f"exceeding max_stories={max_stories}"
+        )
     if not script.approved:
         msg = "script.json has approved=False (human QA sign-off required)"
         if allow_unapproved:
@@ -816,6 +822,28 @@ def check_source_citations(
         except Exception as exc:
             errors.append(f"Invalid metadata.json during citation check: {exc}")
 
+    visuals_path = episode_dir / "visuals" / "visuals.json"
+    if visuals_path.is_file():
+        try:
+            visuals_manifest = VisualsManifest.model_validate_json(
+                visuals_path.read_text(encoding="utf-8")
+            )
+            if visuals_manifest.vision_qa_checked is not None:
+                details["vision_qa_checked"] = visuals_manifest.vision_qa_checked
+            if visuals_manifest.vision_qa_cache_hits is not None:
+                details["vision_qa_cache_hits"] = visuals_manifest.vision_qa_cache_hits
+            if visuals_manifest.vision_qa_unavailable_count is not None:
+                unavail = visuals_manifest.vision_qa_unavailable_count
+                details["vision_qa_unavailable_count"] = unavail
+                if unavail > 0:
+                    warnings.append(
+                        f"Vision QA was unavailable for {unavail} check(s); "
+                        "affected beats fell back to verified same-story photos "
+                        "or branded cards"
+                    )
+        except Exception as exc:
+            warnings.append(f"Could not read visuals/visuals.json QA counters: {exc}")
+
     return QaCheckResult(
         name="source_citations",
         passed=not errors,
@@ -859,6 +887,7 @@ def run_prepublish_qa(
     citation_res = check_source_citations(
         episode_dir,
         allow_unapproved=allow_unapproved,
+        max_stories=cfg.channel.channel.stories_per_episode,
     )
 
     checks = [stream_res, loudness_res, duration_res, citation_res]

@@ -16,7 +16,7 @@
 
 **TubeProject** powers a daily automated YouTube briefing & Instagram Reels/Shorts news channel using the active **`nafo_cobalt_redesign`** identity (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `Archivo` fonts — copyright-safe stock visuals, fail-closed branded local cards, hard-cut overlays, and mandatory Hinglish/Hindi voiceover):
 - **6:00 PM**: Gather & deduplicate last-24h news from curated RSS/API feeds (`config/sources.yaml`).
-- **6:05–6:15 PM**: Generate fact-grounded batched beat script (`skip_intro_card: true` cold open, optional `english_text` per beat) + human verification checkpoint.
+- **6:05–6:15 PM**: Generate fact-grounded batched beat script (`10` stories, `skip_intro_card: true` cold open, optional `english_text` per beat) + human verification checkpoint.
 - **6:15–6:35 PM**: Synthesize TTS narration (`gemini-3.8-flash-tts`), fetch copyright-safe stock images (strict relevance + Vision QA, fail-closed to `local_card`), render branded cards, and assemble `final.mp4` + captions + thumbnail via Pillow + `ffmpeg` (`-1.2 dB` true-peak limiter) while indexing run/media metadata into `logs/run_logs.db`.
 - **6:35–6:45 PM**: Mandatory AI pre-handoff review (lowest-token contact sheets + `thumbnail.png` + `qa_report.json`) -> Human QA sign-off.
 - **6:45–7:00 PM**: Upload early and schedule for **7:00 PM** release so YouTube HD processing finishes on time.
@@ -88,15 +88,35 @@ TubeProject/
 │   ├── research/                    # Competitor reviews & strategy notes
 │   └── archive/                     # Archived root pointer stubs
 │
-├── src/                             # Application source code (20 Python modules)
+├── src/                             # Application source code (21 modules/packages + __init__.py)
 │   ├── __init__.py                  # Package marker
 │   ├── config_loader.py             # Loads & validates .env + config/*.yaml|json
-│   ├── theme.py                     # Theme palettes, font stack resolver & NAFO brand asset generator
+│   ├── theme/                         # Theme palettes, font stack resolver & NAFO brand asset package
+│   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
+│   │   ├── __main__.py              # `python -m src.theme` CLI entrypoint
+│   │   ├── models.py                # Palette/font models, WCAG helpers & config loading
+│   │   ├── brand.py                 # Logos, badges, 16:9/9:16 frames & generate_brand_assets
+│   │   ├── preview_card.py          # Single-preset swatch preview card renderer
+│   │   └── samples.py               # Multi-preset sample frames & comparison grid
 │   ├── schemas.py                   # Core Pydantic stage contracts (stories, script + english_text, manifest)
 │   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
+│   ├── patch_helper.py              # CLI helper: catalog.db lookup/ban & Pydantic timings.json beat re-split
 │   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
-│   ├── scriptwriter.py              # Stage 2: Fact-grounded batched script & metadata generation
-│   ├── tts.py                       # Stage 3: Pronunciation pass + Gemini TTS + ffprobe durations
+│   ├── scriptwriter/                  # Stage 2 package: fact-grounded script & metadata generation
+│   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
+│   │   ├── __main__.py              # `python -m src.scriptwriter` CLI entrypoint
+│   │   ├── models.py                # Draft/metadata models & Hinglish regex constants
+│   │   ├── prompts.py               # Pronunciation, story selection, pacing & prompt builders
+│   │   ├── validation.py            # Hinglish/hook validators, assembly & metadata builder
+│   │   ├── generation.py            # Gemini structured calls, batching & Hinglish retry
+│   │   └── review.py                # Human QA verification, editing & approval gate
+│   ├── tts/                           # Stage 3 package: pronunciation, Gemini TTS & DP splitting
+│   │   ├── __init__.py              # Facade: generate_tts_for_episode, main & re-exports
+│   │   ├── __main__.py              # `python -m src.tts` CLI entrypoint
+│   │   ├── models.py                # Timing models, voice resolution & model fallback chain
+│   │   ├── synthesis.py             # Gemini TTS client, PCM/WAV helpers & fallback synthesis
+│   │   ├── splitting.py             # RMS windows, DP silence splitting & beat concat
+│   │   └── cache.py                 # Versioned per-beat TTS audio fingerprint cache
 │   ├── visuals/                       # Stage 4 package: strict relevance stock resolver & fail-closed cards
 │   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
 │   │   ├── __main__.py              # `python -m src.visuals` CLI entrypoint
@@ -105,6 +125,7 @@ TubeProject/
 │   │   └── resolver.py              # Local-first resolution, Vision QA gating, card fallback & visuals.json
 │   ├── cards.py                     # Stage 4: Pillow cobalt/navy cards (adaptive compact sizing with english_text)
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
+│   ├── caption_timing.py            # Optional faster-whisper Hinglish karaoke alignment + fallback
 │   ├── assembler/                   # Stage 5 package: ffmpeg Ken Burns, overlays, ducking, SRT & final.mp4
 │   │   ├── __init__.py              # Facade: merge_stage_manifests, assemble_episode, main & re-exports
 │   │   ├── __main__.py              # `python -m src.assembler` CLI entrypoint
@@ -115,11 +136,22 @@ TubeProject/
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
-│   ├── run_log.py                   # SQLite run, timing & media_files log (logs/run_logs.db)
-│   ├── run_state.py                 # Per-episode run.json state, failure policy & resume helpers
+│   ├── run_log/                       # SQLite run, timing & media_files log package (logs/run_logs.db)
+│   │   ├── __init__.py              # Facade: RunLogDB, CLI & schema re-exports
+│   │   ├── __main__.py              # `python -m src.run_log` CLI entrypoint
+│   │   ├── schema.py                # DDL, constants & media metadata probing helpers
+│   │   ├── media.py                 # media_files upsert & episode indexing mixin
+│   │   ├── stories.py               # published_stories dedup & attribution query mixin
+│   │   ├── db.py                    # Core RunLogDB runs & activity_logs wrapper
+│   │   └── cli.py                   # CLI parser & subcommands
+│   ├── run_state.py                 # Per-episode run.json state, failure policy, resume & cleanup
 │   ├── uploader.py                  # Stage 6: YouTube Data API v3 private/scheduled uploader
 │   ├── meta_uploader.py             # Stage 6: Meta Graph API Instagram Reels/carousel scheduler
-│   └── pipeline.py                  # CLI orchestrator, stage runner & auto-log integration
+│   └── pipeline/                      # Stage 6 package: CLI orchestrator & stage runner
+│       ├── __init__.py              # Facade: run_pipeline & public/test re-exports
+│       ├── __main__.py              # `python -m src.pipeline` CLI entrypoint
+│       ├── stages.py                # Stage runners & concurrent pair execution
+│       └── cli.py                   # Argument parser, cleanup & main()
 │
 ├── logs/                            # Local SQLite execution & media index [GIT-IGNORED]
 │   └── run_logs.db                  # pipeline_runs, activity_logs, media_files, published_stories + summary views
@@ -139,11 +171,13 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (17 test files)
+└── tests/                           # Automated pytest suite (19 test files)
+    ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking
     ├── test_meta_uploader.py        # Unit tests for Meta Graph API IG scheduler & retry logic
+    ├── test_patch_helper.py         # Unit tests for catalog.db lookup/ban & timings.json beat re-split
     ├── test_pipeline.py             # Unit tests for Stage 6 CLI orchestrator & human gate
     ├── test_qa.py                   # Unit & ffmpeg tests for Stage 6 pre-publish QA checks
     ├── test_run_log.py              # Unit tests for SQLite run logs, media_files & credits CLI
@@ -173,7 +207,7 @@ TubeProject/
 | Pipeline stages & JSON schemas | [`docs/architecture.md`](docs/architecture.md) |
 | Copyright & YouTube monetization rules | [`docs/copyright_and_policy.md`](docs/copyright_and_policy.md) |
 | Official visual design guide (active) | [`docs/DESIGN_GUIDE.md`](docs/DESIGN_GUIDE.md) (from [`docs/NAFO redesign.html`](docs/NAFO%20redesign.html)) |
-| Run timings, episode media index & credits | [`src/run_log.py`](src/run_log.py) (`logs/run_logs.db`) |
+| Run timings, episode media index & credits | [`src/run_log/`](src/run_log/__init__.py) (`logs/run_logs.db`) |
 | Changing news feeds or trust tiers | [`config/sources.yaml`](config/sources.yaml) |
 | Fixing TTS acronym pronunciation | [`config/pronunciation.json`](config/pronunciation.json) |
 | Changing resolution, FPS, LUFS, or schedule | [`config/channel.yaml`](config/channel.yaml) |

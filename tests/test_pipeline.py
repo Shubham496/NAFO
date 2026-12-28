@@ -637,7 +637,7 @@ def _make_disk_writing_runners(calls: list[str], *, approved: bool = True):
         calls.append("visuals")
         vis_path = output_dir / "visuals" / "visuals.json"
         vis_path.parent.mkdir(parents=True, exist_ok=True)
-        vis_path.write_text("[]", encoding="utf-8")
+        vis_path.write_text('{"assets": []}', encoding="utf-8")
         return ([SimpleNamespace(beat_id="beat_00")], None, vis_path)
 
     def _assemble(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
@@ -805,3 +805,117 @@ def test_resume_from_rejects_non_all_target(tmp_path: Path) -> None:
             resume_from="tts",
             runners=_make_fake_runners([]),
         )
+
+
+def test_cleanup_output_dirs_dry_run_and_protects_samples(tmp_path: Path) -> None:
+    """T-F3: dry-run by default, protects samples/design_kit, deletes only old dates."""
+    from src.run_state import cleanup_output_dirs
+
+    out_root = tmp_path / "output"
+    old_dir = out_root / "2026-12-01"
+    edge_dir = out_root / "2026-12-14"
+    new_dir = out_root / "2026-12-27"
+    samples_dir = out_root / "samples"
+    kit_dir = out_root / "design_kit"
+    notes_dir = out_root / "misc_notes"
+    for d in (old_dir, edge_dir, new_dir, samples_dir, kit_dir, notes_dir):
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "marker.txt").write_text("ok", encoding="utf-8")
+
+    # Dry-run: finds only 2026-12-01 (strictly < 2026-12-28 - 14d = 2026-12-14)
+    found = cleanup_output_dirs(
+        out_root, keep_days=14, today=date(2026, 12, 28), apply=False
+    )
+    assert found == [old_dir]
+    assert old_dir.is_dir()
+
+    # Apply: deletes only old_dir, preserves edge_dir, new_dir, samples, design_kit.
+    deleted = cleanup_output_dirs(
+        out_root, keep_days=14, today=date(2026, 12, 28), apply=True
+    )
+    assert deleted == [old_dir]
+    assert not old_dir.exists()
+    for kept in (edge_dir, new_dir, samples_dir, kit_dir, notes_dir):
+        assert kept.is_dir()
+
+    with pytest.raises(ValueError, match="keep_days"):
+        cleanup_output_dirs(out_root, keep_days=-1)
+
+
+def test_pipeline_runs_social_and_qa_concurrently_and_logs_on_main_thread(
+    tmp_path: Path,
+) -> None:
+    """Task 9.6: social and qa overlap safely with deterministic order & main-thread."""
+    cfg = _isolated_cfg(tmp_path)
+    target_date = date(2026, 12, 18)
+    calls: list[str] = []
+    runners = _make_disk_writing_runners(calls, approved=True)
+
+    barrier = threading.Barrier(2, timeout=5.0)
+    main_tid = threading.get_ident()
+    worker_tids: dict[str, int] = {}
+
+    def _social(*_args, **kwargs):
+        worker_tids["social"] = threading.get_ident()
+        barrier.wait()
+        sp = kwargs["output_dir"] / "social" / "social_export.json"
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        sp.write_text("{}", encoding="utf-8")
+        return SimpleNamespace(shorts=[], posts=[]), sp
+
+    def _qa(episode_dir, *_args, **_kwargs):
+        worker_tids["qa"] = threading.get_ident()
+        barrier.wait()
+        qp = episode_dir / "qa_report.json"
+        qp.write_text("{}", encoding="utf-8")
+        return (
+            SimpleNamespace(
+                episode_dir=str(episode_dir),
+                passed=True,
+                checks=[],
+                errors=[],
+                warnings=[],
+            ),
+            qp,
+        )
+
+    runners.social_fn = _social
+    runners.qa_fn = _qa
+
+    db_path = tmp_path / "logs" / "run_logs.db"
+    with RunLogDB(db_path) as run_log:
+        res = run_pipeline(
+            cfg,
+            target="all",
+            run_date=target_date,
+            run_social=True,
+            run_qa=True,
+            runners=runners,
+            run_log=run_log,
+        )
+
+    assert res.executed_stages == [
+        "gather",
+        "script",
+        "tts",
+        "visuals",
+        "render",
+        "social",
+        "qa",
+    ]
+    assert worker_tids["social"] != main_tid
+    assert worker_tids["qa"] != main_tid
+    assert worker_tids["social"] != worker_tids["qa"]
+
+
+def test_pipeline_loads_committed_fixtures() -> None:
+    """T-E2: pipeline tests can load committed Hinglish fixtures without output/."""
+    fx = Path(__file__).parent / "fixtures"
+    assert (fx / "stories.json").is_file()
+    assert (fx / "script.json").is_file()
+    assert (fx / "beat_01.wav").is_file()
+    script = EpisodeScript.model_validate_json(
+        (fx / "script.json").read_text(encoding="utf-8")
+    )
+    assert script.approved is True
+    assert script.language_mode == "hinglish_audio_en_text"

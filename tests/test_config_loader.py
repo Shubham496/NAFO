@@ -218,3 +218,13 @@ def test_model_fallback_lists_loaded_from_channel_yaml() -> None:
     assert chain[0] == cfg.channel.audio.tts_model
     for model_name in cfg.channel.audio.tts_fallback_models:
         assert model_name in chain
+
+
+def test_stories_per_episode_capped_at_10() -> None:
+    """Channel config sets stories_per_episode=10 and rejects values > 10."""
+    cfg = load_config()
+    assert cfg.channel.channel.stories_per_episode == 10
+    data = cfg.channel.model_dump(mode="python")
+    data["channel"]["stories_per_episode"] = 11
+    with pytest.raises(ValidationError):
+        ChannelConfig.model_validate(data)

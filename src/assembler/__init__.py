@@ -25,10 +25,13 @@ from src.assembler.captions import (
     _format_srt_timestamp,
     _split_caption_cues,
     build_beat_slots,
+    build_episode_karaoke_timings,
     export_srt_captions,
     group_slots_into_chapters,
+    recompute_chapters_from_manifest,
     split_english_lines,
     split_english_timings,
+    sync_metadata_chapters,
 )
 from src.assembler.overlays import (
     _draw_english_caption_strip,
@@ -79,6 +82,7 @@ __all__ = [
     "BeatSlot",
     "assemble_episode",
     "build_beat_slots",
+    "build_episode_karaoke_timings",
     "concat_chapters",
     "export_srt_captions",
     "find_background_music",
@@ -86,10 +90,12 @@ __all__ = [
     "main",
     "merge_stage_manifests",
     "mix_episode_audio",
+    "recompute_chapters_from_manifest",
     "render_chapter_segment",
     "select_video_encoder",
     "split_english_lines",
     "split_english_timings",
+    "sync_metadata_chapters",
 ]
 
 
@@ -157,6 +163,7 @@ def merge_stage_manifests(
                 beat_id=beat.beat_id,
                 audio_path=aud.audio_path,
                 duration_sec=aud.duration_sec,
+                start_sec=getattr(aud, "start_sec", None),
                 tts_model=aud.tts_model,
                 visual_asset=vis,
             )
@@ -302,17 +309,28 @@ def assemble_episode(
 
     final_dur = probe_audio_duration(mixed_wav)
     beat_sum = sum(b.duration_sec for b in manifest.beats)
+    slot_start_by_id = {s.beat.beat_id: s.start_sec for s in slots}
+    timed_beats = [
+        (
+            b.model_copy(update={"start_sec": slot_start_by_id[b.beat_id]})
+            if b.beat_id in slot_start_by_id
+            else b
+        )
+        for b in manifest.beats
+    ]
     updated_manifest = manifest.model_copy(
         update={
             "encoder": encoder,
             "total_duration_sec": max(final_dur, beat_sum),
             "output_video_path": str(final_mp4),
             "captions_path": str(srt_path),
+            "beats": timed_beats,
         }
     )
     manifest_path.write_text(
         updated_manifest.model_dump_json(indent=2), encoding="utf-8"
     )
+    sync_metadata_chapters(target_dir / "metadata.json", script, updated_manifest)
     return updated_manifest, final_mp4, srt_path
 
 

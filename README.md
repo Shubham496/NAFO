@@ -14,8 +14,8 @@ Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using the 
 * **Lower-Third & Branding**: Deep navy/cobalt layout with flat **`NAFO ■`** wordmark, crisp `#FFFFFF` source strip inside the Instagram Reel safe zone (`220px 80px 380px`), and synced captions.
 
 ### 2. `briefing_16x9` Long-Form Evening Briefing (`1920×1080`, Multi-Story Roundup)
-* **Complete Daily Episode (`skip_intro_card: true` cold open)**: Opens directly on Story 1 → curated non-celebrity stories with hard-cut branded chapter/stat/quote cards, Ken Burns stock photos, full-sentence `english_text` overlay box, white source bar → outro + synced `.srt` captions + `1280×720` thumbnail.
-* **Ops & Social Distribution**: Execution timings & media/attribution index live in `logs/run_logs.db` ([`src/run_log.py`](src/run_log.py)); Instagram/Facebook scheduling uses [`src/meta_uploader.py`](src/meta_uploader.py) + [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml).
+* **Complete Daily Episode (`skip_intro_card: true` cold open)**: Opens directly on Story 1 → 10 curated non-celebrity stories with hard-cut branded chapter/stat/quote cards, Ken Burns stock photos, full-sentence `english_text` overlay box, white source bar → outro + synced `.srt` captions + `1280×720` thumbnail.
+* **Ops & Social Distribution**: Execution timings & media/attribution index live in `logs/run_logs.db` ([`src/run_log/`](src/run_log/__init__.py)); Instagram/Facebook scheduling uses [`src/meta_uploader.py`](src/meta_uploader.py) + [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml).
 
 ### Voice & Text Mode
 See [`AGENTS.md`](AGENTS.md) for the mandatory default audio/text language rule and [`config/channel.yaml`](config/channel.yaml) for configuration.
@@ -31,7 +31,7 @@ See [`AGENTS.md`](AGENTS.md) for the mandatory default audio/text language rule 
 | **[`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md)** | **Current Technical State** — verified `.venv` commands, technical patterns & session-start protocol |
 | **[`Changes_logs.md`](Changes_logs.md)** | **Recent Change Log** — active rolling log of the latest 15 implemented changes |
 | **[`docs/Changes_logs_old.md`](docs/Changes_logs_old.md)** | **Archived Change Logs** — older implementation records kept out of default AI context |
-| **[`docs/ROADMAP.md`](docs/ROADMAP.md)** | **Implementation Roadmap** — phased build plan (Phases 0–7) broken into bounded slices |
+| **[`docs/ROADMAP.md`](docs/ROADMAP.md)** | **Implementation Roadmap** — phased build plan (Phases 0–9 & A–G) broken into bounded slices |
 | **[`docs/architecture.md`](docs/architecture.md)** | **Pipeline Architecture** — stage contracts, JSON schemas & Pillow-to-`ffmpeg` assembly flow |
 | **[`docs/copyright_and_policy.md`](docs/copyright_and_policy.md)** | **Copyright & YouTube Policy Guide** — safe image sourcing, Reused Content prevention & disclosure rules |
 | **[`docs/README.md`](docs/README.md)** | **Documentation Index** — central hub for all project docs |
@@ -40,7 +40,7 @@ See [`AGENTS.md`](AGENTS.md) for the mandatory default audio/text language rule 
 
 ## Daily Production Workflow (6:00 PM -> 7:00 PM)
 
-1. **6:00 – 6:05 PM (`gather`)**: Fetch last-24h news from curated feeds in [`config/sources.yaml`](config/sources.yaml), deduplicate, and rank top stories.
+1. **6:00 – 6:05 PM (`gather`)**: Fetch last-24h news from curated feeds in [`config/sources.yaml`](config/sources.yaml), deduplicate, and rank top 10 stories.
 2. **6:05 – 6:15 PM (`script` + Fact Check)**: Draft beat-by-beat narration (`gemini-3.5-flash-lite`) with inline source citations; human verifies facts and story selection.
 3. **6:15 – 6:35 PM (`tts` + `visuals` + `render`)**:
    - Normalize acronyms via [`config/pronunciation.json`](config/pronunciation.json) and synthesize consistent narrator audio (`gemini-3.8-flash-tts`).

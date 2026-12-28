@@ -19,6 +19,8 @@ from src.assembler import (
     group_slots_into_chapters,
     merge_stage_manifests,
     mix_episode_audio,
+    recompute_chapters_from_manifest,
+    sync_metadata_chapters,
 )
 from src.cards import render_beat_card
 from src.config_loader import AppConfig, load_config
@@ -419,6 +421,22 @@ def test_assemble_episode_end_to_end_and_gate(tmp_path: Path) -> None:
     assert updated.captions_path == str(srt_path)
     assert probe_audio_duration(final_mp4) == pytest.approx(5.55, abs=0.25)
 
+    # Verify Task 8.6: manifest.json persists gap-aware start_sec per beat.
+    expected_slots = build_beat_slots(
+        EpisodeScript.model_validate_json(script_path.read_text(encoding="utf-8")),
+        updated,
+        cfg,
+    )
+    assert [b.start_sec for b in updated.beats] == [s.start_sec for s in expected_slots]
+    persisted = EpisodeManifest.model_validate_json(
+        (ep_dir / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert [b.start_sec for b in persisted.beats] == [
+        s.start_sec for s in expected_slots
+    ]
+    assert persisted.beats[0].start_sec == 0.0
+    assert persisted.beats[1].start_sec > persisted.beats[0].duration_sec
+
     # Verify Slice 4 + card boundary fix: ch1 is [photo, local_card, photo], so
     # both card boundaries hard-cut via concat (never xfade) and cobalt omits bar.
     ch1_filter = (ep_dir / "render" / "chapter_01_filter.txt").read_text(
@@ -808,3 +826,197 @@ def test_bottom_safe_zones_clear_youtube_and_shorts_ui(tmp_path: Path) -> None:
     with Image.open(lt_16) as im:
         band = list(im.crop((60, 960, 1860, 1060)).get_flattened_data())
         assert all(px[:3] != (255, 255, 255) for px in band)
+
+
+def test_assembler_uses_committed_fixtures(tmp_path: Path) -> None:
+    """T-E2: assembler loads committed Hinglish fixtures (<200 KB) cleanly."""
+    fx = Path(__file__).parent / "fixtures"
+    script = EpisodeScript.model_validate_json(
+        (fx / "script.json").read_text(encoding="utf-8")
+    )
+    dur = measure_wav_duration(fx / "beat_01.wav")
+    assert dur == pytest.approx(1.0, abs=0.02)
+    with Image.open(fx / "photo_a.png") as im_a, Image.open(fx / "photo_b.png") as im_b:
+        assert im_a.size == (1280, 720)
+        assert im_b.size == (1280, 720)
+    manifest = EpisodeManifest(
+        run_date=script.run_date,
+        style_preset=script.style_preset,
+        total_duration_sec=dur * 2,
+        beats=[
+            BeatTiming(
+                beat_id=b.beat_id,
+                audio_path=str(fx / "beat_01.wav"),
+                duration_sec=dur,
+                visual_asset=VisualAsset(
+                    beat_id=b.beat_id,
+                    local_path=str(fx / ("photo_a.png" if i == 0 else "photo_b.png")),
+                    provider="unsplash",
+                    license="Unsplash License",
+                    source_url=f"https://unsplash.com/photos/fx-{i}",
+                    width=1280,
+                    height=720,
+                ),
+            )
+            for i, b in enumerate(script.beats)
+        ],
+    )
+    slots = build_beat_slots(script, manifest, _isolated_cfg(tmp_path))
+    assert len(slots) == 2
+    assert slots[1].start_sec > slots[0].timing.duration_sec
+
+
+def test_sync_metadata_chapters_updates_timestamps_and_cold_open(
+    tmp_path: Path,
+) -> None:
+    """Task 10.5: recompute metadata.json chapters from persisted start_sec."""
+    from src.scriptwriter.models import EpisodeMetadata
+
+    def _asset(bid: str) -> VisualAsset:
+        return VisualAsset(
+            beat_id=bid,
+            local_path=str(tmp_path / f"{bid}.png"),
+            provider="local_card",
+            license="Original",
+            source_url="local",
+            width=1920,
+            height=1080,
+        )
+
+    refs = [
+        StorySourceRef(
+            story_id="s1",
+            title="Story One",
+            source_name="The Hindu",
+            url="https://example.com/1",
+        ),
+        StorySourceRef(
+            story_id="s2",
+            title="Story Two",
+            source_name="Livemint",
+            url="https://example.com/2",
+        ),
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 28),
+        approved=True,
+        episode_title="Test",
+        stories_used=refs,
+        beats=[
+            ScriptBeat(
+                beat_id="beat_00",
+                section="intro",
+                chapter_title="Intro",
+                narration="Welcome to NAFO.",
+                on_screen_text="Intro",
+                visual_type="chapter_card",
+                visual_query="Intro",
+                on_screen_source="NAFO",
+            ),
+            ScriptBeat(
+                beat_id="beat_01",
+                story_id="s1",
+                section="story",
+                chapter_title="Story One",
+                narration="First story beat.",
+                on_screen_text="One",
+                visual_type="headline_card",
+                visual_query="One",
+                on_screen_source="Source: The Hindu",
+                source_url="https://example.com/1",
+            ),
+            ScriptBeat(
+                beat_id="beat_02",
+                story_id="s2",
+                section="story",
+                chapter_title="Story Two",
+                narration="Second story beat.",
+                on_screen_text="Two",
+                visual_type="headline_card",
+                visual_query="Two",
+                on_screen_source="Source: Livemint",
+                source_url="https://example.com/2",
+            ),
+            ScriptBeat(
+                beat_id="beat_03",
+                section="outro",
+                chapter_title="Outro",
+                narration="Thanks for watching.",
+                on_screen_text="Outro",
+                visual_type="chapter_card",
+                visual_query="Outro",
+                on_screen_source="NAFO",
+            ),
+        ],
+    )
+    manifest = EpisodeManifest(
+        run_date=date(2026, 12, 28),
+        total_duration_sec=410.0,
+        beats=[
+            BeatTiming(
+                beat_id="beat_00",
+                audio_path="a0.wav",
+                duration_sec=3.8,
+                start_sec=0.0,
+                visual_asset=_asset("beat_00"),
+            ),
+            BeatTiming(
+                beat_id="beat_01",
+                audio_path="a1.wav",
+                duration_sec=15.0,
+                start_sec=4.25,
+                visual_asset=_asset("beat_01"),
+            ),
+            BeatTiming(
+                beat_id="beat_02",
+                audio_path="a2.wav",
+                duration_sec=342.0,
+                start_sec=19.7,
+                visual_asset=_asset("beat_02"),
+            ),
+            BeatTiming(
+                beat_id="beat_03",
+                audio_path="a3.wav",
+                duration_sec=5.0,
+                start_sec=362.15,
+                visual_asset=_asset("beat_03"),
+            ),
+        ],
+    )
+
+    missing = tmp_path / "absent.json"
+    assert sync_metadata_chapters(missing, script, manifest) is None
+
+    meta_path = tmp_path / "metadata.json"
+    meta = EpisodeMetadata(
+        title="NAFO: Test",
+        description=(
+            "Overview.\n\nChapters:\n"
+            "00:00:00 Intro\n00:00:04 Story One\n"
+            "00:00:34 Story Two\n00:06:14 Outro & Sources\n\n"
+            "Verified Sources:\n- Story One: https://example.com/1\n\n#NAFO"
+        ),
+        chapters=[{"time": "00:06:14", "title": "Outro & Sources"}],
+        cta="Subscribe.",
+    )
+    meta_path.write_text(meta.model_dump_json(indent=2), encoding="utf-8")
+
+    updated = sync_metadata_chapters(meta_path, script, manifest)
+    assert updated is not None
+    assert updated.chapters == [
+        {"time": "00:00:00", "title": "Intro"},
+        {"time": "00:00:04", "title": "Story One"},
+        {"time": "00:00:19", "title": "Story Two"},
+        {"time": "00:06:02", "title": "Outro & Sources"},
+    ]
+    assert "00:06:02 Outro & Sources" in updated.description
+    assert "00:06:14" not in updated.description
+    assert (
+        "Verified Sources:\n- Story One: https://example.com/1" in updated.description
+    )
+
+    # Cold open (no intro beat): first chapter must start at 00:00:00.
+    cold_script = script.model_copy(update={"beats": script.beats[1:]})
+    cold_manifest = manifest.model_copy(update={"beats": manifest.beats[1:]})
+    cold_chapters = recompute_chapters_from_manifest(cold_script, cold_manifest)
+    assert cold_chapters[0] == {"time": "00:00:00", "title": "Story One"}

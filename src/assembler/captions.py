@@ -8,11 +8,21 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.caption_timing import (
+    KaraokeChunk,
+    WhisperTranscriber,
+    compute_beat_karaoke_timings,
+)
 from src.config_loader import AppConfig
 from src.schemas import BeatTiming, EpisodeManifest, EpisodeScript, ScriptBeat
+from src.scriptwriter.models import EpisodeMetadata
 from src.tts import TtsTimingsReport
 
 _WHITESPACE_RE = re.compile(r"\s+")
+_CHAPTERS_BLOCK_RE = re.compile(
+    r"(Chapters:\n)(.*?)(\n\nVerified Sources:|\n\n#|\Z)",
+    re.DOTALL,
+)
 
 
 class BeatSlot(BaseModel):
@@ -26,6 +36,78 @@ class BeatSlot(BaseModel):
     start_sec: float = Field(ge=0.0)
     speech_end_sec: float = Field(gt=0.0)
     slot_duration_sec: float = Field(gt=0.0)
+
+
+def _format_chapter_timestamp(seconds: float) -> str:
+    """Format seconds into ``HH:MM:SS`` floored for YouTube chapter markers."""
+    whole = max(0, int(seconds))
+    hours, rem = divmod(whole, 3600)
+    minutes, secs = divmod(rem, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
+def recompute_chapters_from_manifest(
+    script: EpisodeScript,
+    manifest: EpisodeManifest,
+) -> list[dict[str, str]]:
+    """Compute exact ``HH:MM:SS`` YouTube chapters from persisted ``start_sec``."""
+    start_by_id = {
+        b.beat_id: b.start_sec for b in manifest.beats if b.start_sec is not None
+    }
+    if not start_by_id:
+        return []
+
+    chapters: list[dict[str, str]] = []
+    seen_chapters: set[str] = set()
+    has_outro = False
+    for beat in script.beats:
+        if beat.beat_id not in start_by_id:
+            continue
+        t_sec = start_by_id[beat.beat_id]
+        if beat.section == "intro" and not chapters:
+            chapters.append({"time": "00:00:00", "title": "Intro"})
+        elif beat.section in {"story", "context"} and beat.chapter_title:
+            if beat.chapter_title not in seen_chapters:
+                seen_chapters.add(beat.chapter_title)
+                # YouTube requires the first chapter to start at 00:00:00.
+                time_str = (
+                    "00:00:00" if not chapters else _format_chapter_timestamp(t_sec)
+                )
+                chapters.append({"time": time_str, "title": beat.chapter_title})
+        elif beat.section == "outro" and not has_outro:
+            has_outro = True
+            chapters.append(
+                {
+                    "time": _format_chapter_timestamp(t_sec),
+                    "title": "Outro & Sources",
+                }
+            )
+    return chapters
+
+
+def sync_metadata_chapters(
+    metadata_path: Path,
+    script: EpisodeScript,
+    manifest: EpisodeManifest,
+) -> Optional[EpisodeMetadata]:
+    """Rewrite ``metadata.json`` chapters & description block from ``start_sec``."""
+    if not metadata_path.is_file():
+        return None
+    chapters = recompute_chapters_from_manifest(script, manifest)
+    if not chapters:
+        return None
+    meta = EpisodeMetadata.model_validate_json(
+        metadata_path.read_text(encoding="utf-8")
+    )
+    chapters_block = "\n".join(f"{c['time']} {c['title']}" for c in chapters)
+    new_desc = _CHAPTERS_BLOCK_RE.sub(
+        lambda m: f"{m.group(1)}{chapters_block}{m.group(3)}",
+        meta.description,
+        count=1,
+    )
+    updated = meta.model_copy(update={"chapters": chapters, "description": new_desc})
+    metadata_path.write_text(updated.model_dump_json(indent=2), encoding="utf-8")
+    return updated
 
 
 def _format_srt_timestamp(seconds: float) -> str:
@@ -272,3 +354,56 @@ def split_english_timings(
             used += dur
         timings.append((chunk, round(dur, 4)))
     return timings
+
+
+def build_episode_karaoke_timings(
+    slots: list[BeatSlot],
+    *,
+    timings_report: Optional[TtsTimingsReport] = None,
+    use_whisper: bool = True,
+    language: str = "hi",
+    whisper_transcriber: Optional[WhisperTranscriber] = None,
+) -> dict[str, list[KaraokeChunk]]:
+    """Build episode-offset 2–4 word karaoke chunks for every beat slot."""
+    windows_by_beat = (
+        {b.beat_id: b.speech_windows for b in timings_report.beats}
+        if timings_report is not None
+        else {}
+    )
+    out: dict[str, list[KaraokeChunk]] = {}
+    for slot in slots:
+        beat = slot.beat
+        caption_src = (beat.caption_text or beat.narration).strip()
+        wav_path = Path(slot.timing.audio_path) if slot.timing.audio_path else None
+        raw_chunks, _method = compute_beat_karaoke_timings(
+            caption_src,
+            wav_path,
+            slot.timing.duration_sec,
+            speech_windows=windows_by_beat.get(beat.beat_id),
+            use_whisper=use_whisper,
+            language=language,
+            whisper_transcriber=whisper_transcriber,
+        )
+        shifted: list[KaraokeChunk] = []
+        offset = slot.start_sec
+        for chunk in raw_chunks:
+            shifted_words = [
+                wt.model_copy(
+                    update={
+                        "start_sec": round(offset + wt.start_sec, 4),
+                        "end_sec": round(offset + wt.end_sec, 4),
+                    }
+                )
+                for wt in chunk.word_timings
+            ]
+            shifted.append(
+                chunk.model_copy(
+                    update={
+                        "start_sec": round(offset + chunk.start_sec, 4),
+                        "end_sec": round(offset + chunk.end_sec, 4),
+                        "word_timings": shifted_words,
+                    }
+                )
+            )
+        out[beat.beat_id] = shifted
+    return out

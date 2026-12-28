@@ -15,19 +15,19 @@
 [Stage 1: gather.py]       (6:00 - 6:05 PM)
    config/sources.yaml + trends ──> output/YYYY-MM-DD/stories.json
                                        │
-[Stage 2: scriptwriter.py] (6:05 - 6:15 PM + Human Fact Check Gate)
+[Stage 2: scriptwriter/] (6:05 - 6:15 PM + Human Fact Check Gate)
    stories.json        ──> output/YYYY-MM-DD/script.json + metadata.json
                                        │
-[Stage 3: tts.py]          (6:15 - 6:22 PM, isolated; parallelizable with Stage 4)
+[Stage 3: tts/]          (6:15 - 6:22 PM, isolated; concurrent with Stage 4)
    script.json + pronunciation.json ──> audio/batch_*.wav -> DP split
                                     ──> audio/beat_*.wav + audio/narration_full.wav
                                     ──> audio/tts_cache.json + audio/timings.json
                                        │
-[Stage 4: visuals.py + cards.py + visual_qa.py + stock_catalog.py]
+[Stage 4: visuals/ + cards.py + visual_qa.py + stock_catalog.py]
    script.json + assets/stock/catalog.db + Unsplash/Pixabay/Wikimedia + Pillow
                                     ──> visuals/*.png (cards only) + visuals/visuals.json
                                        │ (stock/PD images referenced directly in assets/stock/)
-[Stage 5: assembler.py]    (6:25 - 6:35 PM)
+[Stage 5: assembler/ + optional caption_timing.py]    (6:25 - 6:35 PM)
    timings.json + visuals.json + assets/music/*
                                     ──> manifest.json + final.mp4 + captions.srt
                                        │
@@ -35,7 +35,7 @@
    script.json + manifest.json      ──> thumbnail.png + social/* + qa_report.json
                                     ──> upload_result.json (private / scheduled 19:00 IST)
                                     ──> social_queue.json (R2 + .github/workflows/social_publish.yml)
-[Ops Index: run_log.py]          ──> logs/run_logs.db (pipeline_runs, activity_logs, media_files)
+[Ops Index: run_log/]            ──> logs/run_logs.db (pipeline_runs, activity_logs, media_files, published_stories)
 ```
 
 ---
@@ -109,13 +109,13 @@ Isolated Stage 4 visual resolution artifact (`VisualsManifest`, never touches `a
 - `assets[]` (`VisualAsset`): `beat_id`, `local_path` (points directly to `assets/stock/<category>/...` for stock/PD assets or `output/YYYY-MM-DD/visuals/` for rendered branded cards), `provider` (`"pixabay"` | `"unsplash"` | `"pexels"` | `"public_domain"` | `"local_card"`), `license`, `source_url`, `width`, `height`, `catalog_asset_id` (SQLite primary key in `assets/stock/catalog.db` when reused/indexed), `story_source_url`
 
 ### `manifest.json` (Stage 5 Merged Output)
-Merged by Stage 5 (`assembler.py`: `merge_stage_manifests`) from `audio/timings.json` + `visuals/visuals.json` (with read-compat fallback to pre-existing `manifest.json` when either per-stage artifact is absent):
+Merged by Stage 5 (`src/assembler/`: `merge_stage_manifests`) from `audio/timings.json` + `visuals/visuals.json` (with read-compat fallback to pre-existing `manifest.json` when either per-stage artifact is absent):
 - `schema_version`: integer (`2` current; `1`/omitted legacy)
 - `voice_id`: prebuilt Gemini TTS speaker name (e.g., `"Puck"`, or custom `GEMINI_TTS_VOICE_ID` when configured)
 - `voice_style_prompt`: optional TTS style instruction if applied
 - `beats[]`:
   - `beat_id`
-  - `audio_path` & `duration_sec` (measured by `wave`/`ffprobe`)
+  - `audio_path`, `duration_sec` (measured by `wave`/`ffprobe`) & optional gap-aware `start_sec` (`BeatTiming`, Task 8.6)
   - `visual_asset`: `local_path`, `provider` (`"pixabay"` | `"unsplash"` | `"pexels"` | `"public_domain"` | `"local_card"`), `license`, `source_url`, `width`, `height`
 
 ---

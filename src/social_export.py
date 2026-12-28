@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import argparse
 from array import array
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 from PIL import Image, ImageDraw, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
@@ -793,6 +794,56 @@ def export_story_carousel(
     )
 
 
+DEFAULT_SOCIAL_EXPORT_WORKERS = 2
+
+
+def _parse_story_ids(raw_values: Optional[Iterable[str]]) -> Optional[list[str]]:
+    """Flatten repeatable/comma-separated ``--story-ids`` values preserving order."""
+    if raw_values is None:
+        return None
+    ids: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_values:
+        for part in str(raw).split(","):
+            sid = part.strip()
+            if sid and sid not in seen:
+                seen.add(sid)
+                ids.append(sid)
+    if not ids:
+        raise ValueError("story_ids must contain at least one non-empty story ID")
+    return ids
+
+
+def _merge_social_report(
+    report_path: Path,
+    run_date: date,
+    order_by_id: dict[str, int],
+    new_shorts: list[StoryShortExport],
+    new_posts: list[StoryPostExport],
+) -> tuple[list[StoryShortExport], list[StoryPostExport]]:
+    """Merge partial story exports into an existing ``social_export.json`` report."""
+    shorts_by_id: dict[str, StoryShortExport] = {}
+    posts_by_id: dict[str, StoryPostExport] = {}
+    if report_path.is_file():
+        existing = SocialExportReport.model_validate_json(
+            report_path.read_text(encoding="utf-8")
+        )
+        if existing.run_date == run_date:
+            shorts_by_id = {s.story_id: s for s in existing.shorts}
+            posts_by_id = {p.story_id: p for p in existing.posts}
+    for s in new_shorts:
+        shorts_by_id[s.story_id] = s
+    for p in new_posts:
+        posts_by_id[p.story_id] = p
+
+    def _rank(sid: str) -> int:
+        return order_by_id.get(sid, 10_000)
+
+    merged_shorts = sorted(shorts_by_id.values(), key=lambda x: _rank(x.story_id))
+    merged_posts = sorted(posts_by_id.values(), key=lambda x: _rank(x.story_id))
+    return merged_shorts, merged_posts
+
+
 def export_episode_social(
     script_path: Path,
     cfg: AppConfig,
@@ -800,9 +851,11 @@ def export_episode_social(
     output_dir: Optional[Path] = None,
     include_shorts: bool = True,
     include_posts: bool = True,
+    story_ids: Optional[Iterable[str]] = None,
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     allow_unapproved: bool = False,
+    max_workers: int = DEFAULT_SOCIAL_EXPORT_WORKERS,
     assemble_fn: Callable[..., tuple[EpisodeManifest, Path, Path]] = assemble_episode,
 ) -> tuple[SocialExportReport, Path]:
     """Export per-story Reels/Shorts MP4s and 4:5 Instagram carousels for an episode."""
@@ -834,38 +887,70 @@ def export_episode_social(
     social_dir.mkdir(parents=True, exist_ok=True)
     theme = _resolve_active_theme(cfg)
     story_groups = extract_story_groups(script)
+    selected_ids = _parse_story_ids(story_ids)
+    order_by_id = {ref.story_id: idx for idx, (ref, _) in enumerate(story_groups, 1)}
+    if selected_ids is not None:
+        unknown = [sid for sid in selected_ids if sid not in order_by_id]
+        if unknown:
+            raise ValueError(
+                f"Unknown story_id(s) for social export: {', '.join(unknown)}"
+            )
+        selected_set = set(selected_ids)
+        indexed_groups = [
+            (idx, group)
+            for idx, group in enumerate(story_groups, start=1)
+            if group[0].story_id in selected_set
+        ]
+    else:
+        indexed_groups = list(enumerate(story_groups, start=1))
 
-    shorts: list[StoryShortExport] = []
-    posts: list[StoryPostExport] = []
-    for idx, (ref, beats) in enumerate(story_groups, start=1):
+    def _export_one_story(
+        item: tuple[int, tuple[StorySourceRef, list[ScriptBeat]]],
+    ) -> tuple[Optional[StoryShortExport], Optional[StoryPostExport]]:
+        idx, (ref, beats) = item
+        short_out: Optional[StoryShortExport] = None
+        post_out: Optional[StoryPostExport] = None
         if include_shorts:
-            shorts.append(
-                export_story_short(
-                    idx,
-                    ref,
-                    beats,
-                    script,
-                    manifest,
-                    timings_report,
-                    cfg,
-                    social_dir,
-                    music_path=music_path,
-                    preferred_encoder=preferred_encoder,
-                    assemble_fn=assemble_fn,
-                )
+            short_out = export_story_short(
+                idx,
+                ref,
+                beats,
+                script,
+                manifest,
+                timings_report,
+                cfg,
+                social_dir,
+                music_path=music_path,
+                preferred_encoder=preferred_encoder,
+                assemble_fn=assemble_fn,
             )
         if include_posts:
-            posts.append(
-                export_story_carousel(
-                    idx,
-                    ref,
-                    beats,
-                    manifest,
-                    cfg,
-                    social_dir,
-                    theme=theme,
-                )
+            post_out = export_story_carousel(
+                idx,
+                ref,
+                beats,
+                manifest,
+                cfg,
+                social_dir,
+                theme=theme,
             )
+        return short_out, post_out
+
+    workers = max(1, min(max_workers, len(indexed_groups))) if indexed_groups else 1
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            pair_results = list(pool.map(_export_one_story, indexed_groups))
+    else:
+        pair_results = [_export_one_story(item) for item in indexed_groups]
+
+    shorts = [s for s, _ in pair_results if s is not None]
+    posts = [p for _, p in pair_results if p is not None]
+
+    report_path = social_dir / "social_export.json"
+    if selected_ids is not None:
+        shorts, posts = _merge_social_report(
+            report_path, script.run_date, order_by_id, shorts, posts
+        )
 
     report = SocialExportReport(
         run_date=script.run_date,
@@ -873,7 +958,6 @@ def export_episode_social(
         shorts=shorts,
         posts=posts,
     )
-    report_path = social_dir / "social_export.json"
     report_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
     return report, report_path
 
@@ -892,6 +976,18 @@ def main(argv: Optional[list[str]] = None) -> int:
         default="h264_amf",
     )
     parser.add_argument("--music", default=None)
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=DEFAULT_SOCIAL_EXPORT_WORKERS,
+        help="Concurrent worker threads for per-story exports (default 2)",
+    )
+    parser.add_argument(
+        "--story-ids",
+        action="append",
+        default=None,
+        help="Optional story_id(s) to re-export (comma-separated or repeatable)",
+    )
     parser.add_argument("--allow-unapproved", action="store_true")
     args = parser.parse_args(argv)
 
@@ -905,9 +1001,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         output_dir=ep_dir,
         include_shorts=not args.posts_only,
         include_posts=not args.shorts_only,
+        story_ids=args.story_ids,
         music_path=Path(args.music) if args.music else None,
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         allow_unapproved=args.allow_unapproved,
+        max_workers=args.workers,
     )
     print(
         f"[social] exported {len(report.shorts)} shorts, "

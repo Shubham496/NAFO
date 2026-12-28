@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "run_date": "2026-12-18",
+  "cutoff_utc": "2026-12-17T06:00:00Z",
+  "stories": [
+    {
+      "id": "st_solar01",
+      "title": "India adds 25 GW solar grid capacity",
+      "source_name": "The Hindu",
+      "url": "https://example.com/india-solar-grid",
+      "published_at": "2026-12-18T05:00:00Z",
+      "category": "general",
+      "trust_tier": 1,
+      "summary_text": "India added 25 GW of solar grid capacity this fiscal year.",
+      "cluster_sources": [],
+      "trending_topic": null,
+      "trending_region": null,
+      "trend_rank": null,
+      "is_update": false
+    }
+  ]
+}

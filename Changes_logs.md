@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 92] - 2026-12-28 (Fail-Closed Vision QA, VisionGate & QA Reporting — Task 10.1)
+- **Feature Added / Modified**:
+  - Updated [`src/visual_qa.py`](src/visual_qa.py) so Gemini Vision QA **fails closed** (`source="vision_unavailable"`, `approved=False`) on API errors instead of returning passing pixel heuristics; added optional `model` parameter to `check_visual_with_gemini()`, transient model fallback (`scripting.model` + `scripting.fallback_models`, deduplicated, max 3), and per-run `VisionGate` (5s min pacing, 3-failure / 30s cooldown circuit breaker, atomic `os.replace` cache in `logs/vision_qa_cache.json` keyed on model + image SHA-256 + normalized query + normalized `on_screen_text`, checked before breaker, `INFO` success logging, and `checked`/`cache_hits`/`unavailable_count` counters).
+  - Updated `audit_stock_catalog()` to return explicit `"unavailable"` count (excluded from `checked`/`passed`) and never call `mark_rejected()` on unavailable verdicts; CLI prints `unavailable=...`.
+  - Updated [`src/visuals/resolver.py`](src/visuals/resolver.py): `_passes_visual_qa()` returns `None` when unavailable (without banning or adding to `episode_used_ids`), short-circuiting Step 1, skipping Step 2 remote fetch and Step 3 local-pool re-check, and falling through directly to verified `same_story_assets` reuse or `local_card`; `resolve_visuals_for_episode()` instantiates a per-run `VisionGate` and persists its counters to `VisualsManifest`.
+  - Added optional `vision_qa_checked`, `vision_qa_cache_hits`, and `vision_qa_unavailable_count` fields to `VisualsManifest` in [`src/schemas.py`](src/schemas.py); wired `check_source_citations()` in [`src/qa.py`](src/qa.py) to surface all 3 counters in `qa_report.json` with a warning when `vision_qa_unavailable_count > 0`.
+  - Updated exact-dict assertion in [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py) (`"unavailable": 0`) and added [`tests/test_visual_qa_fail_closed.py`](tests/test_visual_qa_fail_closed.py) covering `503` model fallback, breaker trip after 3 failures, persistent headline-scoped cache preceding breaker, audit/resolver non-banning, single check per beat + zero remote fetch during outage, and QA warning reporting.
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 10.1 `[x]`) and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md); archived `[Entry 77]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/visual_qa.py`, `src/visuals/resolver.py`, `src/schemas.py`, `src/qa.py`, `tests/test_cards_and_qa.py`, `tests/test_visual_qa_fail_closed.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `VisualQaVerdict.source` adds `"vision_unavailable"`; `VisualsManifest` adds optional `vision_qa_checked`, `vision_qa_cache_hits`, `vision_qa_unavailable_count`; `audit_stock_catalog()` dict adds `"unavailable"`; `_passes_visual_qa()` returns `Optional[bool]`; `logs/vision_qa_cache.json` persists Vision QA verdicts atomically.
+- **Bugs Fixed**: Eliminated fail-open Vision QA bypass where transient Gemini errors (`429`/`503`/timeout) silently passed unverified stock photos via pixel heuristics; prevented outages from permanently banning healthy photos in `assets/stock/catalog.db` or triggering redundant remote fetches.
+- **Breaking Changes**: Callers asserting exact keys from `audit_stock_catalog()` must include `"unavailable"`; `_passes_visual_qa()` callers must distinguish `None` (unavailable) from `False` (rejected).
+
+---
+
 ## [Entry 91] - 2026-12-28 (Refine Phase 10 Roadmap: Tasks 10.1–10.3 & Add 10.10–10.11)
 - **Feature Added / Modified**:
   - Updated **Tasks 10.1–10.3** and appended **Tasks 10.10** (portable OFL fonts) and **10.11** (cross-beat Stage 4 prefetch after 10.1) in [`docs/ROADMAP.md`](docs/ROADMAP.md), integrating verified details from the external Phase 10 review draft (`VisionGate`, `source="vision_unavailable"`, exact-dict assertion in `tests/test_cards_and_qa.py`, `--social` already opt-in, preserving `title_similarity()` for cross-day dedup).
@@ -193,19 +208,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/run_state.py`, `src/pipeline.py`, `tests/test_pipeline.py`, `.agents/skills/daily-news-runbook/SKILL.md`, `GUIDE.md`, `docs/ROADMAP.md`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`, `docs/CRITICAL_REVIEW.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Every pipeline run writes `output/YYYY-MM-DD/run.json`; `src/pipeline.py` adds `--resume-from {auto,gather,script,tts,visuals,render,social,qa}` and `PipelineRunResult.skipped_stages`.
 - **Bugs Fixed**: Resolved Critical Review Finding #5 (missing durable checkpoint state and safe resume on TTS quota exhaustion/failures; zero silent English audio fallback).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 77] - 2026-12-27 (Overlap `tts` and `visuals` Stages Concurrently in `src/pipeline.py`)
-- **Feature Added / Modified**:
-  - Added `_run_tts_and_visuals_concurrent` in [`src/pipeline.py`](src/pipeline.py) using `ThreadPoolExecutor(max_workers=2)` when both `tts` and `visuals` run back-to-back (after the Stage 2 human approval gate).
-  - Kept all SQLite `RunLogDB` writes strictly on the main thread (workers return timed results/errors; main thread logs both `activity_logs` rows with `concurrent_with` metadata, updates `executed_stages`/`artifacts` in deterministic `("tts", "visuals")` order, waits for both threads to finish before re-raising any failure).
-  - Updated ordering assertions in [`tests/test_pipeline.py`](tests/test_pipeline.py) and added two new tests: `test_pipeline_runs_tts_and_visuals_concurrently_and_logs_on_main_thread` (barrier-verified overlap) and `test_pipeline_concurrent_tts_visuals_propagates_error_and_logs_both`.
-  - Archived `[Entry 62]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/pipeline.py`, `tests/test_pipeline.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `activity_logs` rows for overlapped `tts`/`visuals` runs include `"concurrent_with"` in `details_json`. Single-stage runs remain sequential.
-- **Bugs Fixed**: None (measured avg wall-clock savings ~`93s`, up to `230s`, on full daily runs where `tts` and `visuals` previously ran serially despite touching disjoint outputs and DBs).
 - **Breaking Changes**: None.
 
 ---

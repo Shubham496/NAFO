@@ -361,7 +361,7 @@ def test_visual_qa_rejects_bad_remote_in_catalog_and_picks_next(
 
         # Standalone audit passes on the remaining usable asset.
         audit = audit_stock_catalog(stock_root, cfg, enable_vision=False)
-        assert audit == {"checked": 1, "rejected": 0, "passed": 1}
+        assert audit == {"checked": 1, "rejected": 0, "passed": 1, "unavailable": 0}
 
     from src.cards import format_stat_value_with_context
 

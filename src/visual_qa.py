@@ -10,9 +10,14 @@ photos using deterministic Pillow pixel heuristics plus optional
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
+import json
 import logging
 import math
+import os
+import tempfile
+import time
 from pathlib import Path
 from typing import Callable, Literal, Optional
 
@@ -27,6 +32,12 @@ from src.stock_catalog import StockCatalog
 
 _LOGGER = logging.getLogger(__name__)
 
+# Free-tier Gemini RPM is shared with scripting; pace Vision QA <= 12 RPM.
+_VISION_MIN_INTERVAL_SEC = 5.0
+_BREAKER_FAILURES = 3
+_BREAKER_COOLDOWN_SEC = 30.0
+_MAX_VISION_MODELS = 3
+
 
 class VisualQaVerdict(BaseModel):
     """Structured QA decision for a candidate stock photograph."""
@@ -39,7 +50,7 @@ class VisualQaVerdict(BaseModel):
     matches_query: bool = True
     reason: str = "ok"
     description: str = ""
-    source: Literal["heuristic", "gemini_vision"] = "heuristic"
+    source: Literal["heuristic", "gemini_vision", "vision_unavailable"] = "heuristic"
 
 
 class _GeminiQaResponse(BaseModel):
@@ -168,6 +179,7 @@ def check_visual_with_gemini(
     cfg: AppConfig,
     *,
     client: Optional[genai.Client] = None,
+    model: Optional[str] = None,
     timeout_sec: float = 30.0,
 ) -> VisualQaVerdict:
     """Verify image quality & topic/subtype match via configured Gemini model."""
@@ -211,7 +223,7 @@ def check_visual_with_gemini(
     )
 
     response = active_client.models.generate_content(
-        model=cfg.channel.scripting.model,
+        model=model or cfg.channel.scripting.model,
         contents=[
             types.Part.from_bytes(data=img_bytes, mime_type=mime),
             prompt,
@@ -244,6 +256,181 @@ def check_visual_with_gemini(
     )
 
 
+def _is_transient_gemini_error(exc: Exception) -> bool:
+    """Identify transient 429/503/timeout API errors eligible for model fallback."""
+    status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+    if status in {429, 500, 502, 503, 504}:
+        return True
+    msg = f"{type(exc).__name__} {exc}".upper()
+    return any(
+        tok in msg
+        for tok in (
+            "429",
+            "503",
+            "UNAVAILABLE",
+            "RESOURCE_EXHAUSTED",
+            "HIGH DEMAND",
+            "TIMEOUT",
+            "TIMED OUT",
+        )
+    )
+
+
+def _vision_model_chain(cfg: AppConfig) -> list[str]:
+    """Return deduplicated primary + fallback Gemini models (capped at 3)."""
+    primary = cfg.channel.scripting.model.strip()
+    fallbacks = getattr(cfg.channel.scripting, "fallback_models", ()) or ()
+    candidates = [primary, *(m.strip() for m in fallbacks)]
+    return list(dict.fromkeys(m for m in candidates if m))[:_MAX_VISION_MODELS]
+
+
+def _unavailable_verdict(image_path: Path, error: str) -> VisualQaVerdict:
+    """Fail closed: unverified photos cannot ship, yet are never banned."""
+    _LOGGER.warning("Gemini visual QA unavailable for %s: %s", image_path.name, error)
+    return VisualQaVerdict(
+        approved=False,
+        reason=f"vision QA unavailable: {error}",
+        source="vision_unavailable",
+    )
+
+
+class VisionGate:
+    """Per-run Vision QA gate with pacing, circuit breaker, cache & counters."""
+
+    def __init__(
+        self,
+        *,
+        min_interval_sec: Optional[float] = None,
+        breaker_failures: int = _BREAKER_FAILURES,
+        breaker_cooldown_sec: float = _BREAKER_COOLDOWN_SEC,
+        cache_path: Optional[Path] = None,
+        client: Optional[genai.Client] = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.min_interval_sec = (
+            _VISION_MIN_INTERVAL_SEC if min_interval_sec is None else min_interval_sec
+        )
+        self.breaker_failures = breaker_failures
+        self.breaker_cooldown_sec = breaker_cooldown_sec
+        self._explicit_cache_path = cache_path
+        self._cache_path: Optional[Path] = None
+        self._cache: Optional[dict[str, dict[str, object]]] = None
+        self._client = client
+        self._clock = clock
+        self._sleep = sleep
+        self._last_call = float("-inf")
+        self._failures = 0
+        self._open_until = float("-inf")
+        self.checked = 0
+        self.cache_hits = 0
+        self.unavailable_count = 0
+
+    def _ensure_cache(self, cfg: AppConfig) -> dict[str, dict[str, object]]:
+        if self._cache is not None:
+            return self._cache
+        path = self._explicit_cache_path or (
+            cfg.project_root / "logs" / "vision_qa_cache.json"
+        )
+        self._cache_path = path
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+            self._cache = loaded if isinstance(loaded, dict) else {}
+        except (OSError, ValueError):
+            self._cache = {}
+        return self._cache
+
+    def _save_cache(self) -> None:
+        if self._cache is None or self._cache_path is None:
+            return
+        try:
+            self._cache_path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=".vision_qa_", suffix=".tmp", dir=str(self._cache_path.parent)
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(self._cache, handle, ensure_ascii=False)
+                os.replace(tmp_name, self._cache_path)
+            except BaseException:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+                raise
+        except OSError as exc:
+            _LOGGER.warning("Could not save vision QA cache: %s", exc)
+
+    def _make_key(
+        self, model: str, image_path: Path, query: str, on_screen_text: str
+    ) -> str:
+        digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+        norm_query = " ".join(query.lower().split())
+        norm_text = " ".join(on_screen_text.lower().split())
+        return f"{model}|{digest}|{norm_query}|{norm_text}"
+
+    def __call__(
+        self, image_path: Path, query: str, on_screen_text: str, cfg: AppConfig
+    ) -> VisualQaVerdict:
+        models = _vision_model_chain(cfg)
+        if not models:
+            self.unavailable_count += 1
+            return _unavailable_verdict(image_path, "no Gemini model configured")
+
+        cache = self._ensure_cache(cfg)
+        key = self._make_key(models[0], image_path, query, on_screen_text)
+        # Check cache before circuit breaker so verified assets still hit on reruns.
+        cached_raw = cache.get(key)
+        if cached_raw is not None:
+            try:
+                verdict = VisualQaVerdict.model_validate(cached_raw)
+                if verdict.source != "vision_unavailable":
+                    self.cache_hits += 1
+                    return verdict
+            except ValueError:
+                pass
+
+        error = "circuit breaker open"
+        for idx, model_name in enumerate(models):
+            now = self._clock()
+            if now < self._open_until:
+                break
+            wait = self._last_call + self.min_interval_sec - now
+            if wait > 0:
+                self._sleep(wait)
+            self._last_call = self._clock()
+            try:
+                verdict = check_visual_with_gemini(
+                    image_path,
+                    query,
+                    on_screen_text,
+                    cfg,
+                    client=self._client,
+                    model=model_name,
+                )
+            except Exception as exc:
+                error = f"{type(exc).__name__}: {exc}"
+                self._failures += 1
+                if self._failures >= self.breaker_failures:
+                    self._open_until = self._clock() + self.breaker_cooldown_sec
+                    break
+                if idx + 1 < len(models) and _is_transient_gemini_error(exc):
+                    continue
+                break
+            self._failures = 0
+            self.checked += 1
+            _LOGGER.info(
+                "Gemini visual QA checked %s (model=%s, approved=%s)",
+                image_path.name,
+                model_name,
+                verdict.approved,
+            )
+            cache[key] = verdict.model_dump()
+            self._save_cache()
+            return verdict
+
+        self.unavailable_count += 1
+        return _unavailable_verdict(image_path, error)
+
+
 def run_visual_qa(
     image_path: Path,
     *,
@@ -254,7 +441,7 @@ def run_visual_qa(
     client: Optional[genai.Client] = None,
     vision_checker: Optional[VisionQaFn] = None,
 ) -> VisualQaVerdict:
-    """Run pixel heuristics followed by optional Gemini Vision verification."""
+    """Run pixel heuristics followed by optional fail-closed Gemini Vision QA."""
     heuristic = inspect_image_heuristics(image_path)
     if not heuristic.approved:
         return heuristic
@@ -268,19 +455,34 @@ def run_visual_qa(
     if client is None and not cfg.env.get_secret("GEMINI_API_KEY"):
         return heuristic
 
-    try:
-        return check_visual_with_gemini(
-            image_path, query, on_screen_text, cfg, client=client
-        )
-    except Exception as exc:
-        # Fail open to passed pixel heuristics on transient API/429 outages.
-        _LOGGER.warning(
-            "Gemini visual QA failed for %s (%s: %s); falling back to heuristics",
-            image_path.name,
-            type(exc).__name__,
-            exc,
-        )
-        return heuristic
+    models = _vision_model_chain(cfg)
+    if not models:
+        return _unavailable_verdict(image_path, "no Gemini model configured")
+
+    error = "no Gemini model available"
+    for idx, model_name in enumerate(models):
+        try:
+            verdict = check_visual_with_gemini(
+                image_path,
+                query,
+                on_screen_text,
+                cfg,
+                client=client,
+                model=model_name,
+            )
+            _LOGGER.info(
+                "Gemini visual QA checked %s (model=%s, approved=%s)",
+                image_path.name,
+                model_name,
+                verdict.approved,
+            )
+            return verdict
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            if idx + 1 < len(models) and _is_transient_gemini_error(exc):
+                continue
+            break
+    return _unavailable_verdict(image_path, error)
 
 
 def audit_stock_catalog(
@@ -294,13 +496,22 @@ def audit_stock_catalog(
     """Audit all usable records in ``catalog.db`` and mark failing assets rejected."""
     checked = 0
     rejected = 0
+    unavailable = 0
+    active_checker = vision_checker
+    if (
+        active_checker is None
+        and enable_vision
+        and client is None
+        and cfg.env.get_secret("GEMINI_API_KEY")
+    ):
+        active_checker = VisionGate()
+
     with StockCatalog(stock_root) as catalog:
         rows = catalog._conn.execute(
             "SELECT id, rel_path, tags, query_history FROM stock_assets "
             "WHERE visual_ok = 1"
         ).fetchall()
         for row in rows:
-            checked += 1
             asset_id = int(row["id"])
             img_path = catalog.stock_root / str(row["rel_path"])
             query = str(row["query_history"] or row["tags"] or "stock photo")
@@ -310,14 +521,23 @@ def audit_stock_catalog(
                 cfg=cfg,
                 enable_vision=enable_vision,
                 client=client,
-                vision_checker=vision_checker,
+                vision_checker=active_checker,
             )
+            if verdict.source == "vision_unavailable":
+                unavailable += 1
+                continue
+            checked += 1
             if not verdict.approved:
                 catalog.mark_rejected(asset_id, verdict.reason)
                 rejected += 1
             elif verdict.description:
                 catalog.update_description(asset_id, verdict.description)
-    return {"checked": checked, "rejected": rejected, "passed": checked - rejected}
+    return {
+        "checked": checked,
+        "rejected": rejected,
+        "passed": checked - rejected,
+        "unavailable": unavailable,
+    }
 
 
 def main() -> None:
@@ -337,7 +557,8 @@ def main() -> None:
     summary = audit_stock_catalog(stock_root, cfg, enable_vision=args.vision)
     print(
         f"Visual QA audit complete: checked={summary['checked']}, "
-        f"passed={summary['passed']}, rejected={summary['rejected']}"
+        f"passed={summary['passed']}, rejected={summary['rejected']}, "
+        f"unavailable={summary['unavailable']}"
     )
 
 

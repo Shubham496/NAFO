@@ -444,6 +444,9 @@ class VisualsManifest(BaseModel):
     run_date: date
     style_preset: StylePreset = "briefing_16x9"
     assets: list[VisualAsset] = Field(min_length=1)
+    vision_qa_checked: Optional[int] = Field(default=None, ge=0)
+    vision_qa_cache_hits: Optional[int] = Field(default=None, ge=0)
+    vision_qa_unavailable_count: Optional[int] = Field(default=None, ge=0)
 
 
 class BeatTiming(BaseModel):

@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 77] - 2026-12-27 (Overlap `tts` and `visuals` Stages Concurrently in `src/pipeline.py`)
+- **Feature Added / Modified**:
+  - Added `_run_tts_and_visuals_concurrent` in [`src/pipeline.py`](src/pipeline.py) using `ThreadPoolExecutor(max_workers=2)` when both `tts` and `visuals` run back-to-back (after the Stage 2 human approval gate).
+  - Kept all SQLite `RunLogDB` writes strictly on the main thread (workers return timed results/errors; main thread logs both `activity_logs` rows with `concurrent_with` metadata, updates `executed_stages`/`artifacts` in deterministic `("tts", "visuals")` order, waits for both threads to finish before re-raising any failure).
+  - Updated ordering assertions in [`tests/test_pipeline.py`](tests/test_pipeline.py) and added two new tests: `test_pipeline_runs_tts_and_visuals_concurrently_and_logs_on_main_thread` (barrier-verified overlap) and `test_pipeline_concurrent_tts_visuals_propagates_error_and_logs_both`.
+  - Archived `[Entry 62]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/pipeline.py`, `tests/test_pipeline.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `activity_logs` rows for overlapped `tts`/`visuals` runs include `"concurrent_with"` in `details_json`. Single-stage runs remain sequential.
+- **Bugs Fixed**: None (measured avg wall-clock savings ~`93s`, up to `230s`, on full daily runs where `tts` and `visuals` previously ran serially despite touching disjoint outputs and DBs).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 76] - 2026-12-27 (Add 500-Line Soft Cap, Two-Branch Workflow & Split `src/assembler/` Package)
 - **Feature Added / Modified**:
   - Added Rule 23 (`~500`-line module soft cap & touch-to-split) and Git Guardrail #2 (two-branch workflow: `main` stable anchor + `dev` leading branch + optional 3rd branch for pure testing) in [`AGENTS.md`](AGENTS.md); created leading branch `dev` from `main`.

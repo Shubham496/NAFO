@@ -18,7 +18,7 @@ from src.schemas import (
 )
 from src.scriptwriter import require_approved_script
 from src.stock_catalog import AspectLabel, StockCatalog, StockRecord
-from src.visual_qa import VisionQaFn, run_visual_qa
+from src.visual_qa import VisionGate, VisionQaFn, run_visual_qa
 from src.visuals.providers import (
     DEFAULT_STOCK_FETCH_WORKERS,
     StockCandidate,
@@ -82,8 +82,8 @@ def _passes_visual_qa(
     enable_vision_qa: bool,
     vision_checker: Optional[VisionQaFn],
     query_override: Optional[str] = None,
-) -> bool:
-    """Run Task 4.3 QA on a candidate image and mark failures rejected."""
+) -> Optional[bool]:
+    """Run Task 4.3 QA; return ``None`` when Vision QA is unavailable."""
     if not enable_qa:
         return True
     verdict = run_visual_qa(
@@ -96,6 +96,9 @@ def _passes_visual_qa(
         enable_vision=enable_vision_qa,
         vision_checker=vision_checker,
     )
+    if verdict.source == "vision_unavailable":
+        # Unverified is not defective: never ban or mark used in this episode.
+        return None
     if verdict.description:
         catalog.update_description(record_id, verdict.description)
     if verdict.approved:
@@ -191,11 +194,13 @@ def resolve_stock_image_for_beat(
         local_raw, effective_query, catalog.stock_root, story_context=story_ctx
     )
 
+    vision_unavailable = False
+
     # Reuse locally whenever enough relevant matches exist (ignoring prior use_count).
     if len(local_pool) >= vis_cfg.min_local_pool_size:
         for chosen_rec, _ in local_pool:
             src_file = catalog.stock_root / chosen_rec.rel_path
-            if not _passes_visual_qa(
+            qa_ok = _passes_visual_qa(
                 src_file,
                 beat,
                 catalog,
@@ -206,7 +211,11 @@ def resolve_stock_image_for_beat(
                 enable_vision_qa=enable_vision_qa,
                 vision_checker=vision_checker,
                 query_override=effective_query,
-            ):
+            )
+            if qa_ok is None:
+                vision_unavailable = True
+                break
+            if not qa_ok:
                 continue
             catalog.mark_used(chosen_rec.id)
             episode_used_ids.add(chosen_rec.id)
@@ -224,180 +233,192 @@ def resolve_stock_image_for_beat(
             )
 
     # Step 2: Local pool is below diversity threshold -> fetch fresh remote stock.
-    query_beat = (
-        beat
-        if effective_query == beat.visual_query
-        else (
-            beat.model_copy(update={"stock_query": effective_query})
-            if beat.visual_type == "stock_photo"
-            else beat
+    # Skip remote fetches entirely when Vision QA is unavailable.
+    if not vision_unavailable:
+        query_beat = (
+            beat
+            if effective_query == beat.visual_query
+            else (
+                beat.model_copy(update={"stock_query": effective_query})
+                if beat.visual_type == "stock_photo"
+                else beat
+            )
         )
-    )
-    remote_raw = fetch_remote_candidates(
-        query_beat,
-        cfg,
-        aspect=aspect,
-        min_width=min_width,
-        min_height=min_height,
-        http_client=http_client,
-        skip_providers=limited,
-        query_override=effective_query,
-        max_workers=max_workers,
-    )
-    scored_remote: list[tuple[StockCandidate, float, bool]] = []
-    for cand in remote_raw:
-        rel = evaluate_candidate_relevance(
-            effective_query,
-            cand.tags,
-            title=cand.title,
-            description=cand.description,
-            story_context=story_ctx,
+        remote_raw = fetch_remote_candidates(
+            query_beat,
+            cfg,
+            aspect=aspect,
+            min_width=min_width,
+            min_height=min_height,
+            http_client=http_client,
+            skip_providers=limited,
+            query_override=effective_query,
+            max_workers=max_workers,
         )
-        if not rel.eligible:
-            continue
-        existing = catalog.get_by_provider_asset(cand.provider, cand.provider_asset_id)
-        if existing is not None and existing.id in episode_used_ids:
-            continue
-        if existing is not None and not existing.visual_ok:
-            continue
-        # Prefer verified original public-domain / official govt / CC photos.
-        pd_bonus = 4.0 if cand.provider == "public_domain" else 0.0
-        scored_remote.append((cand, rel.score + pd_bonus, existing is None))
-
-    scored_remote.sort(key=lambda item: (-item[1], 0 if item[2] else 1))
-
-    max_remote_attempts = 5
-    candidates_to_try = [
-        cand for cand, _, _ in scored_remote if cand.provider not in limited
-    ][:max_remote_attempts]
-    # Download bytes concurrently; keep all disk writes and catalog.db on main thread.
-    prefetched = _prefetch_candidates(candidates_to_try, http_client, max_workers)
-
-    for cand, raw_bytes, hit_rate_limit in prefetched:
-        if cand.provider in limited:
-            continue
-        if hit_rate_limit:
-            limited.add(cand.provider)
-            continue
-        if raw_bytes is None:
-            continue
-        try:
-            target = catalog.target_path(
-                category,
+        scored_remote: list[tuple[StockCandidate, float, bool]] = []
+        for cand in remote_raw:
+            rel = evaluate_candidate_relevance(
                 effective_query,
-                cand.width,
-                cand.height,
-                cand.provider,
-                cand.provider_asset_id,
-                ext="jpg",
+                cand.tags,
+                title=cand.title,
+                description=cand.description,
+                story_context=story_ctx,
             )
-            is_pd = cand.provider == "public_domain"
-            # Wikimedia PD photos often have 4:3/3:2 ratios; skip strict 16:9 lock.
-            pd_aspect: AspectLabel = (
-                "any" if is_pd else aspect  # type: ignore[assignment]
+            if not rel.eligible:
+                continue
+            existing = catalog.get_by_provider_asset(
+                cand.provider, cand.provider_asset_id
             )
-            real_w, real_h = _verify_and_save_image(
-                raw_bytes,
-                target,
-                aspect=pd_aspect,
-                min_width=min(min_width, 800) if is_pd else min_width,
-                min_height=min(min_height, 600) if is_pd else min_height,
+            if existing is not None and existing.id in episode_used_ids:
+                continue
+            if existing is not None and not existing.visual_ok:
+                continue
+            # Prefer verified original public-domain / official govt / CC photos.
+            pd_bonus = 4.0 if cand.provider == "public_domain" else 0.0
+            scored_remote.append((cand, rel.score + pd_bonus, existing is None))
+
+        scored_remote.sort(key=lambda item: (-item[1], 0 if item[2] else 1))
+
+        max_remote_attempts = 5
+        candidates_to_try = [
+            cand for cand, _, _ in scored_remote if cand.provider not in limited
+        ][:max_remote_attempts]
+        # Download bytes concurrently; keep disk writes and catalog.db on main thread.
+        prefetched = _prefetch_candidates(candidates_to_try, http_client, max_workers)
+
+        for cand, raw_bytes, hit_rate_limit in prefetched:
+            if cand.provider in limited:
+                continue
+            if hit_rate_limit:
+                limited.add(cand.provider)
+                continue
+            if raw_bytes is None:
+                continue
+            try:
+                target = catalog.target_path(
+                    category,
+                    effective_query,
+                    cand.width,
+                    cand.height,
+                    cand.provider,
+                    cand.provider_asset_id,
+                    ext="jpg",
+                )
+                is_pd = cand.provider == "public_domain"
+                # Wikimedia PD photos often have 4:3/3:2 ratios; skip strict 16:9 lock.
+                pd_aspect: AspectLabel = (
+                    "any" if is_pd else aspect  # type: ignore[assignment]
+                )
+                real_w, real_h = _verify_and_save_image(
+                    raw_bytes,
+                    target,
+                    aspect=pd_aspect,
+                    min_width=min(min_width, 800) if is_pd else min_width,
+                    min_height=min(min_height, 600) if is_pd else min_height,
+                )
+                if target.suffix.lower() != ".jpg" and not target.exists():
+                    target = target.with_suffix(".png")
+                rel_path = target.relative_to(catalog.stock_root).as_posix()
+                rec = catalog.register_asset(
+                    provider=cand.provider,
+                    provider_asset_id=cand.provider_asset_id,
+                    category=category,
+                    rel_path=rel_path,
+                    width=real_w,
+                    height=real_h,
+                    tags=cand.tags,
+                    description=cand.description or cand.title or cand.tags,
+                    query=effective_query,
+                    license_name=cand.license_name,
+                    source_url=cand.source_url,
+                )
+                qa_ok = _passes_visual_qa(
+                    target,
+                    beat,
+                    catalog,
+                    rec.id,
+                    cfg,
+                    episode_used_ids,
+                    enable_qa=enable_qa,
+                    enable_vision_qa=enable_vision_qa,
+                    vision_checker=vision_checker,
+                    query_override=effective_query,
+                )
+                if qa_ok is None:
+                    vision_unavailable = True
+                    break
+                if not qa_ok:
+                    continue
+                catalog.mark_used(rec.id)
+                episode_used_ids.add(rec.id)
+                story_seen.add(rec.id)
+                return VisualAsset(
+                    beat_id=beat.beat_id,
+                    local_path=str(target.resolve()),
+                    provider=rec.provider,  # type: ignore[arg-type]
+                    license=rec.license,
+                    source_url=rec.source_url,
+                    width=rec.width,
+                    height=rec.height,
+                    catalog_asset_id=rec.id,
+                    story_source_url=beat.source_url,
+                )
+            except (httpx.HTTPError, ValueError):
+                continue
+
+    # Step 3: Allow cross-story reuse only for strict same-query local matches.
+    # Never broaden to loose single-word matches; fail closed to a branded card.
+    if not vision_unavailable:
+        fallback_pool = local_pool
+        if not fallback_pool:
+            strict_raw = catalog.search_local(
+                effective_query,
+                aspect=aspect,
+                min_width=min_width,
+                min_height=min_height,
+                exclude_ids=story_seen,
+                cooldown_days=None,
+                limit=25,
             )
-            if target.suffix.lower() != ".jpg" and not target.exists():
-                target = target.with_suffix(".png")
-            rel_path = target.relative_to(catalog.stock_root).as_posix()
-            rec = catalog.register_asset(
-                provider=cand.provider,
-                provider_asset_id=cand.provider_asset_id,
-                category=category,
-                rel_path=rel_path,
-                width=real_w,
-                height=real_h,
-                tags=cand.tags,
-                description=cand.description or cand.title or cand.tags,
-                query=effective_query,
-                license_name=cand.license_name,
-                source_url=cand.source_url,
+            fallback_pool = _filter_local_records(
+                strict_raw,
+                effective_query,
+                catalog.stock_root,
+                story_context=story_ctx,
             )
-            if not _passes_visual_qa(
-                target,
+
+        for chosen_rec, _ in fallback_pool:
+            src_file = catalog.stock_root / chosen_rec.rel_path
+            qa_ok = _passes_visual_qa(
+                src_file,
                 beat,
                 catalog,
-                rec.id,
+                chosen_rec.id,
                 cfg,
                 episode_used_ids,
                 enable_qa=enable_qa,
                 enable_vision_qa=enable_vision_qa,
                 vision_checker=vision_checker,
                 query_override=effective_query,
-            ):
+            )
+            if qa_ok is None:
+                break
+            if not qa_ok:
                 continue
-            catalog.mark_used(rec.id)
-            episode_used_ids.add(rec.id)
-            story_seen.add(rec.id)
+            catalog.mark_used(chosen_rec.id)
+            episode_used_ids.add(chosen_rec.id)
+            story_seen.add(chosen_rec.id)
             return VisualAsset(
                 beat_id=beat.beat_id,
-                local_path=str(target.resolve()),
-                provider=rec.provider,  # type: ignore[arg-type]
-                license=rec.license,
-                source_url=rec.source_url,
-                width=rec.width,
-                height=rec.height,
-                catalog_asset_id=rec.id,
+                local_path=str(src_file.resolve()),
+                provider=chosen_rec.provider,  # type: ignore[arg-type]
+                license=chosen_rec.license,
+                source_url=chosen_rec.source_url,
+                width=chosen_rec.width,
+                height=chosen_rec.height,
+                catalog_asset_id=chosen_rec.id,
                 story_source_url=beat.source_url,
             )
-        except (httpx.HTTPError, ValueError):
-            continue
-
-    # Step 3: Allow cross-story reuse only for strict same-query local matches.
-    # Never broaden to loose single-word matches; fail closed to a branded card.
-    fallback_pool = local_pool
-    if not fallback_pool:
-        strict_raw = catalog.search_local(
-            effective_query,
-            aspect=aspect,
-            min_width=min_width,
-            min_height=min_height,
-            exclude_ids=story_seen,
-            cooldown_days=None,
-            limit=25,
-        )
-        fallback_pool = _filter_local_records(
-            strict_raw,
-            effective_query,
-            catalog.stock_root,
-            story_context=story_ctx,
-        )
-
-    for chosen_rec, _ in fallback_pool:
-        src_file = catalog.stock_root / chosen_rec.rel_path
-        if not _passes_visual_qa(
-            src_file,
-            beat,
-            catalog,
-            chosen_rec.id,
-            cfg,
-            episode_used_ids,
-            enable_qa=enable_qa,
-            enable_vision_qa=enable_vision_qa,
-            vision_checker=vision_checker,
-            query_override=effective_query,
-        ):
-            continue
-        catalog.mark_used(chosen_rec.id)
-        episode_used_ids.add(chosen_rec.id)
-        story_seen.add(chosen_rec.id)
-        return VisualAsset(
-            beat_id=beat.beat_id,
-            local_path=str(src_file.resolve()),
-            provider=chosen_rec.provider,  # type: ignore[arg-type]
-            license=chosen_rec.license,
-            source_url=chosen_rec.source_url,
-            width=chosen_rec.width,
-            height=chosen_rec.height,
-            catalog_asset_id=chosen_rec.id,
-            story_source_url=beat.source_url,
-        )
 
     # Step 3.5 (Task 8.4): Reuse a verified photo from the same story before
     # falling back to a plain text-only card (alternating if multiple exist).
@@ -467,6 +488,16 @@ def resolve_visuals_for_episode(
     rate_limited_providers: set[str] = set()
     assets: list[VisualAsset] = []
 
+    active_checker = vision_checker
+    if (
+        active_checker is None
+        and enable_qa
+        and enable_vision_qa
+        and cfg.env.get_secret("GEMINI_API_KEY")
+    ):
+        active_checker = VisionGate()
+    gate = active_checker if isinstance(active_checker, VisionGate) else None
+
     owns_client = http_client is None
     client = http_client or httpx.Client(timeout=20.0, follow_redirects=True)
     try:
@@ -494,7 +525,7 @@ def resolve_visuals_for_episode(
                         http_client=client,
                         enable_qa=enable_qa,
                         enable_vision_qa=enable_vision_qa,
-                        vision_checker=vision_checker,
+                        vision_checker=active_checker,
                         rate_limited_providers=rate_limited_providers,
                         story_used_ids=story_seen,
                         same_story_assets=story_verified,
@@ -535,6 +566,11 @@ def resolve_visuals_for_episode(
         run_date=script.run_date,
         style_preset=script.style_preset,
         assets=assets,
+        vision_qa_checked=gate.checked if gate is not None else None,
+        vision_qa_cache_hits=gate.cache_hits if gate is not None else None,
+        vision_qa_unavailable_count=(
+            gate.unavailable_count if gate is not None else None
+        ),
     )
     visuals_path.write_text(
         visuals_manifest.model_dump_json(indent=2), encoding="utf-8"

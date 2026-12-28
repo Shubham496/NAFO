@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.config_loader import AppConfig, load_config
 from src.gather import resolve_timezone
-from src.schemas import EpisodeManifest, EpisodeScript, StylePreset
+from src.schemas import EpisodeManifest, EpisodeScript, StylePreset, VisualsManifest
 from src.scriptwriter import (
     _META_EXCLUSION_RE,
     EpisodeMetadata,
@@ -821,6 +821,28 @@ def check_source_citations(
                     )
         except Exception as exc:
             errors.append(f"Invalid metadata.json during citation check: {exc}")
+
+    visuals_path = episode_dir / "visuals" / "visuals.json"
+    if visuals_path.is_file():
+        try:
+            visuals_manifest = VisualsManifest.model_validate_json(
+                visuals_path.read_text(encoding="utf-8")
+            )
+            if visuals_manifest.vision_qa_checked is not None:
+                details["vision_qa_checked"] = visuals_manifest.vision_qa_checked
+            if visuals_manifest.vision_qa_cache_hits is not None:
+                details["vision_qa_cache_hits"] = visuals_manifest.vision_qa_cache_hits
+            if visuals_manifest.vision_qa_unavailable_count is not None:
+                unavail = visuals_manifest.vision_qa_unavailable_count
+                details["vision_qa_unavailable_count"] = unavail
+                if unavail > 0:
+                    warnings.append(
+                        f"Vision QA was unavailable for {unavail} check(s); "
+                        "affected beats fell back to verified same-story photos "
+                        "or branded cards"
+                    )
+        except Exception as exc:
+            warnings.append(f"Could not read visuals/visuals.json QA counters: {exc}")
 
     return QaCheckResult(
         name="source_citations",

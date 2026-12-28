@@ -607,9 +607,9 @@ def test_assemble_episode_script_enforces_hinglish_and_allows_explicit_english(
 
 
 def test_production_duration_target_and_expansion_check(tmp_path: Path) -> None:
-    """Production defaults target 8-10 min (~1620-1890 words across 12 stories)."""
+    """Production defaults target 8-10 min across 10 stories per episode."""
     cfg = _make_app_config(tmp_path)
-    assert cfg.channel.channel.stories_per_episode == 12
+    assert cfg.channel.channel.stories_per_episode == 10
     assert cfg.channel.scripting.min_beats_per_story == 6
     assert cfg.channel.scripting.max_beats_per_story == 8
 

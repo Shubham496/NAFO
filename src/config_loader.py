@@ -175,8 +175,8 @@ class ChannelMetaConfig(BaseModel):
     gather_time: str
     publish_time: str
     lookback_hours: int = Field(gt=0, le=24)
-    stories_per_episode: int = Field(default=10, ge=1, le=20)
-    test_stories_per_episode: int = Field(default=4, ge=1, le=20)
+    stories_per_episode: int = Field(default=10, ge=1, le=10)
+    test_stories_per_episode: int = Field(default=4, ge=1, le=10)
     default_run_mode: Literal["production", "test"] = "production"
 
     @field_validator("timezone")

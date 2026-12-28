@@ -504,3 +504,47 @@ def test_qa_accepts_committed_fixtures() -> None:
     assert script.language_mode == "hinglish_audio_en_text"
     total_bytes = sum(p.stat().st_size for p in fx.iterdir() if p.is_file())
     assert total_bytes < 200 * 1024
+
+
+def test_check_source_citations_enforces_max_stories(tmp_path: Path) -> None:
+    """check_source_citations fails when stories_used exceeds max_stories."""
+    from src.qa import check_source_citations
+
+    ep_dir = tmp_path / "2026-12-28"
+    ep_dir.mkdir(parents=True)
+    refs = [
+        StorySourceRef(
+            story_id=f"s{i}",
+            title=f"Story {i}",
+            url=f"https://example.com/{i}",  # type: ignore[arg-type]
+            source_name="Example",
+        )
+        for i in range(11)
+    ]
+    beats = [
+        ScriptBeat(
+            beat_id=f"b{i}",
+            story_id=f"s{i}",
+            section="story",
+            narration="Aaj sarkar ne naya faisla liya hai.",
+            on_screen_text=f"Story {i}",
+            source_url=f"https://example.com/{i}",  # type: ignore[arg-type]
+            on_screen_source="Example",
+            visual_type="stock_photo",
+            visual_query="india parliament",
+        )
+        for i in range(11)
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 28),
+        episode_title="Daily Briefing",
+        approved=True,
+        stories_used=refs,
+        beats=beats,
+    )
+    (ep_dir / "script.json").write_text(script.model_dump_json(), encoding="utf-8")
+    res_fail = check_source_citations(ep_dir, allow_unapproved=True, max_stories=10)
+    assert res_fail.passed is False
+    assert any("11 stories" in e and "max_stories=10" in e for e in res_fail.errors)
+    res_ok = check_source_citations(ep_dir, allow_unapproved=True, max_stories=11)
+    assert res_ok.passed is True

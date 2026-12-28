@@ -702,6 +702,7 @@ def check_source_citations(
     episode_dir: Path,
     *,
     allow_unapproved: bool = False,
+    max_stories: Optional[int] = None,
 ) -> QaCheckResult:
     """Verify script approval, beat source citations, assets, and description."""
     errors: list[str] = []
@@ -729,6 +730,11 @@ def check_source_citations(
 
     details["approved"] = script.approved
     details["stories_used"] = len(script.stories_used)
+    if max_stories is not None and len(script.stories_used) > max_stories:
+        errors.append(
+            f"script.json has {len(script.stories_used)} stories, "
+            f"exceeding max_stories={max_stories}"
+        )
     if not script.approved:
         msg = "script.json has approved=False (human QA sign-off required)"
         if allow_unapproved:
@@ -859,6 +865,7 @@ def run_prepublish_qa(
     citation_res = check_source_citations(
         episode_dir,
         allow_unapproved=allow_unapproved,
+        max_stories=cfg.channel.channel.stories_per_episode,
     )
 
     checks = [stream_res, loudness_res, duration_res, citation_res]

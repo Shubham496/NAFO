@@ -8,7 +8,7 @@ channel:
   gather_time: "18:00"
   publish_time: "19:00"
   lookback_hours: 24
-  stories_per_episode: 12
+  stories_per_episode: 10
   test_stories_per_episode: 4
   default_run_mode: "production"
 

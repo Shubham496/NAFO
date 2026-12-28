@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 88] - 2026-12-28 (Hinglish Karaoke Word-Timestamp Alignment — Task T-D1)
+- **Feature Added / Modified**:
+  - Added [`src/caption_timing.py`](src/caption_timing.py) providing `WhisperWord`, `WordTiming`, `KaraokeChunk`, `normalize_caption_token`, `proportional_word_timings`, `align_whisper_words`, `chunk_karaoke_words`, optional lazy-imported `transcribe_words_faster_whisper`, and `compute_beat_karaoke_timings`.
+  - Uses optional `faster-whisper` word timestamps (language `hi`) aligned monotonically via `SequenceMatcher` + fuzzy token matching inside `replace` spans; interpolates unmatched tokens and falls back deterministically to length-weighted proportional timing across measured RMS `speech_windows` (chunked into balanced 2–4 word chunks avoiding 1-word tails).
+  - Wired `build_episode_karaoke_timings` into [`src/assembler/captions.py`](src/assembler/captions.py) and re-exported it from [`src/assembler/__init__.py`](src/assembler/__init__.py) (existing `export_srt_captions` behavior preserved unchanged).
+  - Added 8 unit tests in [`tests/test_caption_timing.py`](tests/test_caption_timing.py) covering the committed `tests/fixtures/beat_01.wav` fallback, fake Whisper exact/fuzzy alignment + interpolation, 2–4 word chunking, graceful missing-Whisper fallback, and episode slot offsetting.
+  - Updated [`GUIDE.md`](GUIDE.md), marked **T-D1** `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 73]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/caption_timing.py`, `src/assembler/captions.py`, `src/assembler/__init__.py`, `tests/test_caption_timing.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New standalone `src/caption_timing.py` module and `build_episode_karaoke_timings` helper (`faster-whisper` remains strictly optional).
+- **Bugs Fixed**: None (new capability completing the final pending item in `docs/ROADMAP.md`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 87] - 2026-12-28 (Raise `max_beats_per_story` to `8` — Task 9.5)
 - **Feature Added / Modified**:
   - Per owner decision (**Task 9.5**), raised `scripting.max_beats_per_story` from `7` to `8` in [`config/channel.yaml`](config/channel.yaml) so `12`-story episodes with `10–18 word` beats (`beat_max_sec: 5.5s`) can reach `~7.5–9.1 min` toward `target_duration_minutes: 9.0`.

@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 103] - 2026-12-29 (Auto-Cleanup Stale Failed R2 Media & Old Queue History)
+- **Feature Added / Modified**:
+  - Added `DEFAULT_FAILED_MEDIA_RETENTION_DAYS = 7`, `DEFAULT_QUEUE_HISTORY_RETENTION_DAYS = 30`, and `prune_queue_and_r2()` in [`src/meta_uploader.py`](src/meta_uploader.py). Called automatically from `publish_due_items()` when `cleanup_r2=True` and `not dry_run` (saving `queues/social_queue.json` only when something was actually deleted/pruned).
+  - Deletes R2 media for `failed` items older than `7` days while preserving their queue record (`r2_keys`/`public_urls` cleared, `ig_error` kept); drops terminal (`published`/`skipped`/`failed`) items older than `30` days after deleting any leftover R2 keys. Never touches `queued` or `pending` items.
+  - Added optional `--failed-retention-days` and `--history-retention-days` flags to `publish-due` CLI (defaults apply automatically to `.github/workflows/social_publish.yml` without workflow edits).
+  - Added `test_prune_queue_and_r2_retention_and_safety` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) and archived `[Entry 88]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader.py`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `publish_due_items()` adds optional `failed_retention_days` (default `7`) and `history_retention_days` (default `30`) kwargs; CLI `publish-due` adds matching flags.
+- **Bugs Fixed**: None (prevents orphaned R2 media from unretried failed posts and unbounded growth of `queues/social_queue.json`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 102] - 2026-12-29 (Log Redacted Instagram Publish Errors in `publish_due_items`)
 - **Feature Added / Modified**:
   - Added `_redact_secret()` (regex + exact token match for `access_token=...`) in [`src/meta_uploader.py`](src/meta_uploader.py) and updated the `except Exception` block in `publish_due_items()` to print `[ERROR] Failed to publish IG {item.item_id} ({item.title}): {err_text}` (`flush=True`) and store the redacted string in `item.ig_error` so GitHub Actions logs expose failure causes without leaking `META_PAGE_ACCESS_TOKEN`.
@@ -179,20 +192,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `AGENTS.md`, `GUIDE.md`, `README.md`, `.agents/skills/daily-news-runbook/SKILL.md`, `.agents/skills/slice-workflow/SKILL.md`, `docs/copyright_and_policy.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Documentation policy update only (`config/channel.yaml` and `tests/test_scriptwriter.py` untouched in this docs-only request).
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 88] - 2026-12-28 (Hinglish Karaoke Word-Timestamp Alignment — Task T-D1)
-- **Feature Added / Modified**:
-  - Added [`src/caption_timing.py`](src/caption_timing.py) providing `WhisperWord`, `WordTiming`, `KaraokeChunk`, `normalize_caption_token`, `proportional_word_timings`, `align_whisper_words`, `chunk_karaoke_words`, optional lazy-imported `transcribe_words_faster_whisper`, and `compute_beat_karaoke_timings`.
-  - Uses optional `faster-whisper` word timestamps (language `hi`) aligned monotonically via `SequenceMatcher` + fuzzy token matching inside `replace` spans; interpolates unmatched tokens and falls back deterministically to length-weighted proportional timing across measured RMS `speech_windows` (chunked into balanced 2–4 word chunks avoiding 1-word tails).
-  - Wired `build_episode_karaoke_timings` into [`src/assembler/captions.py`](src/assembler/captions.py) and re-exported it from [`src/assembler/__init__.py`](src/assembler/__init__.py) (existing `export_srt_captions` behavior preserved unchanged).
-  - Added 8 unit tests in [`tests/test_caption_timing.py`](tests/test_caption_timing.py) covering the committed `tests/fixtures/beat_01.wav` fallback, fake Whisper exact/fuzzy alignment + interpolation, 2–4 word chunking, graceful missing-Whisper fallback, and episode slot offsetting.
-  - Updated [`GUIDE.md`](GUIDE.md), marked **T-D1** `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 73]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/caption_timing.py`, `src/assembler/captions.py`, `src/assembler/__init__.py`, `tests/test_caption_timing.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: New standalone `src/caption_timing.py` module and `build_episode_karaoke_timings` helper (`faster-whisper` remains strictly optional).
-- **Bugs Fixed**: None (new capability completing the final pending item in `docs/ROADMAP.md`).
 - **Breaking Changes**: None.
 
 ---

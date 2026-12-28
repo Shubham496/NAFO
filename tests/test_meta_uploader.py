@@ -16,6 +16,7 @@ from src.meta_uploader import (
     R2Config,
     SocialQueue,
     build_social_queue,
+    prune_queue_and_r2,
     publish_due_items,
     publish_instagram_item,
     schedule_facebook_carousel,
@@ -445,3 +446,156 @@ def test_publish_due_items_logs_and_redacts_failure(
     assert f"[ERROR] Failed to publish IG {due_item.item_id}" in stdout
     assert secret_token not in stdout
     assert "access_token=***" in stdout
+
+
+def test_prune_queue_and_r2_retention_and_safety(tmp_path: Path) -> None:
+    """Clean stale failed media (7d) & old history (30d); keep active items."""
+    export = _make_export(tmp_path)
+    base_queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc),
+    )
+    template_reel, template_car = base_queue.items
+
+    def _clone(
+        template,
+        item_id: str,
+        status: str,
+        when_utc: str,
+        r2_keys: list[str] | None = None,
+        err: str | None = None,
+    ):
+        return template.model_copy(
+            update={
+                "item_id": item_id,
+                "ig_status": status,
+                "scheduled_at_utc": when_utc,
+                "published_at_utc": when_utc if status == "published" else None,
+                "r2_keys": list(r2_keys or []),
+                "public_urls": (
+                    [f"https://cdn.example.com/{k}" for k in (r2_keys or [])]
+                ),
+                "ig_error": err,
+            }
+        )
+
+    queue = SocialQueue(
+        updated_at_utc="2026-12-29T00:00:00+00:00",
+        items=[
+            _clone(
+                template_reel,
+                "recent-failed",
+                "failed",
+                "2026-12-26T00:00:00+00:00",
+                ["social/recent_fail.mp4"],
+                "err recent",
+            ),
+            _clone(
+                template_reel,
+                "stale-failed",
+                "failed",
+                "2026-12-20T00:00:00+00:00",
+                ["social/stale_fail.mp4"],
+                "err stale",
+            ),
+            _clone(
+                template_car,
+                "old-published",
+                "published",
+                "2026-11-20T00:00:00+00:00",
+            ),
+            _clone(
+                template_car,
+                "old-skipped",
+                "skipped",
+                "2026-11-20T00:00:00+00:00",
+                ["social/old_skip.png"],
+            ),
+            _clone(
+                template_reel,
+                "old-failed",
+                "failed",
+                "2026-11-20T00:00:00+00:00",
+                ["social/old_fail.mp4"],
+                "err old",
+            ),
+            _clone(
+                template_reel,
+                "old-queued",
+                "queued",
+                "2026-11-01T00:00:00+00:00",
+                ["social/old_queued.mp4"],
+            ),
+            _clone(
+                template_car,
+                "old-pending",
+                "pending",
+                "2026-11-01T00:00:00+00:00",
+            ),
+        ],
+    )
+    deleted: list[str] = []
+    puts = 0
+    store: dict[str, bytes] = {
+        DEFAULT_QUEUE_KEY: queue.model_dump_json().encode("utf-8"),
+    }
+
+    def r2_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal puts
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            puts += 1
+            store[key] = request.content
+            return httpx.Response(200)
+        if request.method == "DELETE":
+            deleted.append(key)
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+    r2 = R2Client(
+        R2Config(
+            endpoint_url="https://acct.r2.cloudflarestorage.com",
+            access_key_id="AK",
+            secret_access_key="SK",
+            bucket_name="my-bucket",
+            public_base_url="https://cdn.example.com",
+        ),
+        client=httpx.Client(transport=httpx.MockTransport(r2_handler)),
+    )
+    now = datetime(2026, 12, 29, 0, 0, tzinfo=timezone.utc)
+    deleted_count, pruned_count = prune_queue_and_r2(queue, r2, now_utc=now)
+    assert deleted_count == 3
+    assert pruned_count == 3
+    assert set(deleted) == {
+        "social/stale_fail.mp4",
+        "social/old_skip.png",
+        "social/old_fail.mp4",
+    }
+    remaining = {item.item_id: item for item in queue.items}
+    assert set(remaining) == {
+        "recent-failed",
+        "stale-failed",
+        "old-queued",
+        "old-pending",
+    }
+    assert remaining["recent-failed"].r2_keys == ["social/recent_fail.mp4"]
+    assert remaining["stale-failed"].r2_keys == []
+    assert remaining["stale-failed"].public_urls == []
+    assert remaining["stale-failed"].ig_error == "err stale"
+
+    # Second pass is a no-op; publish_due_items should not write queue to R2.
+    meta = MetaConfig(ig_user_id="67890", page_access_token="tok")
+    publish_due_items(
+        meta,
+        r2,
+        now_utc=datetime(2026, 12, 29, 0, 0, tzinfo=timezone.utc),
+        dry_run=True,
+    )
+    assert puts == 0
+    # Verify non-dry-run with nothing stale also skips saving queue.
+    empty_queue = SocialQueue(updated_at_utc="2026-12-29T00:00:00+00:00", items=[])
+    store[DEFAULT_QUEUE_KEY] = empty_queue.model_dump_json().encode("utf-8")
+    publish_due_items(meta, r2, now_utc=now)
+    assert puts == 0

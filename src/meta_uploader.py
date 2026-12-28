@@ -40,6 +40,8 @@ _GRAPH_HOST = "https://graph.facebook.com"
 _VIDEO_POLL_INTERVAL_SEC = 5.0
 # 36 * 5s = 3 minutes max wait for Meta server-side Reel/Carousel processing.
 _VIDEO_POLL_MAX_ATTEMPTS = 36
+DEFAULT_FAILED_MEDIA_RETENTION_DAYS = 7
+DEFAULT_QUEUE_HISTORY_RETENTION_DAYS = 30
 _ACCESS_TOKEN_RE = re.compile(r"(access_token=)[^&\s'\"]+", re.IGNORECASE)
 
 
@@ -602,6 +604,66 @@ def stage_ig_media_to_r2(r2: R2Client, item: SocialQueueItem) -> SocialQueueItem
     return item
 
 
+def prune_queue_and_r2(
+    queue: SocialQueue,
+    r2: R2Client,
+    *,
+    now_utc: datetime,
+    failed_retention_days: int = DEFAULT_FAILED_MEDIA_RETENTION_DAYS,
+    history_retention_days: int = DEFAULT_QUEUE_HISTORY_RETENTION_DAYS,
+) -> tuple[int, int]:
+    """Delete stale failed media and trim old terminal queue history.
+
+    Never touches ``pending`` or ``queued`` items. Returns
+    ``(deleted_r2_objects, pruned_queue_items)``; callers save the queue only
+    when either count is non-zero.
+    """
+    current = now_utc.astimezone(timezone.utc)
+    failed_cutoff = current - timedelta(days=failed_retention_days)
+    history_cutoff = current - timedelta(days=history_retention_days)
+    kept_items: list[SocialQueueItem] = []
+    deleted_objects = 0
+    pruned_items = 0
+
+    for item in queue.items:
+        if item.ig_status not in ("published", "skipped", "failed"):
+            kept_items.append(item)
+            continue
+
+        ref_iso = item.published_at_utc or item.scheduled_at_utc
+        ref_dt = datetime.fromisoformat(ref_iso).astimezone(timezone.utc)
+
+        if history_retention_days >= 0 and ref_dt <= history_cutoff:
+            for key in item.r2_keys:
+                r2.delete_object(key)
+                deleted_objects += 1
+            pruned_items += 1
+            continue
+
+        if (
+            item.ig_status == "failed"
+            and item.r2_keys
+            and failed_retention_days >= 0
+            and ref_dt <= failed_cutoff
+        ):
+            for key in item.r2_keys:
+                r2.delete_object(key)
+                deleted_objects += 1
+            print(
+                f"[CLEANUP] Deleted {len(item.r2_keys)} stale R2 object(s) "
+                f"for failed IG {item.item_id}",
+                flush=True,
+            )
+            item.r2_keys = []
+            item.public_urls = []
+
+        kept_items.append(item)
+
+    if pruned_items:
+        queue.items = kept_items
+    return deleted_objects, pruned_items
+
+
 def publish_due_items(
     meta: MetaConfig,
     r2: R2Client,
@@ -611,6 +673,8 @@ def publish_due_items(
     cleanup_r2: bool = True,
     dry_run: bool = False,
     max_per_run: Optional[int] = None,
+    failed_retention_days: int = DEFAULT_FAILED_MEDIA_RETENTION_DAYS,
+    history_retention_days: int = DEFAULT_QUEUE_HISTORY_RETENTION_DAYS,
     http_client: Optional[httpx.Client] = None,
     poll_interval_sec: float = _VIDEO_POLL_INTERVAL_SEC,
 ) -> tuple[SocialQueue, int, int]:
@@ -670,6 +734,21 @@ def publish_due_items(
             failed_count += 1
             r2.save_queue(queue, queue_key)
         processed_count += 1
+
+    if cleanup_r2 and not dry_run:
+        deleted_objs, pruned_items = prune_queue_and_r2(
+            queue,
+            r2,
+            now_utc=current,
+            failed_retention_days=failed_retention_days,
+            history_retention_days=history_retention_days,
+        )
+        if deleted_objs or pruned_items:
+            r2.save_queue(queue, queue_key)
+            print(
+                f"[CLEANUP] R2 deleted={deleted_objs}, " f"queue_pruned={pruned_items}",
+                flush=True,
+            )
 
     return queue, published_count, failed_count
 
@@ -778,6 +857,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Optional cap on due items processed per run (e.g. 1).",
     )
     pub.add_argument("--no-cleanup", action="store_true")
+    pub.add_argument(
+        "--failed-retention-days",
+        type=int,
+        default=DEFAULT_FAILED_MEDIA_RETENTION_DAYS,
+        help="Days to retain failed IG media on R2 before cleanup (default: 7).",
+    )
+    pub.add_argument(
+        "--history-retention-days",
+        type=int,
+        default=DEFAULT_QUEUE_HISTORY_RETENTION_DAYS,
+        help="Days to keep terminal IG entries in queue JSON (default: 30).",
+    )
     pub.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -797,6 +888,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             cleanup_r2=not args.no_cleanup,
             dry_run=args.dry_run,
             max_per_run=args.max_per_run,
+            failed_retention_days=args.failed_retention_days,
+            history_retention_days=args.history_retention_days,
         )
         print(f"Instagram publish-due finished: published={published}, failed={failed}")
         return 1 if failed else 0

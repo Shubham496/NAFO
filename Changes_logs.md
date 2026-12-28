@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 91] - 2026-12-28 (Refine Phase 10 Roadmap: Tasks 10.1–10.3 & Add 10.10–10.11)
+- **Feature Added / Modified**:
+  - Updated **Tasks 10.1–10.3** and appended **Tasks 10.10** (portable OFL fonts) and **10.11** (cross-beat Stage 4 prefetch after 10.1) in [`docs/ROADMAP.md`](docs/ROADMAP.md), integrating verified details from the external Phase 10 review draft (`VisionGate`, `source="vision_unavailable"`, exact-dict assertion in `tests/test_cards_and_qa.py`, `--social` already opt-in, preserving `title_similarity()` for cross-day dedup).
+  - Adjusted **Task 10.3** target to **10 distinct events** (aligning with the new 10-story episode cap) and clarified **Task 10.11** as *across-beat* prefetch complementing Task 9.4's per-beat concurrency.
+  - Archived `[Entry 76]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (roadmap documentation update only).
+- **Bugs Fixed**: Corrected Task 10.2 description (`--social` is already opt-in in `src/pipeline/__init__.py`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 90] - 2026-12-28 (Enforce 10-Story Episode Cap in Config, Schema & QA)
 - **Feature Added / Modified**:
   - Updated [`config/channel.yaml`](config/channel.yaml) `channel.stories_per_episode` from `12` to `10`.
@@ -194,24 +206,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/pipeline.py`, `tests/test_pipeline.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `activity_logs` rows for overlapped `tts`/`visuals` runs include `"concurrent_with"` in `details_json`. Single-stage runs remain sequential.
 - **Bugs Fixed**: None (measured avg wall-clock savings ~`93s`, up to `230s`, on full daily runs where `tts` and `visuals` previously ran serially despite touching disjoint outputs and DBs).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 76] - 2026-12-27 (Add 500-Line Soft Cap, Two-Branch Workflow & Split `src/assembler/` Package)
-- **Feature Added / Modified**:
-  - Added Rule 23 (`~500`-line module soft cap & touch-to-split) and Git Guardrail #2 (two-branch workflow: `main` stable anchor + `dev` leading branch + optional 3rd branch for pure testing) in [`AGENTS.md`](AGENTS.md); created leading branch `dev` from `main`.
-  - Split the `1,762`-line `src/assembler.py` monolith into the modular [`src/assembler/`](src/assembler/) package with backwards-compatible `__init__.py` re-exports and `__main__.py` (`python -m src.assembler`):
-    - `captions.py` (`274` lines): `BeatSlot`, `build_beat_slots`, `group_slots_into_chapters`, SRT export & English line chunking
-    - `audio.py` (`108` lines): `find_background_music`, `mix_episode_audio`
-    - `overlays.py` (`567` lines): Pillow RGBA lower-thirds, split panels, English strips & stat accent bar
-    - `render.py` (`551` lines): encoder selection, motion filters, `render_chapter_segment`, `concat_chapters`
-    - `__init__.py` (`365` lines) + `__main__.py` (`6` lines): `merge_stage_manifests`, `assemble_episode`, `main` & `__all__` re-exports
-  - Updated [`GUIDE.md`](GUIDE.md) Resource Map and archived `[Entry 61]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-  - Verified with `pytest tests/test_assembler.py tests/test_social_export.py tests/test_pipeline.py` (`17 passed, 4 warnings`), `flake8 src\assembler`, `black --check src\assembler`, `python -m src.assembler --help`, and a read-only/temp-dir smoke test against `output/2026-12-27/` audio (`70` beats, `13` chapters, `455.06s`, SRT + real-WAV `mix_episode_audio` OK).
-- **Files Affected**: `AGENTS.md`, `GUIDE.md`, `src/assembler/__init__.py`, `src/assembler/__main__.py`, `src/assembler/captions.py`, `src/assembler/audio.py`, `src/assembler/overlays.py`, `src/assembler/render.py`, deleted `src/assembler.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (zero behavior or import-path changes).
-- **Bugs Fixed**: None (structural refactor reducing largest file from `1,762` lines to `<= 567` lines per submodule).
 - **Breaking Changes**: None.
 
 ---

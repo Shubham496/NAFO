@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 98] - 2026-12-28 (Bundle OFL Fonts & Remove Windows Font Fallbacks — Task 10.10)
+- **Feature Added / Modified**:
+  - Added OFL-licensed [`assets/fonts/JetBrainsMono-Bold.ttf`](assets/fonts/JetBrainsMono-Bold.ttf) (`JetBrains/JetBrainsMono` `v2.304`, `277,828` bytes) and [`assets/fonts/Merriweather-BoldItalic.ttf`](assets/fonts/Merriweather-BoldItalic.ttf) (`SorkinType/Merriweather` `master`, `272,088` bytes); verified both load cleanly in Pillow.
+  - Updated [`config/theme.yaml`](config/theme.yaml) so all 5 active roles (`display`, `headline`, `body`, `emphasis_italic`, `mono`) and all 6 theme preset `font_overrides` resolve strictly from bundled OFL fonts under `assets/fonts/` — removed Windows-only fallbacks (`arialbd.ttf`, `arial.ttf`, `impact.ttf`, `bahnschrift.ttf`, `segoeuib.ttf`, `segoeui.ttf`, `georgiaz.ttf`, `georgiai.ttf`, `arialbi.ttf`, `consolab.ttf`, `consola.ttf`, `ARIALNB.TTF`, `trebucbd.ttf`, `georgiab.ttf`, `verdanab.ttf`). Kept `devanagari` entry intact for schema compatibility only (never rendered).
+  - Updated `resolve_font_path()` in [`src/theme/models.py`](src/theme/models.py) so callers passing a temporary `project_root` (e.g., pytest `tmp_path`) resolve bundled repo fonts under `_default_project_root() / cand_path` before checking OS font dirs when `system_font_dirs is None`, preserving strict isolation when explicit `system_font_dirs` is passed.
+  - Added `test_all_theme_presets_resolve_bundled_fonts_without_system_dirs` in [`tests/test_theme.py`](tests/test_theme.py) confirming all 6 presets resolve inside `assets/fonts/` with `system_font_dirs=[]` and from an empty `tmp_path` `project_root`.
+  - Marked Task 10.10 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 83]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `assets/fonts/JetBrainsMono-Bold.ttf`, `assets/fonts/Merriweather-BoldItalic.ttf`, `config/theme.yaml`, `src/theme/models.py`, `tests/test_theme.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `resolve_font_path()` checks `_default_project_root() / cand_path` after `project_root / cand_path` when `system_font_dirs is None`.
+- **Bugs Fixed**: Eliminated `FileNotFoundError` on Linux / font-minimal hosts and temp-`project_root` tests caused by missing `JetBrainsMono-Bold.ttf` / `Merriweather-BoldItalic.ttf` and Windows-only fallback font names.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 97] - 2026-12-28 (Incremental Social `--story-ids` & Exact `metadata.json` Chapters — Tasks 10.4 & 10.5)
 - **Feature Added / Modified**:
   - **Task 10.4**: Added `--story-ids` (comma-separated or repeatable CLI flag) and `story_ids: Optional[Iterable[str]]` parameter to `export_episode_social()` in [`src/social_export.py`](src/social_export.py) via `_parse_story_ids()` and `_merge_social_report()`. Validates unknown IDs loudly, preserves original 1-based episode folder indices (`02_<story_id>/`), and merges partial exports (respecting `--shorts-only`/`--posts-only`) into existing `social/social_export.json` in episode order.
@@ -188,19 +202,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/visuals/resolver.py`, `src/scriptwriter.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `resolve_stock_image_for_beat` accepts optional `same_story_assets: Optional[list[VisualAsset]] = None`; `_passes_visual_qa` accepts optional `query_override: Optional[str] = None`.
 - **Bugs Fixed**: Prevented empty-query slugs/Vision QA inputs when resolving photos for `headline_card`/`quote_card` beats, and avoided unnecessary plain text-only card fallbacks inside photo-backed stories.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 83] - 2026-12-27 (Parse Spelled-Out English Numbers in `stat_card` QA Check)
-- **Feature Added / Modified**:
-  - Added `_WORD_UNITS`, `_WORD_TENS`, and `_extract_word_numbers` in [`src/qa.py`](src/qa.py) called by `_extract_normalized_numbers` so spelled-out English numbers (compounds like `twenty-five`/`seventy-three`, `hundred` forms, `'point'` decimals like `forty point five` -> `40.5`, and `round-the-clock` -> `24`) match numeric `stat_card` values without masking genuine mismatches.
-  - Added regression test `test_stat_card_word_numbers_reduce_false_positives_and_catch_decimal_mismatch` in [`tests/test_qa.py`](tests/test_qa.py).
-  - Verified read-only against `output/2026-12-27/script.json`: false-positive `stat_card` warnings dropped from `12` to `5` genuine catches (`beat_07` `44.5` vs `40.5`, `beat_11` `5.43` vs `5`, `beat_27` `213.14`, `beat_31` `312`, `beat_44` `5`).
-  - Archived `[Entry 68]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/qa.py`, `tests/test_qa.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**: Eliminated 7 spelled-out-number false positives in `check_source_citations`'s `stat_card` numeric consistency check discovered during real-episode comparison against `main`.
 - **Breaking Changes**: None.
 
 ---

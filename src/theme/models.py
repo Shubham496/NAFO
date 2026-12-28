@@ -294,7 +294,8 @@ def resolve_font_path(
     system_font_dirs: Optional[list[Path]] = None,
 ) -> Path:
     """Resolve the first existing font file from project assets or system dirs."""
-    root = (project_root or _default_project_root()).resolve()
+    repo_root = _default_project_root().resolve()
+    root = (project_root or repo_root).resolve()
     search_dirs = (
         system_font_dirs
         if system_font_dirs is not None
@@ -308,6 +309,12 @@ def resolve_font_path(
         rel_path = root / cand_path
         if rel_path.is_file():
             return rel_path
+        # Allow temporary project_root (e.g. pytest tmp_path) to reuse bundled repo
+        # fonts when callers do not pass explicit system_font_dirs for isolation.
+        if system_font_dirs is None and root != repo_root:
+            repo_path = repo_root / cand_path
+            if repo_path.is_file():
+                return repo_path
         for font_dir in search_dirs:
             sys_path = font_dir / cand_path.name
             if sys_path.is_file():

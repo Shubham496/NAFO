@@ -34,15 +34,32 @@ from src.scriptwriter.validation import (
 
 
 def _is_transient_gemini_error(exc: Exception) -> bool:
-    """Identify transient 429/503/unavailable API errors eligible for fallback."""
+    """Identify transient 429/503/timeout API errors eligible for fallback."""
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     if status in {429, 500, 502, 503, 504}:
         return True
-    msg = str(exc).upper()
+    msg = f"{type(exc).__name__} {exc}".upper()
     return any(
         tok in msg
-        for tok in ("429", "503", "UNAVAILABLE", "RESOURCE_EXHAUSTED", "HIGH DEMAND")
+        for tok in (
+            "429",
+            "503",
+            "UNAVAILABLE",
+            "RESOURCE_EXHAUSTED",
+            "HIGH DEMAND",
+            "TIMEOUT",
+            "TIMED OUT",
+        )
     )
+
+
+def _scripting_model_chain(cfg: AppConfig) -> list[str]:
+    """Return deduplicated primary + fallback Gemini scripting models."""
+    candidates = [
+        cfg.channel.scripting.model.strip(),
+        *(m.strip() for m in cfg.channel.scripting.fallback_models),
+    ]
+    return list(dict.fromkeys(m for m in candidates if m))
 
 
 def _call_gemini_structured(
@@ -63,11 +80,7 @@ def _call_gemini_structured(
             ),
         )
 
-    candidates = [
-        cfg.channel.scripting.model.strip(),
-        *(m.strip() for m in cfg.channel.scripting.fallback_models),
-    ]
-    model_chain = list(dict.fromkeys(m for m in candidates if m))
+    model_chain = _scripting_model_chain(cfg)
     last_exc: Optional[Exception] = None
 
     for idx, model_name in enumerate(model_chain):
@@ -204,19 +217,31 @@ def _rewrite_hinglish_beat(
         f"Validation error: {reason}\n"
         f"Beat to rewrite: {bad_text}"
     )
-    response = active_client.models.generate_content(
-        model=cfg.channel.scripting.model.strip(),
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.2,
-            response_mime_type="application/json",
-            response_schema=_LlmBeatRewrite,
-        ),
-    )
-    raw = (getattr(response, "text", None) or "").strip()
-    if not raw:
-        raise ValueError("Empty response during single-beat Hinglish retry")
-    return _LlmBeatRewrite.model_validate_json(raw).narration.strip()
+    model_chain = _scripting_model_chain(cfg)
+    last_exc: Optional[Exception] = None
+    for idx, model_name in enumerate(model_chain):
+        try:
+            response = active_client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.2,
+                    response_mime_type="application/json",
+                    response_schema=_LlmBeatRewrite,
+                ),
+            )
+            raw = (getattr(response, "text", None) or "").strip()
+            if not raw:
+                raise ValueError("Empty response during single-beat Hinglish retry")
+            return _LlmBeatRewrite.model_validate_json(raw).narration.strip()
+        except Exception as exc:
+            last_exc = exc
+            if idx + 1 < len(model_chain) and _is_transient_gemini_error(exc):
+                continue
+            raise
+
+    assert last_exc is not None
+    raise last_exc
 
 
 def _repair_hinglish_draft(

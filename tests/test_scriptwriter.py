@@ -764,3 +764,40 @@ def test_english_text_and_bounded_single_beat_hinglish_retry(
             draft_generator=lambda _p, _c: draft,
             beat_rewriter=lambda _t, _e, _x, _c: "Still purely English output.",
         )
+
+
+def test_hinglish_beat_rewrite_falls_back_on_503_and_timeout(tmp_path: Path) -> None:
+    """Single-beat Hinglish rewrite falls back across models on 503/timeout."""
+    import httpx
+
+    from src.scriptwriter.generation import (
+        _is_transient_gemini_error,
+        _rewrite_hinglish_beat,
+    )
+
+    assert _is_transient_gemini_error(httpx.ReadTimeout("timed out")) is True
+    cfg = _make_app_config(tmp_path)
+    cfg.channel.scripting.fallback_models = ["gemini-fallback-test"]
+    called_models: list[str] = []
+
+    def _flaky_generate(**kwargs: object) -> object:
+        model = str(kwargs["model"])
+        called_models.append(model)
+        if len(called_models) == 1:
+            raise RuntimeError("503 UNAVAILABLE: high demand")
+        return SimpleNamespace(
+            text='{"narration": "Aaj sarkar ne naya faisla liya hai."}'
+        )
+
+    fake_client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=_flaky_generate)
+    )
+    out = _rewrite_hinglish_beat(
+        "Government announced a new policy today.",
+        "purely English",
+        "Policy story",
+        cfg,
+        client=fake_client,  # type: ignore[arg-type]
+    )
+    assert called_models == [cfg.channel.scripting.model, "gemini-fallback-test"]
+    assert "faisla liya hai" in out

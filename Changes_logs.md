@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 95] - 2026-12-28 (Scripting Timeout/503 Model Fallback for Hinglish Rewrite — Task 10.6)
+- **Feature Added / Modified**:
+  - Reviewed and committed [`src/scriptwriter/generation.py`](src/scriptwriter/generation.py): extended `_is_transient_gemini_error()` to inspect exception class names and `TIMEOUT`/`TIMED OUT` messages (catching `httpx.ReadTimeout`), extracted `_scripting_model_chain()` for deduplicated primary + fallback model lists, and reused it in both `_call_gemini_structured()` and `_rewrite_hinglish_beat()`.
+  - Added `test_hinglish_beat_rewrite_falls_back_on_503_and_timeout` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`17 passed in 1.45s`, `flake8` & `black --check` clean).
+  - Marked Task 10.6 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 80]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/scriptwriter/generation.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (internal fallback helper & retry resilience only).
+- **Bugs Fixed**: Single-beat Hinglish rewrite (`_rewrite_hinglish_beat`) previously called only the primary scripting model and crashed on transient `503`/`ReadTimeout` errors instead of falling back.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 94] - 2026-12-28 (Semantic Event Clustering Inside `cluster_and_rank_stories` — Task 10.3)
 - **Feature Added / Modified**:
   - Diagnosed `output/2026-12-28/stories.json` (`126` stories): pairwise `title_similarity()` scored only `0.250–0.549` across 8 Sheikh Hasina/Bangladesh return articles and `0.311–0.500` across 3 Cuba/Havana strike articles (none reached `0.62`), while `_match_trend_to_story` tagged unrelated live blogs/articles (`#CongressFoundationDay`, `#DonaldTrump`, `Bangladesh`) with `+6.0` boosts.
@@ -195,19 +207,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `src/visuals/__init__.py`, `src/visuals/__main__.py`, `src/visuals/relevance.py`, `src/visuals/providers.py`, `src/visuals/resolver.py`, deleted `src/visuals.py`, `GUIDE.md`, `docs/ROADMAP.md`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None (`cards.py`, `visual_qa.py`, and `stock_catalog.py` remain standalone).
 - **Bugs Fixed**: None (structural refactor unblocking Task 9.4 HTTP concurrency in `providers.py` and Task 8.4 photo-backed beat preference in `resolver.py`).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 80] - 2026-12-27 (Parallelize RSS, Full-Text & Trend HTTP Fetches in `src/gather.py` — Task 9.2)
-- **Feature Added / Modified**:
-  - Added `DEFAULT_FETCH_WORKERS = 5`, `_fetch_url_text`, and optional `max_workers` parameter on `fetch_trending_topics` and `gather_news` in [`src/gather.py`](src/gather.py).
-  - Parallelized RSS feed fetches, deduplicated full-text article body fetches (`len(summary) < 400`), trend source fetches, and trend news search fetches via bounded `ThreadPoolExecutor(max_workers=min(workers, len(...)))` using `pool.map` so raw results return to the main thread in deterministic input order with identical timeouts, source attribution, 24-hour cutoff, and ranking.
-  - Added barrier-verified regression test `test_gather_news_parallel_fetches_and_deterministic_ranking` in [`tests/test_gather.py`](tests/test_gather.py) comparing `max_workers=4` vs `max_workers=1` (`9 passed in 0.62s`, `flake8` & `black --check` clean).
-  - Marked Task 9.2 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 65]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `gather_news` and `fetch_trending_topics` accept optional `max_workers: int = 5`.
-- **Bugs Fixed**: None (eliminates sequential HTTP bottleneck in Stage 1 gathering; expected wall-clock `35s` -> `~5–8s`).
 - **Breaking Changes**: None.
 
 ---

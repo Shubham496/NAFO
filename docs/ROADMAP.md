@@ -93,9 +93,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [ ] **Task 11.5 (P1 — Retry & Backlog Cap: `F8`, `F10`)**: Add bounded retries and CI backlog pacing (`src/meta_uploader.py`, `.github/workflows/social_publish.yml`).
   - **`F8` (Medium)**: Retry transient HTTP 5xx/network errors in `_wait_for_ig_container` polling (limited attempts); never blindly retry `media_publish`.
   - **`F10` (Low)**: Pass `--max-per-run` in `.github/workflows/social_publish.yml` so overdue backlogs stay inside `timeout-minutes: 10`.
-- [ ] **Task 11.6 (P1 — YouTube Upload Safety: `F12`, `F13`)**: Guard against duplicate uploads and receipt overwrites (`src/uploader.py`).
-  - **`F12` (Medium)**: Abort if `upload_result.json` already holds a real `video_id`, unless an explicit force flag is provided.
-  - **`F13` (Medium)**: Stop overwriting `upload_result.json` during `--dry-run` (write to a separate dry-run file or print only).
+- [x] **Task 11.6 (P1 — YouTube Upload Safety: `F12`, `F13`)**: Guard against duplicate uploads and receipt overwrites (`src/uploader.py`).
+  - **`F12` (Medium)**: Abort if `upload_result.json` already holds a real `video_id` (or fails to parse), unless `--force` / `force=True` is provided (recording an override warning; legacy `DRY_RUN` receipts remain replaceable).
+  - **`F13` (Medium)**: Stop overwriting `upload_result.json` during `--dry-run` (write to `upload_result.dry_run.json` instead).
 - [ ] **Task 11.7 (P1 — Video-Review Gate: `F9`)**: Require passing `qa_report.json` and recorded human video-review sign-off before `meta_uploader.py schedule` (and tighten `social_export.py` beyond script approval; note YouTube already runs automated `run_prepublish_qa` + script approval unless overridden, so add human video-review sign-off there too).
 - [ ] **Task 11.8 (P2 — Credits Truncation & Resume: `F16`, `F17`)**:
   - **`F17` (Medium)**: Ensure `description[:5000]` truncation in `build_video_insert_body()` (`src/uploader.py`) cannot drop source credits (check length in `src/qa.py` and/or trim summary instead of sources).
@@ -104,3 +104,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - **`F18` (Medium)**: Flag numbers in narration/stat cards missing from the source article text in `verify_script_grounding()` (`src/scriptwriter/review.py`) / `src/qa.py` and surface them at script approval.
   - **`F19` (Low)**: Treat missing `GEMINI_API_KEY` as Vision QA unavailable (`vision_qa_unavailable_count` + warning / fail-closed policy) instead of silently passing pixel heuristics (`src/visual_qa.py`, `src/visuals/resolver.py`).
   - **`F20` (Low)**: Enforce allowed `va.provider` and non-empty `va.license` checks in `check_source_citations()` (`src/qa.py`).
+- [ ] **Task 11.10 (P2 — Modularity & Hygiene)**: Follow-ups discovered during Phase 11 slices.
+  - Split `src/meta_uploader.py` (`1,147` lines) into a `src/meta_uploader/` package (`__init__.py` re-exports + `__main__.py`) per `AGENTS.md` Rule 23 before expanding Tasks 11.4/11.5.
+  - Guard `r2.save_queue()` in `publish_due_items()`'s failure `except` branch so an R2 outage does not abort remaining items or cleanup.
+  - Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
+  - Replace deprecated `hi_audio_en_text` fixture strings in `tests/test_uploader.py` with `hinglish_audio_en_text` (removes 4 deprecation warnings).

@@ -301,4 +301,116 @@ def test_upload_episode_dry_run_skips_oauth_and_api_calls(
     assert res.dry_run is True
     assert res.video_id == "DRY_RUN"
     assert res.privacy_status == "private"
+    assert receipt_path == ep_dir / "upload_result.dry_run.json"
     assert receipt_path.is_file()
+    assert not (ep_dir / "upload_result.json").exists()
+
+
+def test_upload_episode_f12_and_f13_guard_existing_receipt(
+    tmp_path: Path,
+) -> None:
+    """Block duplicate uploads unless force=True and protect real receipt on dry-run."""
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    _seed_ready_episode(ep_dir, approved=True)
+
+    def _pass_qa(edir: Path, _c: AppConfig, **_k):
+        return (
+            PrePublishQaReport(episode_dir=str(edir), passed=True),
+            edir / "qa_report.json",
+        )
+
+    real_receipt = ep_dir / "upload_result.json"
+    real_payload = json.dumps(
+        {
+            "run_date": "2026-12-18",
+            "video_id": "real_vid_1",
+            "watch_url": "https://youtu.be/real_vid_1",
+            "studio_url": "https://studio.youtube.com/video/real_vid_1/edit",
+            "privacy_status": "private",
+            "dry_run": False,
+        },
+        indent=2,
+    )
+    real_receipt.write_text(real_payload, encoding="utf-8")
+
+    # F13: dry-run writes to upload_result.dry_run.json and leaves real receipt intact.
+    dry_res, dry_path = upload_episode_to_youtube(
+        ep_dir,
+        cfg,
+        dry_run=True,
+        qa_runner=_pass_qa,
+        credentials_loader=lambda *_a: pytest.fail("OAuth should not run"),
+        service_builder=lambda *_a: pytest.fail("API should not run"),
+    )
+    assert dry_res.dry_run is True
+    assert dry_path == ep_dir / "upload_result.dry_run.json"
+    assert real_receipt.read_text(encoding="utf-8") == real_payload
+
+    # F12: real upload aborts when upload_result.json holds a real video_id.
+    with pytest.raises(FileExistsError, match="real_vid_1"):
+        upload_episode_to_youtube(
+            ep_dir,
+            cfg,
+            qa_runner=lambda *_a, **_k: pytest.fail("QA should not run"),
+            credentials_loader=lambda *_a: pytest.fail("OAuth should not run"),
+            service_builder=lambda *_a: pytest.fail("API should not run"),
+        )
+
+    # F12: force=True overrides the guard and records a warning.
+    fake_svc = _FakeYoutubeService(video_id="real_vid_2")
+    res_forced, out_path = upload_episode_to_youtube(
+        ep_dir,
+        cfg,
+        force=True,
+        qa_runner=_pass_qa,
+        credentials_loader=lambda _s, _t: object(),
+        service_builder=lambda _c: fake_svc,
+    )
+    assert res_forced.video_id == "real_vid_2"
+    assert out_path == real_receipt
+    assert any("real_vid_1" in w for w in res_forced.warnings)
+
+
+def test_upload_episode_f12_allows_legacy_dry_run_receipt_and_blocks_corrupt(
+    tmp_path: Path,
+) -> None:
+    """Legacy DRY_RUN receipt allows real upload; corrupt receipt fails closed."""
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-18"
+    _seed_ready_episode(ep_dir, approved=True)
+
+    receipt = ep_dir / "upload_result.json"
+    receipt.write_text("{not valid json", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="could not be parsed"):
+        upload_episode_to_youtube(
+            ep_dir,
+            cfg,
+            credentials_loader=lambda *_a: pytest.fail("OAuth should not run"),
+        )
+
+    receipt.write_text(
+        json.dumps(
+            {
+                "run_date": "2026-12-18",
+                "video_id": "DRY_RUN",
+                "watch_url": "https://youtu.be/DRY_RUN",
+                "studio_url": "https://studio.youtube.com/video/DRY_RUN/edit",
+                "privacy_status": "private",
+                "dry_run": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    fake_svc = _FakeYoutubeService(video_id="real_vid_3")
+    res, _ = upload_episode_to_youtube(
+        ep_dir,
+        cfg,
+        qa_runner=lambda edir, _c, **_k: (
+            PrePublishQaReport(episode_dir=str(edir), passed=True),
+            edir / "qa_report.json",
+        ),
+        credentials_loader=lambda _s, _t: object(),
+        service_builder=lambda _c: fake_svc,
+    )
+    assert res.video_id == "real_vid_3"

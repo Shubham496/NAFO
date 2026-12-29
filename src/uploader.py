@@ -32,6 +32,8 @@ YOUTUBE_UPLOAD_SCOPES: tuple[str, ...] = (
 # YouTube Data API category ID 25 = "News & Politics".
 _NEWS_CATEGORY_ID = "25"
 _DEFAULT_TOKEN_FILENAME = "token_youtube.json"
+_RECEIPT_FILENAME = "upload_result.json"
+_DRY_RUN_RECEIPT_FILENAME = "upload_result.dry_run.json"
 
 
 class UploadResult(BaseModel):
@@ -191,6 +193,25 @@ def build_video_insert_body(
     }
 
 
+def _read_existing_video_id(receipt_path: Path) -> Optional[str]:
+    """Return the persisted real YouTube ``video_id`` if one already exists."""
+    if not receipt_path.is_file():
+        return None
+    try:
+        existing = UploadResult.model_validate_json(
+            receipt_path.read_text(encoding="utf-8")
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"Existing upload receipt at {receipt_path} could not be parsed; "
+            "inspect or pass --force before uploading again."
+        ) from exc
+    vid = existing.video_id.strip()
+    if existing.dry_run or not vid or vid == "DRY_RUN":
+        return None
+    return vid
+
+
 def _execute_resumable_upload(request: Any) -> dict[str, Any]:
     """Drive a resumable ``videos.insert`` request to completion."""
     response: Optional[dict[str, Any]] = None
@@ -209,12 +230,29 @@ def upload_episode_to_youtube(
     allow_english: bool = False,
     skip_qa: bool = False,
     dry_run: bool = False,
+    force: bool = False,
     credentials_loader: Optional[CredentialsLoaderFn] = None,
     service_builder: Optional[ServiceBuilderFn] = None,
     qa_runner: Optional[QaRunnerFn] = None,
     now_provider: Optional[Callable[[Any], datetime]] = None,
 ) -> tuple[UploadResult, Path]:
     """Validate QA gates and upload ``final.mp4`` as private/scheduled."""
+    receipt_path = episode_dir / _RECEIPT_FILENAME
+    existing_video_id: Optional[str] = None
+    if not dry_run:
+        if force:
+            try:
+                existing_video_id = _read_existing_video_id(receipt_path)
+            except RuntimeError:
+                existing_video_id = None
+        else:
+            existing_video_id = _read_existing_video_id(receipt_path)
+            if existing_video_id is not None:
+                raise FileExistsError(
+                    f"Episode already uploaded (video_id={existing_video_id}) per "
+                    f"{receipt_path}; pass --force (force=True) to upload again."
+                )
+
     script_path = episode_dir / "script.json"
     meta_path = episode_dir / "metadata.json"
     video_path = episode_dir / "final.mp4"
@@ -265,6 +303,8 @@ def upload_episode_to_youtube(
     warnings: list[str] = []
     if allow_unapproved and not script.approved:
         warnings.append("Uploaded with allow_unapproved=True (script unapproved)")
+    if existing_video_id is not None:
+        warnings.append(f"Forced re-upload over existing video_id={existing_video_id}")
 
     if dry_run:
         result = UploadResult(
@@ -278,7 +318,7 @@ def upload_episode_to_youtube(
             dry_run=True,
             warnings=warnings,
         )
-        out_path = episode_dir / "upload_result.json"
+        out_path = episode_dir / _DRY_RUN_RECEIPT_FILENAME
         out_path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
         return result, out_path
 
@@ -395,6 +435,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Validate QA, metadata, and client_secrets without calling YouTube",
     )
     parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow re-upload when upload_result.json already holds a video_id",
+    )
+    parser.add_argument(
         "--skip-qa",
         action="store_true",
         help="Skip pre-publish QA gate (dev testing only)",
@@ -443,6 +488,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         allow_english=args.allow_english,
         skip_qa=args.skip_qa,
         dry_run=args.dry_run,
+        force=args.force,
     )
     print(
         f"[upload] video_id={result.video_id} status={result.privacy_status} "

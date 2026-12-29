@@ -175,6 +175,35 @@ def test_resolve_publish_at_and_video_body_enforce_private_schedule(
             publish_at_override="2026-12-18T19:00:00",
         )
 
+    with pytest.raises(ValueError, match="already in the past"):
+        resolve_publish_at(
+            run_dt,
+            cfg,
+            schedule=True,
+            publish_at_override="2020-01-01T10:00:00+00:00",
+            now_provider=lambda tz: datetime(2026, 12, 18, 18, 45, tzinfo=tz),
+        )
+
+    with pytest.raises(ValueError, match="already in the past"):
+        resolve_publish_at(
+            run_dt,
+            cfg,
+            schedule=True,
+            publish_at_override="2026-12-18T19:00:00+05:30",
+            now_provider=lambda tz: datetime(2026, 12, 18, 19, 0, tzinfo=tz),
+        )
+
+    assert (
+        resolve_publish_at(
+            run_dt,
+            cfg,
+            schedule=True,
+            publish_at_override="2026-12-18T20:00:00+05:30",
+            now_provider=lambda tz: datetime(2026, 12, 18, 19, 0, tzinfo=tz),
+        )
+        == "2026-12-18T20:00:00+05:30"
+    )
+
     ep_dir = tmp_path / "output" / "2026-12-18"
     _seed_ready_episode(ep_dir, approved=True)
     script = EpisodeScript.model_validate_json(

@@ -129,6 +129,16 @@ def resolve_publish_at(
                 f"--publish-at must include a timezone offset: "
                 f"{publish_at_override!r}"
             )
+        now_dt = (
+            now_provider(parsed.tzinfo) if now_provider else datetime.now(parsed.tzinfo)
+        )
+        # YouTube publishes past publishAt immediately (or rejects on unaudited apps).
+        if parsed <= now_dt:
+            raise ValueError(
+                f"--publish-at {parsed.isoformat()} is already in the past; "
+                "use --draft for a private unscheduled upload or pass "
+                "a future ISO-8601 timestamp."
+            )
         return parsed.isoformat()
 
     if not schedule:

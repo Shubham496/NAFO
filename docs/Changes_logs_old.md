@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 90] - 2026-12-28 (Enforce 10-Story Episode Cap in Config, Schema & QA)
+- **Feature Added / Modified**:
+  - Updated [`config/channel.yaml`](config/channel.yaml) `channel.stories_per_episode` from `12` to `10`.
+  - Tightened `stories_per_episode` and `test_stories_per_episode` upper bound from `le=20` to `le=10` in [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig`).
+  - Added optional `max_stories: Optional[int] = None` to `check_source_citations` in [`src/qa.py`](src/qa.py) and wired `run_prepublish_qa` to pass `cfg.channel.channel.stories_per_episode`, failing QA if `len(script.stories_used) > max_stories`.
+  - Updated [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`stories_per_episode == 10`) and added regression tests in [`tests/test_config_loader.py`](tests/test_config_loader.py) and [`tests/test_qa.py`](tests/test_qa.py).
+  - Updated [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 10.7), and archived `[Entry 75]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/qa.py`, `tests/test_scriptwriter.py`, `tests/test_config_loader.py`, `tests/test_qa.py`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `ChannelMetaConfig.stories_per_episode` and `test_stories_per_episode` now enforce `le=10`; `check_source_citations` accepts `max_stories` and `run_prepublish_qa` enforces it.
+- **Bugs Fixed**: Eliminated config/QA drift from the 10-story episode cap rule (`config/channel.yaml` previously defaulted to `12` and QA did not reject overrides `> 10`).
+- **Breaking Changes**: Configs setting `stories_per_episode > 10` or episodes exceeding `stories_per_episode` now fail validation/QA.
+
+---
+
 ## [Entry 89] - 2026-12-28 (Update Docs: 10-Story Publishing Cap & `dev` Branch Push Policy)
 - **Feature Added / Modified**:
   - Documented the owner's rule to publish **10 stories** per daily production episode across [`AGENTS.md`](AGENTS.md) (§4 SLA Invariants), [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md), [`docs/copyright_and_policy.md`](docs/copyright_and_policy.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 10.7 notes that `config/channel.yaml` `stories_per_episode` is still `12` pending a follow-up config/test slice).

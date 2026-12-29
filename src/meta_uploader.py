@@ -79,6 +79,7 @@ class SocialQueueItem(BaseModel):
     ig_media_id: Optional[str] = None
     ig_error: Optional[str] = None
     published_at_utc: Optional[str] = None
+    failed_at_utc: Optional[str] = None
 
 
 class SocialQueue(BaseModel):
@@ -630,7 +631,11 @@ def prune_queue_and_r2(
             kept_items.append(item)
             continue
 
-        ref_iso = item.published_at_utc or item.scheduled_at_utc
+        if item.ig_status == "failed":
+            # Age failed items from failure time, not scheduled slot (legacy fallback).
+            ref_iso = item.failed_at_utc or item.scheduled_at_utc
+        else:
+            ref_iso = item.published_at_utc or item.scheduled_at_utc
         ref_dt = datetime.fromisoformat(ref_iso).astimezone(timezone.utc)
 
         if history_retention_days >= 0 and ref_dt <= history_cutoff:
@@ -709,23 +714,11 @@ def publish_due_items(
                 client=http_client,
                 poll_interval_sec=poll_interval_sec,
             )
-            item.ig_creation_id = creation_id
-            item.ig_media_id = media_id
-            item.ig_status = "published"
-            item.ig_error = None
-            item.published_at_utc = current.isoformat()
-            published_count += 1
-            # Persist each published item immediately to prevent duplicate posts
-            # if a later item times out or crashes the runner.
-            r2.save_queue(queue, queue_key)
-            if cleanup_r2:
-                # Delete staged media once IG ingests it to stay within R2 free tier.
-                for key in item.r2_keys:
-                    r2.delete_object(key)
         except Exception as exc:  # pragma: no cover - surfaced in queue JSON
             err_text = _redact_secret(str(exc), meta.page_access_token)
             item.ig_status = "failed"
             item.ig_error = err_text
+            item.failed_at_utc = current.isoformat()
             print(
                 f"[ERROR] Failed to publish IG {item.item_id} ({item.title}): "
                 f"{err_text}",
@@ -733,6 +726,37 @@ def publish_due_items(
             )
             failed_count += 1
             r2.save_queue(queue, queue_key)
+        else:
+            item.ig_creation_id = creation_id
+            item.ig_media_id = media_id
+            item.ig_status = "published"
+            item.ig_error = None
+            item.published_at_utc = current.isoformat()
+            item.failed_at_utc = None
+            published_count += 1
+            # Keep post-publish persistence/cleanup isolated so a storage error
+            # never flips an already-published post back to failed.
+            try:
+                r2.save_queue(queue, queue_key)
+            except Exception as exc:
+                err_text = _redact_secret(str(exc), meta.page_access_token)
+                print(
+                    f"[WARN] Published IG {item.item_id} ({item.title}) but failed "
+                    f"to save queue state: {err_text}",
+                    flush=True,
+                )
+            if cleanup_r2:
+                # Delete staged media once IG ingests it to stay within R2 free tier.
+                for key in item.r2_keys:
+                    try:
+                        r2.delete_object(key)
+                    except Exception as exc:
+                        err_text = _redact_secret(str(exc), meta.page_access_token)
+                        print(
+                            f"[WARN] Published IG {item.item_id} ({item.title}) but "
+                            f"failed to delete R2 object {key}: {err_text}",
+                            flush=True,
+                        )
         processed_count += 1
 
     if cleanup_r2 and not dry_run:

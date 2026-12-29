@@ -5,6 +5,25 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 105] - 2026-12-29 (Phase 11 P0 Fixes: `F1`, `F2`, `F5` & `F11`)
+- **Feature Added / Modified**:
+  - **Task 11.1 (`F1`, `F2`, `F5`)** in [`src/meta_uploader.py`](src/meta_uploader.py):
+    - Added optional `failed_at_utc: Optional[str] = None` to `SocialQueueItem`, recorded it on publish failure, cleared it on success, and updated `prune_queue_and_r2()` to age `failed` items from `failed_at_utc` (legacy fallback to `scheduled_at_utc`). **Rollout note**: merge to `main` before writers emit `failed_at_utc` because `SocialQueueItem` sets `extra="forbid"`.
+    - Split `publish_instagram_item()` into `try / except / else` inside `publish_due_items()` so post-publish `r2.save_queue()` and `r2.delete_object()` errors log redacted `[WARN]` messages without flipping `ig_status` to `"failed"` or double-counting `failed_count`.
+    - Added `test_publish_due_items_f1_retention_counts_from_failure_time`, `test_publish_due_items_f2_isolated_post_publish_errors`, and `test_publish_due_items_f5_cleanup_deletes_and_saves_queue` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
+  - **Task 11.2 (`F11`)** in [`src/uploader.py`](src/uploader.py):
+    - Updated `resolve_publish_at()` to reject non-future (`parsed <= now_dt`) `--publish-at` overrides, matching the `--schedule` guard, and added regression assertions in [`tests/test_uploader.py`](tests/test_uploader.py).
+  - Recorded durable queue/scheduler gotchas in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), checked off Tasks 11.1 & 11.2 in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 90]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader.py`, `src/uploader.py`, `tests/test_meta_uploader.py`, `tests/test_uploader.py`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `SocialQueueItem` gains optional `failed_at_utc: Optional[str] = None`; `resolve_publish_at()` now raises `ValueError` for non-future `--publish-at` timestamps.
+- **Bugs Fixed**:
+  - `F1`: Overdue failed IG items previously aged from `scheduled_at_utc`, deleting media and history prematurely on the same run they failed.
+  - `F2`: Exceptions in post-publish `r2.save_queue()` or `r2.delete_object()` previously fell into the publish `except` block and overwrote `published` with `failed`.
+  - `F11`: `--publish-at` previously checked timezone offset only and allowed past timestamps to reach YouTube.
+- **Breaking Changes**: None (merge `main` before writing `failed_at_utc` into shared R2 queues; callers passing past `--publish-at` timestamps now fail loudly as intended).
+
+---
+
 ## [Entry 104] - 2026-12-29 (Add Phase 11 Code Review Hardening Roadmap)
 - **Feature Added / Modified**:
   - Verified all 20 findings (`F1`–`F20`) from `NAFO code review findings – Findings.md` against `dev` at `ceabeaf` and added **Phase 11: Code Review Hardening** (**Tasks 11.1–11.9**) to [`docs/ROADMAP.md`](docs/ROADMAP.md) ordered from merge blockers (`F1`, `F2`, `F5`) and YouTube scheduling safety (`F11`) to idempotency, queue integrity, retry/pacing, upload safety, video-review gating, citation/resume fixes, and fact/vision/licence QA.
@@ -179,20 +198,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: None (roadmap documentation update only).
 - **Bugs Fixed**: Corrected Task 10.2 description (`--social` is already opt-in in `src/pipeline/__init__.py`).
 - **Breaking Changes**: None.
-
----
-
-## [Entry 90] - 2026-12-28 (Enforce 10-Story Episode Cap in Config, Schema & QA)
-- **Feature Added / Modified**:
-  - Updated [`config/channel.yaml`](config/channel.yaml) `channel.stories_per_episode` from `12` to `10`.
-  - Tightened `stories_per_episode` and `test_stories_per_episode` upper bound from `le=20` to `le=10` in [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig`).
-  - Added optional `max_stories: Optional[int] = None` to `check_source_citations` in [`src/qa.py`](src/qa.py) and wired `run_pre_publish_qa` to pass `cfg.channel.channel.stories_per_episode`, failing QA if `len(script.stories_used) > max_stories`.
-  - Updated [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`stories_per_episode == 10`) and added regression tests in [`tests/test_config_loader.py`](tests/test_config_loader.py) and [`tests/test_qa.py`](tests/test_qa.py).
-  - Updated [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 10.7), and archived `[Entry 75]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/qa.py`, `tests/test_scriptwriter.py`, `tests/test_config_loader.py`, `tests/test_qa.py`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `ChannelMetaConfig.stories_per_episode` and `test_stories_per_episode` now enforce `le=10`; `check_source_citations` accepts `max_stories` and `run_pre_publish_qa` enforces it.
-- **Bugs Fixed**: Eliminated config/QA drift from the 10-story episode cap rule (`config/channel.yaml` previously defaulted to `12` and QA did not reject overrides `> 10`).
-- **Breaking Changes**: Configs setting `stories_per_episode > 10` or episodes exceeding `stories_per_episode` now fail validation/QA.
 
 ---
 

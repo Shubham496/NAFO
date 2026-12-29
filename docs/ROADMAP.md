@@ -77,11 +77,11 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 > Source: verified against `dev` at `ceabeaf` (`NAFO code review findings – Findings.md`, 2026-12-29). **Do not merge `ceabeaf` into `main` until Task 11.1 (`F1` & `F2`) is complete.** Avoid passing a past `--publish-at` until Task 11.2 (`F11`) is complete.
 
-- [ ] **Task 11.1 (P0 — Merge Blocker: `F1`, `F2`, `F5`)**: Fix stale-media cleanup retention, post-publish state corruption, and test coverage (`src/meta_uploader.py`, `tests/test_meta_uploader.py`).
-  - **`F1` (High, `ceabeaf`)**: Record `failed_at_utc` and age failed media/history from it (legacy fallback to `scheduled_at_utc`). Because `SocialQueueItem` sets `extra="forbid"` and `.github/workflows/social_publish.yml` runs `main`, update `main` to accept `failed_at_utc` before writers emit it.
-  - **`F2` (High)**: Isolate both post-publish `r2.save_queue()` (L720) and `r2.delete_object()` (L724) from the `publish_instagram_item()` `try/except` so a save/delete failure after IG accepts a post never marks `ig_status = "failed"` or double-counts it; log a warning instead.
-  - **`F5` (Test gap, `ceabeaf`)**: Add `publish_due_items()` tests covering cleanup with real deletions, save-after-cleanup, and a failed R2 delete after publish.
-- [ ] **Task 11.2 (P0 — Safety: `F11`)**: Reject non-future `--publish-at` timestamps in `resolve_publish_at()` (`src/uploader.py`), matching the `--schedule` guard so past timestamps cannot trigger immediate YouTube publish.
+- [x] **Task 11.1 (P0 — Merge Blocker: `F1`, `F2`, `F5`)**: Fix stale-media cleanup retention, post-publish state corruption, and test coverage (`src/meta_uploader.py`, `tests/test_meta_uploader.py`).
+  - **`F1` (High, `ceabeaf`)**: Added `failed_at_utc` on `SocialQueueItem` and aged failed media/history from it (legacy fallback to `scheduled_at_utc`). Because `SocialQueueItem` sets `extra="forbid"` and `.github/workflows/social_publish.yml` runs `main`, **merge `main` before any external writer emits `failed_at_utc`**.
+  - **`F2` (High)**: Split `publish_instagram_item()` into `try / except / else` and isolated both post-publish `r2.save_queue()` and `r2.delete_object()` with redacted `[WARN]` logging so storage failures after IG accepts a post never flip `ig_status` back to `"failed"` or double-count it.
+  - **`F5` (Test gap, `ceabeaf`)**: Added `publish_due_items()` regression tests covering `F1` failure-time aging, `F2` isolated save/delete errors, and `F5` real-deletion cleanup + save-after-cleanup.
+- [x] **Task 11.2 (P0 — Safety: `F11`)**: Reject non-future (`<= now`) `--publish-at` timestamps in `resolve_publish_at()` (`src/uploader.py`), matching the `--schedule` guard so past timestamps cannot trigger immediate YouTube publish.
 - [ ] **Task 11.3 (P1 — Idempotent Scheduling: `F6`, `F14`, `F15`)**: Prevent duplicate Meta posts and silent no-op reschedules (`src/meta_uploader.py`).
   - **`F6` (High)**: Persist `fb_post_id` (and status) across `schedule` runs and skip items that already have one.
   - **`F14` (Medium)**: Update still-`queued` IG entries on reschedule (or skip re-uploading media and clearly report skipped items).

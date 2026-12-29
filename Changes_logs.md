@@ -5,6 +5,23 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 106] - 2026-12-29 (Phase 11 Task 11.3: Idempotent Scheduling — `F6`, `F14`, `F15`)
+- **Feature Added / Modified**:
+  - Updated [`src/meta_uploader.py`](src/meta_uploader.py):
+    - **`F15`**: Dropped position-dependent `seq_num` from `build_social_queue()` `item_id` (`YYYY-MM-DD-{media_type}-{story_id}`) and added `_item_identity()` (`(run_date, media_type, story_id)`) so legacy `seq_num` IDs still deduplicate cleanly.
+    - **`F6` & `F14`**: Extracted `schedule_social_items()` (and `_load_local_queue()`) so `schedule` reads prior local `social_queue.json` + R2 before writing, skips Facebook scheduling when `fb_post_id` is already persisted (preserving out-of-slice local entries and mirroring `fb_post_id` to R2), updates still-`queued` IG items in place on reschedule without re-uploading media, skips terminal IG entries, avoids overwriting existing local `social_queue.json` on `--dry-run`, and writes R2 only when `dirty`.
+  - Added `test_build_social_queue_f15_item_id_independent_of_position` and `test_schedule_social_items_f6_and_f14_idempotent_fb_and_ig_reschedule` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
+  - Checked off **Task 11.3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 91]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader.py`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New `schedule_social_items()` helper in `src/meta_uploader.py`; `item_id` format drops `seq_num` (legacy IDs matched via `_item_identity()`).
+- **Bugs Fixed**:
+  - `F6`: Rerunning `schedule` previously called Facebook scheduling unconditionally, creating duplicate posts.
+  - `F14`: Rerunning `schedule` with a new start time previously re-uploaded media to R2 and silently skipped updating the existing queued IG entry.
+  - `F15`: Reordering or inserting stories changed `seq_num` inside `item_id`, bypassing deduplication.
+- **Breaking Changes**: None (legacy `YYYY-MM-DD-NN-{media_type}-{story_id}` records remain matched via `(run_date, media_type, story_id)`).
+
+---
+
 ## [Entry 105] - 2026-12-29 (Phase 11 P0 Fixes: `F1`, `F2`, `F5` & `F11`)
 - **Feature Added / Modified**:
   - **Task 11.1 (`F1`, `F2`, `F5`)** in [`src/meta_uploader.py`](src/meta_uploader.py):
@@ -186,18 +203,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: `VisualQaVerdict.source` adds `"vision_unavailable"`; `VisualsManifest` adds optional `vision_qa_checked`, `vision_qa_cache_hits`, `vision_qa_unavailable_count`; `audit_stock_catalog()` dict adds `"unavailable"`; `_passes_visual_qa()` returns `Optional[bool]`; `logs/vision_qa_cache.json` persists Vision QA verdicts atomically.
 - **Bugs Fixed**: Eliminated fail-open Vision QA bypass where transient Gemini errors (`429`/`503`/timeout) silently passed unverified stock photos via pixel heuristics; prevented outages from permanently banning healthy photos in `assets/stock/catalog.db` or triggering redundant remote fetches.
 - **Breaking Changes**: Callers asserting exact keys from `audit_stock_catalog()` must include `"unavailable"`; `_passes_visual_qa()` callers must distinguish `None` (unavailable) from `False` (rejected).
-
----
-
-## [Entry 91] - 2026-12-28 (Refine Phase 10 Roadmap: Tasks 10.1–10.3 & Add 10.10–10.11)
-- **Feature Added / Modified**:
-  - Updated **Tasks 10.1–10.3** and appended **Tasks 10.10** (portable OFL fonts) and **10.11** (cross-beat Stage 4 prefetch after 10.1) in [`docs/ROADMAP.md`](docs/ROADMAP.md), integrating verified details from the external Phase 10 review draft (`VisionGate`, `source="vision_unavailable"`, exact-dict assertion in `tests/test_cards_and_qa.py`, `--social` already opt-in, preserving `title_similarity()` for cross-day dedup).
-  - Adjusted **Task 10.3** target to **10 distinct events** (aligning with the new 10-story episode cap) and clarified **Task 10.11** as *across-beat* prefetch complementing Task 9.4's per-beat concurrency.
-  - Archived `[Entry 76]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (roadmap documentation update only).
-- **Bugs Fixed**: Corrected Task 10.2 description (`--social` is already opt-in in `src/pipeline/__init__.py`).
-- **Breaking Changes**: None.
 
 ---
 

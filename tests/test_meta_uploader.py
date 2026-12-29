@@ -21,6 +21,7 @@ from src.meta_uploader import (
     publish_instagram_item,
     schedule_facebook_carousel,
     schedule_facebook_reel,
+    schedule_social_items,
     sign_s3_request,
 )
 from src.social_export import SocialExportReport, StoryPostExport, StoryShortExport
@@ -855,3 +856,126 @@ def test_publish_due_items_f5_cleanup_deletes_and_saves_queue(
     assert persisted.items[0].r2_keys == []
     assert persisted.items[0].ig_error == "prior failure"
     assert [it.item_id for it in updated.items] == ["stale-failed"]
+
+
+def test_build_social_queue_f15_item_id_independent_of_position(
+    tmp_path: Path,
+) -> None:
+    """item_id depends only on run_date, media_type, and story_id (no seq_num)."""
+    export = _make_export(tmp_path)
+    start = datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc)
+    q_full = build_social_queue(export, start_local=start, start_index=1)
+    q_shifted = build_social_queue(export, start_local=start, start_index=2)
+    assert q_full.items[0].item_id == "2026-12-23-reel-abc123"
+    assert q_full.items[1].item_id == "2026-12-23-carousel-abc123"
+    assert q_shifted.items[0].item_id == "2026-12-23-carousel-abc123"
+
+
+def test_schedule_social_items_f6_and_f14_idempotent_fb_and_ig_reschedule(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Rerunning schedule never duplicates FB and updates queued IG in place."""
+    export = _make_export(tmp_path)
+    local_q = tmp_path / "social_queue.json"
+    store: dict[str, bytes] = {}
+    media_puts = 0
+    fb_calls = 0
+
+    def r2_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal media_puts
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            if key not in store:
+                return httpx.Response(404)
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            if key != DEFAULT_QUEUE_KEY:
+                media_puts += 1
+            store[key] = request.content
+            return httpx.Response(200)
+        return httpx.Response(405)
+
+    def meta_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal fb_calls
+        url = str(request.url)
+        if url.endswith("/photos"):
+            return httpx.Response(200, json={"id": "ph_1"})
+        if url.endswith("/feed"):
+            fb_calls += 1
+            return httpx.Response(200, json={"id": f"fb_car_{fb_calls}"})
+        if url.endswith("/video_reels"):
+            body = request.content.decode("utf-8", errors="ignore")
+            if "upload_phase=start" in body:
+                return httpx.Response(
+                    200,
+                    json={
+                        "video_id": f"fb_vid_{fb_calls + 1}",
+                        "upload_url": "https://rupload.facebook.com/upload/v",
+                    },
+                )
+            fb_calls += 1
+            return httpx.Response(200, json={"success": True})
+        if url.startswith("https://rupload.facebook.com/"):
+            return httpx.Response(200, json={"success": True})
+        return httpx.Response(404)
+
+    r2 = R2Client(
+        R2Config(
+            endpoint_url="https://acct.r2.cloudflarestorage.com",
+            access_key_id="AK",
+            secret_access_key="SK",
+            bucket_name="my-bucket",
+            public_base_url="https://cdn.example.com",
+        ),
+        client=httpx.Client(transport=httpx.MockTransport(r2_handler)),
+    )
+    meta = MetaConfig(fb_page_id="12345", ig_user_id="67890", page_access_token="tok")
+    http_client = httpx.Client(transport=httpx.MockTransport(meta_handler))
+
+    # Run 1: schedules both FB items (1 reel + 1 carousel) and uploads 3 media files.
+    q1 = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    )
+    schedule_social_items(
+        q1, meta=meta, r2=r2, local_queue_path=local_q, http_client=http_client
+    )
+    assert fb_calls == 2
+    assert media_puts == 3
+    assert q1.items[0].fb_post_id == "fb_vid_1"
+    assert q1.items[1].fb_post_id == "fb_car_2"
+
+    # Run 2 (new start time): FB skipped (no dupes), IG rescheduled without re-upload.
+    q2 = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 5, 0, tzinfo=timezone.utc),
+    )
+    schedule_social_items(
+        q2, meta=meta, r2=r2, local_queue_path=local_q, http_client=http_client
+    )
+    assert fb_calls == 2
+    assert media_puts == 3
+    persisted = SocialQueue.model_validate(json.loads(store[DEFAULT_QUEUE_KEY]))
+    assert persisted.items[0].scheduled_at_utc == q2.items[0].scheduled_at_utc
+    assert persisted.items[0].fb_post_id == "fb_vid_1"
+    assert "[RESCHEDULED]" in capsys.readouterr().out
+
+    # Run 3 (local queue wiped; legacy seq_num ID in R2, item 0 already published):
+    # FB still skipped via R2 fb_post_id; published IG untouched, no media re-upload.
+    local_q.unlink()
+    persisted.items[0].item_id = "2026-12-23-01-reel-abc123"
+    persisted.items[0].ig_status = "published"
+    store[DEFAULT_QUEUE_KEY] = persisted.model_dump_json().encode("utf-8")
+    q3 = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 8, 0, tzinfo=timezone.utc),
+    )
+    schedule_social_items(
+        q3, meta=meta, r2=r2, local_queue_path=local_q, http_client=http_client
+    )
+    assert fb_calls == 2
+    assert media_puts == 3
+    persisted_after = SocialQueue.model_validate(json.loads(store[DEFAULT_QUEUE_KEY]))
+    assert persisted_after.items[0].ig_status == "published"
+    assert persisted_after.items[0].scheduled_at_utc == q2.items[0].scheduled_at_utc
+    assert persisted_after.items[1].scheduled_at_utc == q3.items[1].scheduled_at_utc

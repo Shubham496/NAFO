@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 91] - 2026-12-28 (Refine Phase 10 Roadmap: Tasks 10.1–10.3 & Add 10.10–10.11)
+- **Feature Added / Modified**:
+  - Updated **Tasks 10.1–10.3** and appended **Tasks 10.10** (portable OFL fonts) and **10.11** (cross-beat Stage 4 prefetch after 10.1) in [`docs/ROADMAP.md`](docs/ROADMAP.md), integrating verified details from the external Phase 10 review draft (`VisionGate`, `source="vision_unavailable"`, exact-dict assertion in `tests/test_cards_and_qa.py`, `--social` already opt-in, preserving `title_similarity()` for cross-day dedup).
+  - Adjusted **Task 10.3** target to **10 distinct events** (aligning with the new 10-story episode cap) and clarified **Task 10.11** as *across-beat* prefetch complementing Task 9.4's per-beat concurrency.
+  - Archived `[Entry 76]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (roadmap documentation update only).
+- **Bugs Fixed**: Corrected Task 10.2 description (`--social` is already opt-in in `src/pipeline/__init__.py`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 90] - 2026-12-28 (Enforce 10-Story Episode Cap in Config, Schema & QA)
 - **Feature Added / Modified**:
   - Updated [`config/channel.yaml`](config/channel.yaml) `channel.stories_per_episode` from `12` to `10`.

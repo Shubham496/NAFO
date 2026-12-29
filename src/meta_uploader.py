@@ -211,12 +211,12 @@ def build_social_queue(
     for offset, (media_type, story_id, title, caption_path, paths) in enumerate(
         selected
     ):
-        seq_num = start_index + offset
         slot_local = (
             start_local + timedelta(minutes=step_minutes * offset)
         ).astimezone(tz)
         slot_utc = slot_local.astimezone(timezone.utc)
-        item_id = f"{export.run_date.isoformat()}-{seq_num:02d}-{media_type}-{story_id}"
+        # Key by date/type/story so reordering stories never creates duplicate IDs.
+        item_id = f"{export.run_date.isoformat()}-{media_type}-{story_id}"
         items.append(
             SocialQueueItem(
                 item_id=item_id,
@@ -897,6 +897,183 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _item_identity(item: SocialQueueItem) -> tuple[date, str, str]:
+    """Stable logical key independent of list position or legacy ``seq_num``."""
+    return (item.run_date, item.media_type, item.story_id)
+
+
+def _load_local_queue(path: Path) -> Optional[SocialQueue]:
+    """Load an existing local ``social_queue.json`` if present and valid."""
+    if not path.is_file():
+        return None
+    try:
+        return SocialQueue.model_validate_json(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def schedule_social_items(
+    queue: SocialQueue,
+    *,
+    meta: MetaConfig,
+    r2: Optional[R2Client] = None,
+    queue_key: str = DEFAULT_QUEUE_KEY,
+    local_queue_path: Optional[Path] = None,
+    do_fb: bool = True,
+    do_ig: bool = True,
+    http_client: Optional[httpx.Client] = None,
+) -> SocialQueue:
+    """Schedule FB posts and stage/update IG queue items idempotently.
+
+    Skips Facebook scheduling for items that already have a persisted
+    ``fb_post_id`` (from local ``social_queue.json`` or R2), and updates
+    still-``queued`` Instagram entries on reschedule without re-uploading media.
+    """
+    prev_local = _load_local_queue(local_queue_path) if local_queue_path else None
+    existing = r2.load_queue(queue_key) if (do_ig and r2 is not None) else None
+
+    existing_by_key: dict[tuple[date, str, str], SocialQueueItem] = {}
+    if existing is not None:
+        for it in existing.items:
+            existing_by_key[_item_identity(it)] = it
+
+    fb_post_ids_by_key: dict[tuple[date, str, str], str] = {}
+    for source_q in (prev_local, existing):
+        if source_q is None:
+            continue
+        for it in source_q.items:
+            if it.fb_post_id:
+                fb_post_ids_by_key[_item_identity(it)] = it.fb_post_id
+
+    dirty = False
+    for item in queue.items:
+        key = _item_identity(item)
+        existing_item = existing_by_key.get(key)
+
+        if do_fb:
+            prior_fb_id = fb_post_ids_by_key.get(key)
+            if prior_fb_id:
+                item.fb_post_id = prior_fb_id
+                item.fb_status = "scheduled"
+                item.fb_error = None
+                print(
+                    f"[SKIP] FB already scheduled for {item.item_id} "
+                    f"(fb_post_id={prior_fb_id})",
+                    flush=True,
+                )
+            else:
+                try:
+                    if item.media_type == "reel":
+                        item.fb_post_id = schedule_facebook_reel(
+                            meta, item, client=http_client
+                        )
+                    else:
+                        item.fb_post_id = schedule_facebook_carousel(
+                            meta, item, client=http_client
+                        )
+                    item.fb_status = "scheduled"
+                    fb_post_ids_by_key[key] = item.fb_post_id
+                    if existing_item is not None and not existing_item.fb_post_id:
+                        existing_item.fb_post_id = item.fb_post_id
+                        existing_item.fb_status = "scheduled"
+                        existing_item.fb_error = None
+                        dirty = True
+                except Exception as exc:
+                    item.fb_status = "failed"
+                    item.fb_error = str(exc)
+        else:
+            item.fb_status = "skipped"
+
+        if do_ig and r2 is not None and existing is not None:
+            if existing_item is None:
+                try:
+                    stage_ig_media_to_r2(r2, item)
+                    existing.items.append(item)
+                    existing_by_key[key] = item
+                    dirty = True
+                except Exception as exc:
+                    item.ig_status = "failed"
+                    item.ig_error = str(exc)
+            elif existing_item.ig_status == "queued":
+                try:
+                    if not (existing_item.r2_keys and existing_item.public_urls):
+                        stage_ig_media_to_r2(r2, item)
+                        existing_item.r2_keys = list(item.r2_keys)
+                        existing_item.public_urls = list(item.public_urls)
+                        dirty = True
+                    changed = (
+                        existing_item.scheduled_at_utc != item.scheduled_at_utc
+                        or existing_item.scheduled_at_local != item.scheduled_at_local
+                        or existing_item.caption != item.caption
+                        or existing_item.title != item.title
+                    )
+                    if changed:
+                        existing_item.scheduled_at_utc = item.scheduled_at_utc
+                        existing_item.scheduled_at_local = item.scheduled_at_local
+                        existing_item.caption = item.caption
+                        existing_item.title = item.title
+                        dirty = True
+                        print(
+                            f"[RESCHEDULED] Updated queued IG {existing_item.item_id} "
+                            f"-> {item.scheduled_at_local}",
+                            flush=True,
+                        )
+                    else:
+                        print(
+                            f"[SKIP] IG already queued for {existing_item.item_id} "
+                            f"at {existing_item.scheduled_at_local}",
+                            flush=True,
+                        )
+                    if item.fb_post_id and not existing_item.fb_post_id:
+                        existing_item.fb_post_id = item.fb_post_id
+                        existing_item.fb_status = "scheduled"
+                        existing_item.fb_error = None
+                        dirty = True
+                    item.r2_keys = list(existing_item.r2_keys)
+                    item.public_urls = list(existing_item.public_urls)
+                    item.ig_status = "queued"
+                    item.ig_error = None
+                except Exception as exc:
+                    item.ig_status = "failed"
+                    item.ig_error = str(exc)
+            else:
+                item.r2_keys = list(existing_item.r2_keys)
+                item.public_urls = list(existing_item.public_urls)
+                item.ig_status = existing_item.ig_status
+                item.ig_creation_id = existing_item.ig_creation_id
+                item.ig_media_id = existing_item.ig_media_id
+                item.ig_error = existing_item.ig_error
+                item.published_at_utc = existing_item.published_at_utc
+                item.failed_at_utc = existing_item.failed_at_utc
+                print(
+                    f"[SKIP] IG {existing_item.item_id} already "
+                    f"{existing_item.ig_status}; leaving unchanged.",
+                    flush=True,
+                )
+        else:
+            item.ig_status = "skipped"
+
+    if local_queue_path is not None:
+        # Preserve prior local entries outside this slice so fb_post_id persists.
+        merged_local = list(queue.items)
+        if prev_local is not None:
+            current_keys = {_item_identity(it) for it in queue.items}
+            for old_item in prev_local.items:
+                if _item_identity(old_item) not in current_keys:
+                    merged_local.append(old_item)
+        persisted_local = SocialQueue(
+            updated_at_utc=datetime.now(timezone.utc).isoformat(),
+            timezone_name=queue.timezone_name,
+            items=merged_local,
+        )
+        local_queue_path.write_text(
+            persisted_local.model_dump_json(indent=2), encoding="utf-8"
+        )
+    if r2 is not None and existing is not None and dirty:
+        r2.save_queue(existing, queue_key)
+    return queue
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     """CLI entrypoint for ``schedule`` and ``publish-due`` social commands."""
     parser = _build_parser()
@@ -937,9 +1114,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         timezone_name=args.timezone,
     )
     local_queue_path = export_path.parent / "social_queue.json"
-    local_queue_path.write_text(queue.model_dump_json(indent=2), encoding="utf-8")
 
     if args.dry_run:
+        if not local_queue_path.is_file():
+            local_queue_path.write_text(
+                queue.model_dump_json(indent=2), encoding="utf-8"
+            )
         print(f"[DRY-RUN] Built {len(queue.items)} queue items -> {local_queue_path}")
         for item in queue.items:
             print(
@@ -951,43 +1131,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     do_ig = not args.fb_only
     meta = _load_meta_config_from_env()
     r2 = R2Client(_load_r2_config_from_env()) if do_ig else None
-
-    if r2 is not None:
-        existing = r2.load_queue()
-        existing_ids = {it.item_id for it in existing.items}
-    else:
-        existing = None
-        existing_ids = set()
-
-    for item in queue.items:
-        if do_fb:
-            try:
-                if item.media_type == "reel":
-                    item.fb_post_id = schedule_facebook_reel(meta, item)
-                else:
-                    item.fb_post_id = schedule_facebook_carousel(meta, item)
-                item.fb_status = "scheduled"
-            except Exception as exc:
-                item.fb_status = "failed"
-                item.fb_error = str(exc)
-        else:
-            item.fb_status = "skipped"
-
-        if do_ig and r2 is not None:
-            try:
-                stage_ig_media_to_r2(r2, item)
-                if item.item_id not in existing_ids and existing is not None:
-                    existing.items.append(item)
-                    existing_ids.add(item.item_id)
-            except Exception as exc:
-                item.ig_status = "failed"
-                item.ig_error = str(exc)
-        else:
-            item.ig_status = "skipped"
-
-    local_queue_path.write_text(queue.model_dump_json(indent=2), encoding="utf-8")
-    if r2 is not None and existing is not None:
-        r2.save_queue(existing)
+    schedule_social_items(
+        queue,
+        meta=meta,
+        r2=r2,
+        local_queue_path=local_queue_path,
+        do_fb=do_fb,
+        do_ig=do_ig,
+    )
     print(f"Processed {len(queue.items)} items. Saved queue to {local_queue_path}")
     return 0
 

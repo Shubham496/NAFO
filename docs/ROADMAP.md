@@ -82,10 +82,10 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - **`F2` (High)**: Split `publish_instagram_item()` into `try / except / else` and isolated both post-publish `r2.save_queue()` and `r2.delete_object()` with redacted `[WARN]` logging so storage failures after IG accepts a post never flip `ig_status` back to `"failed"` or double-count it.
   - **`F5` (Test gap, `ceabeaf`)**: Added `publish_due_items()` regression tests covering `F1` failure-time aging, `F2` isolated save/delete errors, and `F5` real-deletion cleanup + save-after-cleanup.
 - [x] **Task 11.2 (P0 — Safety: `F11`)**: Reject non-future (`<= now`) `--publish-at` timestamps in `resolve_publish_at()` (`src/uploader.py`), matching the `--schedule` guard so past timestamps cannot trigger immediate YouTube publish.
-- [ ] **Task 11.3 (P1 — Idempotent Scheduling: `F6`, `F14`, `F15`)**: Prevent duplicate Meta posts and silent no-op reschedules (`src/meta_uploader.py`).
-  - **`F6` (High)**: Persist `fb_post_id` (and status) across `schedule` runs and skip items that already have one.
-  - **`F14` (Medium)**: Update still-`queued` IG entries on reschedule (or skip re-uploading media and clearly report skipped items).
-  - **`F15` (Low)**: Drop position-dependent `seq_num` from `item_id` (build from `run_date`, `media_type`, and `story_id`).
+- [x] **Task 11.3 (P1 — Idempotent Scheduling: `F6`, `F14`, `F15`)**: Prevent duplicate Meta posts and silent no-op reschedules (`src/meta_uploader.py`).
+  - **`F6` (High)**: Extracted `schedule_social_items()` to persist/merge `fb_post_id` across local `social_queue.json` and R2 and skip FB scheduling when a `fb_post_id` already exists (even across partial runs or legacy `seq_num` IDs).
+  - **`F14` (Medium)**: Rescheduling still-`queued` IG entries updates `scheduled_at_*`/`caption`/`title` in place without re-uploading media; terminal IG entries are left untouched and logged.
+  - **`F15` (Low)**: Removed position-dependent `seq_num` from `item_id` (`YYYY-MM-DD-{media_type}-{story_id}`) and matched existing/legacy rows by `_item_identity()` (`run_date`, `media_type`, `story_id`).
 - [ ] **Task 11.4 (P1 — Queue Integrity & Failure Visibility: `F3`, `F4`, `F7`)**: Harden R2 queue writes and error surfacing (`src/meta_uploader.py`).
   - **`F3` (Medium, `ceabeaf`)**: Retain pruned item IDs (tombstones) so rerunning `schedule` on an old export cannot re-queue and repost pruned items.
   - **`F4` (Medium)**: Use conditional R2 `PUT` on object ETag (`If-Match`) and reload on conflict in `save_queue()`.

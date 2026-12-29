@@ -70,3 +70,37 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - **Verification**: Full Windows suite `142 passed, 27 warnings in 23.85s` + `test_all_theme_presets_resolve_bundled_fonts_without_system_dirs` passing with `system_font_dirs=[]` across all 6 presets and temp `project_root` *(re-run on Linux when convenient to confirm zero remaining OS-specific failures)*.
 - [x] **Task 10.11 (P2 — Stage 4 Cross-Beat Speed, after 10.1)**: Profiled `2026-12-28` (`75` beats, `287.06s` total): card rendering `0.90s`, local FTS5 + filter `0.37s`, sample remote search `0.50–0.91s`/beat & top-1 download `0.18–0.92s`/beat (`~58s` est. max; Vision QA dominates `~79%` with `VisionGate`'s 5s pacing floor). Added deterministic cross-beat remote search prefetching strictly for local-miss beats in `src/visuals/resolver.py` (keeping `catalog.db`, selection, rate limits, and file writes on the main thread).
   - **Verification**: `test_cross_beat_remote_prefetch_is_concurrent_skips_local_hits_and_deterministic` + 8-beat benchmark (`max_workers=1` `9.347s` → `max_workers=4` `2.665s`, **3.51× faster**, exact deterministic parity).
+
+---
+
+## Phase 11: Code Review Hardening (`ceabeaf` & Pre-Existing Reliability/QA Gaps)
+
+> Source: verified against `dev` at `ceabeaf` (`NAFO code review findings – Findings.md`, 2026-12-29). **Do not merge `ceabeaf` into `main` until Task 11.1 (`F1` & `F2`) is complete.** Avoid passing a past `--publish-at` until Task 11.2 (`F11`) is complete.
+
+- [ ] **Task 11.1 (P0 — Merge Blocker: `F1`, `F2`, `F5`)**: Fix stale-media cleanup retention, post-publish state corruption, and test coverage (`src/meta_uploader.py`, `tests/test_meta_uploader.py`).
+  - **`F1` (High, `ceabeaf`)**: Record `failed_at_utc` and age failed media/history from it (legacy fallback to `scheduled_at_utc`). Because `SocialQueueItem` sets `extra="forbid"` and `.github/workflows/social_publish.yml` runs `main`, update `main` to accept `failed_at_utc` before writers emit it.
+  - **`F2` (High)**: Isolate both post-publish `r2.save_queue()` (L720) and `r2.delete_object()` (L724) from the `publish_instagram_item()` `try/except` so a save/delete failure after IG accepts a post never marks `ig_status = "failed"` or double-counts it; log a warning instead.
+  - **`F5` (Test gap, `ceabeaf`)**: Add `publish_due_items()` tests covering cleanup with real deletions, save-after-cleanup, and a failed R2 delete after publish.
+- [ ] **Task 11.2 (P0 — Safety: `F11`)**: Reject non-future `--publish-at` timestamps in `resolve_publish_at()` (`src/uploader.py`), matching the `--schedule` guard so past timestamps cannot trigger immediate YouTube publish.
+- [ ] **Task 11.3 (P1 — Idempotent Scheduling: `F6`, `F14`, `F15`)**: Prevent duplicate Meta posts and silent no-op reschedules (`src/meta_uploader.py`).
+  - **`F6` (High)**: Persist `fb_post_id` (and status) across `schedule` runs and skip items that already have one.
+  - **`F14` (Medium)**: Update still-`queued` IG entries on reschedule (or skip re-uploading media and clearly report skipped items).
+  - **`F15` (Low)**: Drop position-dependent `seq_num` from `item_id` (build from `run_date`, `media_type`, and `story_id`).
+- [ ] **Task 11.4 (P1 — Queue Integrity & Failure Visibility: `F3`, `F4`, `F7`)**: Harden R2 queue writes and error surfacing (`src/meta_uploader.py`).
+  - **`F3` (Medium, `ceabeaf`)**: Retain pruned item IDs (tombstones) so rerunning `schedule` on an old export cannot re-queue and repost pruned items.
+  - **`F4` (Medium)**: Use conditional R2 `PUT` on object ETag (`If-Match`) and reload on conflict in `save_queue()`.
+  - **`F7` (Medium)**: Report failed R2 uploads, exit non-zero on failure, and pass `fb_error`/`ig_error` (L948, L960) through `_redact_secret()`.
+- [ ] **Task 11.5 (P1 — Retry & Backlog Cap: `F8`, `F10`)**: Add bounded retries and CI backlog pacing (`src/meta_uploader.py`, `.github/workflows/social_publish.yml`).
+  - **`F8` (Medium)**: Retry transient HTTP 5xx/network errors in `_wait_for_ig_container` polling (limited attempts); never blindly retry `media_publish`.
+  - **`F10` (Low)**: Pass `--max-per-run` in `.github/workflows/social_publish.yml` so overdue backlogs stay inside `timeout-minutes: 10`.
+- [ ] **Task 11.6 (P1 — YouTube Upload Safety: `F12`, `F13`)**: Guard against duplicate uploads and receipt overwrites (`src/uploader.py`).
+  - **`F12` (Medium)**: Abort if `upload_result.json` already holds a real `video_id`, unless an explicit force flag is provided.
+  - **`F13` (Medium)**: Stop overwriting `upload_result.json` during `--dry-run` (write to a separate dry-run file or print only).
+- [ ] **Task 11.7 (P1 — Video-Review Gate: `F9`)**: Require passing `qa_report.json` and recorded human video-review sign-off before `meta_uploader.py schedule` (and tighten `social_export.py` beyond script approval; note YouTube already runs automated `run_prepublish_qa` + script approval unless overridden, so add human video-review sign-off there too).
+- [ ] **Task 11.8 (P2 — Credits Truncation & Resume: `F16`, `F17`)**:
+  - **`F17` (Medium)**: Ensure `description[:5000]` truncation in `build_video_insert_body()` (`src/uploader.py`) cannot drop source credits (check length in `src/qa.py` and/or trim summary instead of sources).
+  - **`F16` (Low)**: Emit `--stage upload` in `format_failure_next_step()` (`src/run_state.py`) for upload failures, and make `resume_from == "auto"` (`src/pipeline/__init__.py`) rerun every stage after the earliest stale stage (including `tts`/`visuals` after `script`).
+- [ ] **Task 11.9 (P2 — Fact, Vision & Licence QA: `F18`, `F19`, `F20`)**:
+  - **`F18` (Medium)**: Flag numbers in narration/stat cards missing from the source article text in `verify_script_grounding()` (`src/scriptwriter/review.py`) / `src/qa.py` and surface them at script approval.
+  - **`F19` (Low)**: Treat missing `GEMINI_API_KEY` as Vision QA unavailable (`vision_qa_unavailable_count` + warning / fail-closed policy) instead of silently passing pixel heuristics (`src/visual_qa.py`, `src/visuals/resolver.py`).
+  - **`F20` (Low)**: Enforce allowed `va.provider` and non-empty `va.license` checks in `check_source_citations()` (`src/qa.py`).

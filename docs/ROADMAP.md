@@ -105,7 +105,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - **`F19` (Low)**: Treat missing `GEMINI_API_KEY` as Vision QA unavailable (`vision_qa_unavailable_count` + warning / fail-closed policy) instead of silently passing pixel heuristics (`src/visual_qa.py`, `src/visuals/resolver.py`).
   - **`F20` (Low)**: Enforce allowed `va.provider` and non-empty `va.license` checks in `check_source_citations()` (`src/qa.py`).
 - [ ] **Task 11.10 (P2 — Modularity & Hygiene)**: Follow-ups discovered during Phase 11 slices.
-  - Split `src/meta_uploader.py` (`1,147` lines) into a `src/meta_uploader/` package (`__init__.py` re-exports + `__main__.py`) per `AGENTS.md` Rule 23 before expanding Tasks 11.4/11.5.
-  - Guard `r2.save_queue()` in `publish_due_items()`'s failure `except` branch so an R2 outage does not abort remaining items or cleanup.
-  - Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
-  - Replace deprecated `hi_audio_en_text` fixture strings in `tests/test_uploader.py` with `hinglish_audio_en_text` (removes 4 deprecation warnings).
+  - [x] Split `src/meta_uploader.py` (`1,147` lines) into a `src/meta_uploader/` package (`__init__.py` re-exports + `__main__.py`) per `AGENTS.md` Rule 23 before expanding Tasks 11.4/11.5.
+  - [ ] Guard `r2.save_queue()` in `publish_due_items()`'s failure `except` branch so an R2 outage does not abort remaining items or cleanup.
+  - [ ] Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
+  - [ ] Replace deprecated `hi_audio_en_text` fixture strings in `tests/test_uploader.py` with `hinglish_audio_en_text` (removes 6 deprecation warnings).

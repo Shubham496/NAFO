@@ -69,6 +69,7 @@ class SocialQueue(BaseModel):
     updated_at_utc: str
     timezone_name: str = "Asia/Kolkata"
     items: list[SocialQueueItem] = Field(default_factory=list)
+    pruned_item_ids: list[str] = Field(default_factory=list)
 
 
 class MetaConfig(BaseModel):
@@ -146,6 +147,11 @@ def _unix_ts(iso_utc: str) -> int:
 def _item_identity(item: SocialQueueItem) -> tuple[date, str, str]:
     """Stable logical key independent of list position or legacy ``seq_num``."""
     return (item.run_date, item.media_type, item.story_id)
+
+
+def _canonical_item_id(item: SocialQueueItem) -> str:
+    """Stable string ID used for queue entries and pruning tombstones."""
+    return f"{item.run_date.isoformat()}-{item.media_type}-{item.story_id}"
 
 
 def _load_meta_config_from_env() -> MetaConfig:

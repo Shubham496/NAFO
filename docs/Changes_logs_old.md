@@ -5,6 +5,17 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 96] - 2026-12-28 (Trim Completed Phases 0–7 from `docs/ROADMAP.md`)
+- **Feature Added / Modified**:
+  - Removed completed **Phases 0–7** and **Structure Fixes (Phases A–G)** from [`docs/ROADMAP.md`](docs/ROADMAP.md) per owner request, adding a pointer to git history and [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md). Kept **Phases 8–10** intact.
+  - Archived `[Entry 81]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation cleanup only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 95] - 2026-12-28 (Scripting Timeout/503 Model Fallback for Hinglish Rewrite — Task 10.6)
 - **Feature Added / Modified**:
   - Reviewed and committed [`src/scriptwriter/generation.py`](src/scriptwriter/generation.py): extended `_is_transient_gemini_error()` to inspect exception class names and `TIMEOUT`/`TIMED OUT` messages (catching `httpx.ReadTimeout`), extracted `_scripting_model_chain()` for deduplicated primary + fallback model lists, and reused it in both `_call_gemini_structured()` and `_rewrite_hinglish_beat()`.

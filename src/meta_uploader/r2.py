@@ -12,7 +12,74 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
-from .models import DEFAULT_QUEUE_KEY, R2Config, SocialQueue, SocialQueueItem
+from .models import (
+    DEFAULT_QUEUE_KEY,
+    R2Config,
+    SocialQueue,
+    SocialQueueItem,
+    _canonical_item_id,
+    _item_identity,
+)
+
+_SAVE_CONFLICT_RETRIES = 2
+_IG_STATUS_RANK = {
+    "pending": 0,
+    "queued": 1,
+    "failed": 2,
+    "skipped": 3,
+    "published": 4,
+}
+
+
+class QueueConflictError(RuntimeError):
+    """Raised when R2 rejects a conditional queue PUT (HTTP 412)."""
+
+
+def _merge_queues(remote: SocialQueue, local: SocialQueue) -> SocialQueue:
+    """Merge local queue updates onto a freshly reloaded remote queue snapshot."""
+    pruned: list[str] = []
+    seen_pruned: set[str] = set()
+    for pid in (*remote.pruned_item_ids, *local.pruned_item_ids):
+        if pid not in seen_pruned:
+            seen_pruned.add(pid)
+            pruned.append(pid)
+
+    merged_by_key: dict[tuple, SocialQueueItem] = {}
+    order: list[tuple] = []
+    for it in remote.items:
+        key = _item_identity(it)
+        merged_by_key[key] = it.model_copy(deep=True)
+        order.append(key)
+
+    for it in local.items:
+        key = _item_identity(it)
+        existing = merged_by_key.get(key)
+        if existing is None:
+            merged_by_key[key] = it.model_copy(deep=True)
+            order.append(key)
+            continue
+        rem_rank = _IG_STATUS_RANK.get(existing.ig_status, 0)
+        loc_rank = _IG_STATUS_RANK.get(it.ig_status, 0)
+        winner = it.model_copy(deep=True) if loc_rank >= rem_rank else existing
+        other = existing if winner is not existing else it
+        if not winner.fb_post_id and other.fb_post_id:
+            winner.fb_post_id = other.fb_post_id
+            winner.fb_status = other.fb_status
+            winner.fb_error = other.fb_error
+        merged_by_key[key] = winner
+
+    merged_items = [
+        merged_by_key[k]
+        for k in order
+        if merged_by_key[k].item_id not in seen_pruned
+        and _canonical_item_id(merged_by_key[k]) not in seen_pruned
+    ]
+    return SocialQueue(
+        updated_at_utc=datetime.now(timezone.utc).isoformat(),
+        timezone_name=local.timezone_name or remote.timezone_name,
+        items=merged_items,
+        pruned_item_ids=pruned,
+    )
 
 
 def _hmac_sha256(key: bytes, message: str) -> bytes:
@@ -29,6 +96,7 @@ def sign_s3_request(
     service: str = "s3",
     payload: bytes = b"",
     content_type: Optional[str] = None,
+    if_match: Optional[str] = None,
     now_utc: Optional[datetime] = None,
 ) -> dict[str, str]:
     """Compute AWS SigV4 authorization headers for Cloudflare R2 / S3."""
@@ -50,6 +118,8 @@ def sign_s3_request(
     }
     if content_type:
         headers_to_sign["content-type"] = content_type
+    if if_match:
+        headers_to_sign["if-match"] = if_match
 
     sorted_keys = sorted(headers_to_sign)
     canonical_headers = "".join(f"{k}:{headers_to_sign[k]}\n" for k in sorted_keys)
@@ -95,6 +165,8 @@ def sign_s3_request(
     }
     if content_type:
         out["Content-Type"] = content_type
+    if if_match:
+        out["If-Match"] = if_match
     return out
 
 
@@ -104,8 +176,16 @@ class R2Client:
     def __init__(self, config: R2Config, client: Optional[httpx.Client] = None) -> None:
         self.config = config
         self._client = client or httpx.Client(timeout=120.0)
+        self._queue_etags: dict[str, str] = {}
 
-    def put_bytes(self, key: str, data: bytes, content_type: str) -> str:
+    def _put_bytes_with_etag(
+        self,
+        key: str,
+        data: bytes,
+        content_type: str,
+        *,
+        if_match: Optional[str] = None,
+    ) -> tuple[str, Optional[str]]:
         url = self.config.object_url(key)
         headers = sign_s3_request(
             method="PUT",
@@ -115,17 +195,25 @@ class R2Client:
             region=self.config.region,
             payload=data,
             content_type=content_type,
+            if_match=if_match,
         )
         resp = self._client.put(url, content=data, headers=headers)
+        if resp.status_code == 412:
+            raise QueueConflictError(f"R2 ETag conflict writing {key}")
         resp.raise_for_status()
-        return self.config.public_url(key)
+        etag = resp.headers.get("ETag") or resp.headers.get("etag")
+        return self.config.public_url(key), etag
+
+    def put_bytes(self, key: str, data: bytes, content_type: str) -> str:
+        url, _ = self._put_bytes_with_etag(key, data, content_type)
+        return url
 
     def put_file(self, key: str, path: Path) -> str:
         guessed, _ = mimetypes.guess_type(str(path))
         content_type = guessed or "application/octet-stream"
         return self.put_bytes(key, path.read_bytes(), content_type)
 
-    def get_bytes(self, key: str) -> Optional[bytes]:
+    def get_bytes_with_etag(self, key: str) -> tuple[Optional[bytes], Optional[str]]:
         url = self.config.object_url(key)
         headers = sign_s3_request(
             method="GET",
@@ -136,9 +224,14 @@ class R2Client:
         )
         resp = self._client.get(url, headers=headers)
         if resp.status_code == 404:
-            return None
+            return None, None
         resp.raise_for_status()
-        return resp.content
+        etag = resp.headers.get("ETag") or resp.headers.get("etag")
+        return resp.content, etag
+
+    def get_bytes(self, key: str) -> Optional[bytes]:
+        raw, _ = self.get_bytes_with_etag(key)
+        return raw
 
     def delete_object(self, key: str) -> None:
         url = self.config.object_url(key)
@@ -155,15 +248,44 @@ class R2Client:
             resp.raise_for_status()
 
     def load_queue(self, key: str = DEFAULT_QUEUE_KEY) -> SocialQueue:
-        raw = self.get_bytes(key)
+        raw, etag = self.get_bytes_with_etag(key)
         if raw is None:
+            self._queue_etags.pop(key, None)
             return SocialQueue(updated_at_utc=datetime.now(timezone.utc).isoformat())
+        if etag:
+            self._queue_etags[key] = etag
+        else:
+            self._queue_etags.pop(key, None)
         return SocialQueue.model_validate_json(raw.decode("utf-8"))
 
     def save_queue(self, queue: SocialQueue, key: str = DEFAULT_QUEUE_KEY) -> str:
-        queue.updated_at_utc = datetime.now(timezone.utc).isoformat()
-        payload = queue.model_dump_json(indent=2).encode("utf-8")
-        return self.put_bytes(key, payload, "application/json")
+        """Persist queue with conditional ``If-Match`` ETag check and conflict merge."""
+        for attempt in range(_SAVE_CONFLICT_RETRIES + 1):
+            queue.updated_at_utc = datetime.now(timezone.utc).isoformat()
+            payload = queue.model_dump_json(indent=2).encode("utf-8")
+            expected_etag = self._queue_etags.get(key)
+            try:
+                url, new_etag = self._put_bytes_with_etag(
+                    key,
+                    payload,
+                    "application/json",
+                    if_match=expected_etag,
+                )
+            except QueueConflictError:
+                if attempt >= _SAVE_CONFLICT_RETRIES:
+                    raise
+                remote = self.load_queue(key)
+                merged = _merge_queues(remote, queue)
+                queue.items = merged.items
+                queue.pruned_item_ids = merged.pruned_item_ids
+                queue.timezone_name = merged.timezone_name
+                continue
+            if new_etag:
+                self._queue_etags[key] = new_etag
+            else:
+                self._queue_etags.pop(key, None)
+            return url
+        raise QueueConflictError(f"R2 ETag conflict writing {key}")
 
 
 def stage_ig_media_to_r2(r2: R2Client, item: SocialQueueItem) -> SocialQueueItem:

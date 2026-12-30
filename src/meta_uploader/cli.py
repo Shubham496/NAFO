@@ -141,5 +141,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         do_fb=do_fb,
         do_ig=do_ig,
     )
-    print(f"Processed {len(queue.items)} items. Saved queue to {local_queue_path}")
-    return 0
+    fb_failed = sum(1 for it in queue.items if it.fb_status == "failed")
+    ig_failed = sum(1 for it in queue.items if it.ig_status == "failed")
+    print(
+        f"Processed {len(queue.items)} items "
+        f"(fb_failed={fb_failed}, ig_failed={ig_failed}). "
+        f"Saved queue to {local_queue_path}"
+    )
+    return 1 if (fb_failed or ig_failed) else 0

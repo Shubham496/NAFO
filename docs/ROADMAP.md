@@ -86,10 +86,10 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - **`F6` (High)**: Extracted `schedule_social_items()` to persist/merge `fb_post_id` across local `social_queue.json` and R2 and skip FB scheduling when a `fb_post_id` already exists (even across partial runs or legacy `seq_num` IDs).
   - **`F14` (Medium)**: Rescheduling still-`queued` IG entries updates `scheduled_at_*`/`caption`/`title` in place without re-uploading media; terminal IG entries are left untouched and logged.
   - **`F15` (Low)**: Removed position-dependent `seq_num` from `item_id` (`YYYY-MM-DD-{media_type}-{story_id}`) and matched existing/legacy rows by `_item_identity()` (`run_date`, `media_type`, `story_id`).
-- [ ] **Task 11.4 (P1 — Queue Integrity & Failure Visibility: `F3`, `F4`, `F7`)**: Harden R2 queue writes and error surfacing (`src/meta_uploader/`).
-  - **`F3` (Medium, `ceabeaf`)**: Retain pruned item IDs (tombstones) so rerunning `schedule` on an old export cannot re-queue and repost pruned items.
-  - **`F4` (Medium)**: Use conditional R2 `PUT` on object ETag (`If-Match`) and reload on conflict in `save_queue()`.
-  - **`F7` (Medium)**: Report failed R2 uploads, exit non-zero on failure, and pass `fb_error`/`ig_error` through `_redact_secret()`.
+- [x] **Task 11.4 (P1 — Queue Integrity & Failure Visibility: `F3`, `F4`, `F7`)**: Harden R2 queue writes and error surfacing (`src/meta_uploader/`).
+  - **`F3` (Medium, `ceabeaf`, Fixed)**: Added `pruned_item_ids` tombstones on `SocialQueue` (`extra="forbid"` — **merge `dev` → `main` before writing tombstones to shared R2 queues**), recorded canonical IDs in `prune_queue_and_r2()`, and skipped matching items in `schedule_social_items()`.
+  - **`F4` (Medium, Fixed)**: Added `If-Match` signing in `sign_s3_request()`, `get_bytes_with_etag()`, `QueueConflictError`, and ETag conflict reload + `_merge_queues()` retry (up to 2 retries) inside `R2Client.save_queue()`.
+  - **`F7` (Medium, Fixed)**: Redacted and logged FB/IG scheduling/staging errors in `schedule_social_items()` and exited `1` from `meta_uploader schedule` CLI whenever any FB or IG item fails.
 - [ ] **Task 11.5 (P1 — Retry & Backlog Cap: `F8`, `F10`)**: Add bounded retries and CI backlog pacing (`src/meta_uploader/`, `.github/workflows/social_publish.yml`).
   - **`F8` (Medium)**: Retry transient HTTP 5xx/network errors in `_wait_for_ig_container` polling (limited attempts); never blindly retry `media_publish`.
   - **`F10` (Low)**: Pass `--max-per-run` in `.github/workflows/social_publish.yml` so overdue backlogs stay inside `timeout-minutes: 10`.

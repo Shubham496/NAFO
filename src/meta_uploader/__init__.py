@@ -31,6 +31,7 @@ from .models import (
     _GRAPH_HOST,
     _VIDEO_POLL_INTERVAL_SEC,
     _VIDEO_POLL_MAX_ATTEMPTS,
+    _canonical_item_id,
     _item_identity,
     _load_meta_config_from_env,
     _load_r2_config_from_env,
@@ -47,7 +48,13 @@ from .queue import (
     publish_due_items,
     schedule_social_items,
 )
-from .r2 import R2Client, _hmac_sha256, sign_s3_request, stage_ig_media_to_r2
+from .r2 import (
+    QueueConflictError,
+    R2Client,
+    _hmac_sha256,
+    sign_s3_request,
+    stage_ig_media_to_r2,
+)
 
 __all__ = [
     "DEFAULT_FAILED_MEDIA_RETENTION_DAYS",
@@ -55,6 +62,7 @@ __all__ = [
     "DEFAULT_QUEUE_HISTORY_RETENTION_DAYS",
     "DEFAULT_QUEUE_KEY",
     "MetaConfig",
+    "QueueConflictError",
     "R2Client",
     "R2Config",
     "SocialQueue",
@@ -63,6 +71,7 @@ __all__ = [
     "_VIDEO_POLL_INTERVAL_SEC",
     "_VIDEO_POLL_MAX_ATTEMPTS",
     "_build_parser",
+    "_canonical_item_id",
     "_hmac_sha256",
     "_item_identity",
     "_load_local_queue",

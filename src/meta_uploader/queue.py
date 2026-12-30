@@ -22,6 +22,7 @@ from .models import (
     SocialQueue,
     SocialQueueItem,
     _VIDEO_POLL_INTERVAL_SEC,
+    _canonical_item_id,
     _item_identity,
     _read_caption,
     _redact_secret,
@@ -172,6 +173,9 @@ def prune_queue_and_r2(
             for key in item.r2_keys:
                 r2.delete_object(key)
                 deleted_objects += 1
+            tombstone = _canonical_item_id(item)
+            if tombstone not in queue.pruned_item_ids:
+                queue.pruned_item_ids.append(tombstone)
             pruned_items += 1
             continue
 
@@ -359,9 +363,20 @@ def schedule_social_items(
             if it.fb_post_id:
                 fb_post_ids_by_key[_item_identity(it)] = it.fb_post_id
 
+    pruned_ids = set(existing.pruned_item_ids) if existing is not None else set()
+
     dirty = False
     for item in queue.items:
         key = _item_identity(item)
+        if item.item_id in pruned_ids or _canonical_item_id(item) in pruned_ids:
+            item.fb_status = "skipped"
+            item.ig_status = "skipped"
+            print(
+                f"[SKIP] Item {item.item_id} was previously pruned; "
+                f"ignoring old export.",
+                flush=True,
+            )
+            continue
         existing_item = existing_by_key.get(key)
 
         if do_fb:
@@ -393,8 +408,14 @@ def schedule_social_items(
                         existing_item.fb_error = None
                         dirty = True
                 except Exception as exc:
+                    err_text = _redact_secret(str(exc), meta.page_access_token)
                     item.fb_status = "failed"
-                    item.fb_error = str(exc)
+                    item.fb_error = err_text
+                    print(
+                        f"[ERROR] Failed to schedule FB {item.item_id} "
+                        f"({item.title}): {err_text}",
+                        flush=True,
+                    )
         else:
             item.fb_status = "skipped"
 
@@ -406,8 +427,14 @@ def schedule_social_items(
                     existing_by_key[key] = item
                     dirty = True
                 except Exception as exc:
+                    err_text = _redact_secret(str(exc), meta.page_access_token)
                     item.ig_status = "failed"
-                    item.ig_error = str(exc)
+                    item.ig_error = err_text
+                    print(
+                        f"[ERROR] Failed to stage IG {item.item_id} "
+                        f"({item.title}): {err_text}",
+                        flush=True,
+                    )
             elif existing_item.ig_status == "queued":
                 try:
                     if not (existing_item.r2_keys and existing_item.public_urls):
@@ -448,8 +475,14 @@ def schedule_social_items(
                     item.ig_status = "queued"
                     item.ig_error = None
                 except Exception as exc:
+                    err_text = _redact_secret(str(exc), meta.page_access_token)
                     item.ig_status = "failed"
-                    item.ig_error = str(exc)
+                    item.ig_error = err_text
+                    print(
+                        f"[ERROR] Failed to stage IG {item.item_id} "
+                        f"({item.title}): {err_text}",
+                        flush=True,
+                    )
             else:
                 item.r2_keys = list(existing_item.r2_keys)
                 item.public_urls = list(existing_item.public_urls)

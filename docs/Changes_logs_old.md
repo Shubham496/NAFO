@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 97] - 2026-12-28 (Incremental Social `--story-ids` & Exact `metadata.json` Chapters — Tasks 10.4 & 10.5)
+- **Feature Added / Modified**:
+  - **Task 10.4**: Added `--story-ids` (comma-separated or repeatable CLI flag) and `story_ids: Optional[Iterable[str]]` parameter to `export_episode_social()` in [`src/social_export.py`](src/social_export.py) via `_parse_story_ids()` and `_merge_social_report()`. Validates unknown IDs loudly, preserves original 1-based episode folder indices (`02_<story_id>/`), and merges partial exports (respecting `--shorts-only`/`--posts-only`) into existing `social/social_export.json` in episode order.
+  - **Task 10.5**: Added `_format_chapter_timestamp()`, `recompute_chapters_from_manifest()`, and `sync_metadata_chapters()` in [`src/assembler/captions.py`](src/assembler/captions.py) (re-exported in [`src/assembler/__init__.py`](src/assembler/__init__.py)), and wired `sync_metadata_chapters()` at the end of `assemble_episode()` so `metadata.json` `chapters` and the `Chapters:` block in `description` are rewritten from exact floored `manifest.json` `start_sec` timestamps after render (handles cold opens without intro beats by starting the first chapter at `00:00:00`, and no-ops cleanly when `metadata.json` is absent for Shorts).
+  - Added regression tests `test_export_episode_social_story_ids_partial_and_merge` ([`tests/test_social_export.py`](tests/test_social_export.py)) and `test_sync_metadata_chapters_updates_timestamps_and_cold_open` ([`tests/test_assembler.py`](tests/test_assembler.py)); verified read-only against `output/2026-12-28` (`Outro & Sources` moved from pre-TTS `00:06:14` to exact `00:05:58`, cold-open Story 1 at `00:00:00`).
+  - Marked Tasks 10.4 and 10.5 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 82]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/social_export.py`, `src/assembler/captions.py`, `src/assembler/__init__.py`, `tests/test_social_export.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `export_episode_social()` adds optional `story_ids` kwarg (`--story-ids` CLI flag); `assemble_episode()` now syncs `metadata.json` chapter timestamps from `manifest.json` `start_sec` when `metadata.json` exists.
+- **Bugs Fixed**: Eliminated pre-TTS chapter timestamp drift in `metadata.json` (and erroneous `Intro` / offset timestamps on cold-open episodes); avoided full-episode social rebuilds when patching 1–5 stories.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 96] - 2026-12-28 (Trim Completed Phases 0–7 from `docs/ROADMAP.md`)
 - **Feature Added / Modified**:
   - Removed completed **Phases 0–7** and **Structure Fixes (Phases A–G)** from [`docs/ROADMAP.md`](docs/ROADMAP.md) per owner request, adding a pointer to git history and [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md). Kept **Phases 8–10** intact.

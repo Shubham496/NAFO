@@ -16,6 +16,7 @@ from src.meta_uploader import (
     R2Client,
     R2Config,
     SocialQueue,
+    _wait_for_ig_container,
     build_social_queue,
     main as meta_main,
     prune_queue_and_r2,
@@ -1359,3 +1360,103 @@ def test_f7_schedule_redacts_errors_logs_and_exits_nonzero(
     monkeypatch.setattr("src.meta_uploader.cli.schedule_social_items", _mark_ig_failed)
     rc = meta_main(["schedule", "--date", "2026-12-23", "--start", "2026-12-24 08:30"])
     assert rc == 1
+
+
+def test_f8_wait_for_ig_container_retries_transient_5xx_and_network_only(
+    tmp_path: Path,
+) -> None:
+    """Poll retries bounded 5xx/transport errors; 4xx & media_publish never retry."""
+    meta = MetaConfig(ig_user_id="67890", page_access_token="tok")
+
+    # 502 then ReadTimeout then FINISHED -> succeeds cleanly.
+    attempts = 0
+
+    def transient_then_ok(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(502, text="bad gateway")
+        if attempts == 2:
+            raise httpx.ReadTimeout("timeout", request=request)
+        return httpx.Response(200, json={"status_code": "FINISHED"})
+
+    _wait_for_ig_container(
+        meta,
+        "cid_1",
+        httpx.Client(transport=httpx.MockTransport(transient_then_ok)),
+        poll_interval_sec=0.0,
+    )
+    assert attempts == 3
+
+    # 400 fails immediately without retrying.
+    attempts = 0
+
+    def client_error(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(400, json={"error": "bad"})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _wait_for_ig_container(
+            meta,
+            "cid_2",
+            httpx.Client(transport=httpx.MockTransport(client_error)),
+            poll_interval_sec=0.0,
+        )
+    assert attempts == 1
+
+    # 3 consecutive 503s exhaust max_transient_errors and raise.
+    attempts = 0
+
+    def persistent_503(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(503, text="down")
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _wait_for_ig_container(
+            meta,
+            "cid_3",
+            httpx.Client(transport=httpx.MockTransport(persistent_503)),
+            poll_interval_sec=0.0,
+        )
+    assert attempts == 3
+
+    # media_publish returning 500 is never retried blindly.
+    export = _make_export(tmp_path)
+    item = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    ).items[0]
+    item.public_urls = ["https://cdn.example.com/reel.mp4"]
+    pub_calls = 0
+
+    def publish_500(request: httpx.Request) -> httpx.Response:
+        nonlocal pub_calls
+        if request.method == "GET":
+            return httpx.Response(200, json={"status_code": "FINISHED"})
+        if request.url.path.endswith("/media_publish"):
+            pub_calls += 1
+            return httpx.Response(500, text="uncertain")
+        return httpx.Response(200, json={"id": "cid_pub"})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        publish_instagram_item(
+            meta,
+            item,
+            client=httpx.Client(transport=httpx.MockTransport(publish_500)),
+            poll_interval_sec=0.0,
+        )
+    assert pub_calls == 1
+
+
+def test_f10_social_publish_workflow_caps_max_per_run() -> None:
+    """CI workflow passes --max-per-run on both live and dry-run invocations."""
+    wf = (
+        Path(__file__).resolve().parent.parent
+        / ".github"
+        / "workflows"
+        / "social_publish.yml"
+    )
+    text = wf.read_text(encoding="utf-8")
+    assert text.count("publish-due --max-per-run 2") == 2

@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 112] - 2026-12-30 (Phase 11 Task 11.5: Polling Retries & CI Backlog Cap — `F8`, `F10`)
+- **Feature Added / Modified**:
+  - **`F8`** in [`src/meta_uploader/graph.py`](src/meta_uploader/graph.py): Added `_POLL_MAX_TRANSIENT_ERRORS = 3` and `max_transient_errors` kwarg to `_wait_for_ig_container()`. Retries consecutive HTTP `5xx` and `httpx.TransportError` errors (resetting on HTTP `200`), fails immediately on `4xx`, and leaves `media_publish` strictly single-shot.
+  - **`F10`** in [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml): Added `--max-per-run 2` to both live and `--dry-run` `publish-due` commands so worst-case polling (`2 × 3 min`) stays safely inside `timeout-minutes: 10`.
+  - Added `test_f8_wait_for_ig_container_retries_transient_5xx_and_network_only` and `test_f10_social_publish_workflow_caps_max_per_run` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
+  - Checked off **Task 11.5** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 97]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader/graph.py`, `.github/workflows/social_publish.yml`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `_wait_for_ig_container()` adds optional `max_transient_errors: int = 3`; CI workflow caps each scheduled run at `--max-per-run 2`.
+- **Bugs Fixed**:
+  - `F8`: Single transient `5xx` or network blip while polling IG container transcoding previously aborted publishing an already-created container.
+  - `F10`: Unbounded overdue IG backlogs previously risked hitting the 10-minute GitHub Actions job timeout.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 111] - 2026-12-30 (Phase 11 Task 11.4: Queue Integrity & Failure Visibility — `F3`, `F4`, `F7`)
 - **Feature Added / Modified**:
   - **`F3` (tombstones)** in [`src/meta_uploader/models.py`](src/meta_uploader/models.py) and [`src/meta_uploader/queue.py`](src/meta_uploader/queue.py):
@@ -216,19 +231,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `assets/fonts/JetBrainsMono-Bold.ttf`, `assets/fonts/Merriweather-BoldItalic.ttf`, `config/theme.yaml`, `src/theme/models.py`, `tests/test_theme.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: `resolve_font_path()` checks `_default_project_root() / cand_path` after `project_root / cand_path` when `system_font_dirs is None`.
 - **Bugs Fixed**: Eliminated `FileNotFoundError` on Linux / font-minimal hosts and temp-`project_root` tests caused by missing `JetBrainsMono-Bold.ttf` / `Merriweather-BoldItalic.ttf` and Windows-only fallback font names.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 97] - 2026-12-28 (Incremental Social `--story-ids` & Exact `metadata.json` Chapters — Tasks 10.4 & 10.5)
-- **Feature Added / Modified**:
-  - **Task 10.4**: Added `--story-ids` (comma-separated or repeatable CLI flag) and `story_ids: Optional[Iterable[str]]` parameter to `export_episode_social()` in [`src/social_export.py`](src/social_export.py) via `_parse_story_ids()` and `_merge_social_report()`. Validates unknown IDs loudly, preserves original 1-based episode folder indices (`02_<story_id>/`), and merges partial exports (respecting `--shorts-only`/`--posts-only`) into existing `social/social_export.json` in episode order.
-  - **Task 10.5**: Added `_format_chapter_timestamp()`, `recompute_chapters_from_manifest()`, and `sync_metadata_chapters()` in [`src/assembler/captions.py`](src/assembler/captions.py) (re-exported in [`src/assembler/__init__.py`](src/assembler/__init__.py)), and wired `sync_metadata_chapters()` at the end of `assemble_episode()` so `metadata.json` `chapters` and the `Chapters:` block in `description` are rewritten from exact floored `manifest.json` `start_sec` timestamps after render (handles cold opens without intro beats by starting the first chapter at `00:00:00`, and no-ops cleanly when `metadata.json` is absent for Shorts).
-  - Added regression tests `test_export_episode_social_story_ids_partial_and_merge` ([`tests/test_social_export.py`](tests/test_social_export.py)) and `test_sync_metadata_chapters_updates_timestamps_and_cold_open` ([`tests/test_assembler.py`](tests/test_assembler.py)); verified read-only against `output/2026-12-28` (`Outro & Sources` moved from pre-TTS `00:06:14` to exact `00:05:58`, cold-open Story 1 at `00:00:00`).
-  - Marked Tasks 10.4 and 10.5 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 82]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/social_export.py`, `src/assembler/captions.py`, `src/assembler/__init__.py`, `tests/test_social_export.py`, `tests/test_assembler.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `export_episode_social()` adds optional `story_ids` kwarg (`--story-ids` CLI flag); `assemble_episode()` now syncs `metadata.json` chapter timestamps from `manifest.json` `start_sec` when `metadata.json` exists.
-- **Bugs Fixed**: Eliminated pre-TTS chapter timestamp drift in `metadata.json` (and erroneous `Intro` / offset timestamps on cold-open episodes); avoided full-episode social rebuilds when patching 1–5 stories.
 - **Breaking Changes**: None.
 
 ---

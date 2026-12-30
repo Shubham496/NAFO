@@ -90,9 +90,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - **`F3` (Medium, `ceabeaf`, Fixed)**: Added `pruned_item_ids` tombstones on `SocialQueue` (`extra="forbid"` — **merge `dev` → `main` before writing tombstones to shared R2 queues**), recorded canonical IDs in `prune_queue_and_r2()`, and skipped matching items in `schedule_social_items()`.
   - **`F4` (Medium, Fixed)**: Added `If-Match` signing in `sign_s3_request()`, `get_bytes_with_etag()`, `QueueConflictError`, and ETag conflict reload + `_merge_queues()` retry (up to 2 retries) inside `R2Client.save_queue()`.
   - **`F7` (Medium, Fixed)**: Redacted and logged FB/IG scheduling/staging errors in `schedule_social_items()` and exited `1` from `meta_uploader schedule` CLI whenever any FB or IG item fails.
-- [ ] **Task 11.5 (P1 — Retry & Backlog Cap: `F8`, `F10`)**: Add bounded retries and CI backlog pacing (`src/meta_uploader/`, `.github/workflows/social_publish.yml`).
-  - **`F8` (Medium)**: Retry transient HTTP 5xx/network errors in `_wait_for_ig_container` polling (limited attempts); never blindly retry `media_publish`.
-  - **`F10` (Low)**: Pass `--max-per-run` in `.github/workflows/social_publish.yml` so overdue backlogs stay inside `timeout-minutes: 10`.
+- [x] **Task 11.5 (P1 — Retry & Backlog Cap: `F8`, `F10`)**: Add bounded retries and CI backlog pacing (`src/meta_uploader/`, `.github/workflows/social_publish.yml`).
+  - **`F8` (Medium, Fixed)**: Retried bounded transient HTTP `5xx` and `httpx.TransportError` errors in `_wait_for_ig_container()` (`_POLL_MAX_TRANSIENT_ERRORS = 3`, reset on success); `4xx` and `media_publish` never retry blindly.
+  - **`F10` (Low, Fixed)**: Passed `--max-per-run 2` in `.github/workflows/social_publish.yml` (both live and dry-run branches) so overdue backlogs stay inside `timeout-minutes: 10` (`2 × 3 min` max polling).
 - [x] **Task 11.6 (P1 — YouTube Upload Safety: `F12`, `F13`)**: Guard against duplicate uploads and receipt overwrites (`src/uploader.py`).
   - **`F12` (Medium)**: Abort if `upload_result.json` already holds a real `video_id` (or fails to parse), unless `--force` / `force=True` is provided (recording an override warning; legacy `DRY_RUN` receipts remain replaceable).
   - **`F13` (Medium)**: Stop overwriting `upload_result.json` during `--dry-run` (write to `upload_result.dry_run.json` instead).

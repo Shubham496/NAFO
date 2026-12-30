@@ -112,9 +112,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 11.11 (P0 — High: `F2` Residual, `F35`)**:
   - **`F2` (High, Fixed)**: In `publish_due_items()` (`src/meta_uploader/queue.py`), retry post-publish `r2.save_queue()` (`_save_queue_with_retry`, 3 attempts); if saving still fails, skip deleting R2 media, halt the publish loop, and skip end-of-run `prune_queue_and_r2()`.
   - **`F35` (High, Fixed)**: In `_apply_beat_edit()` / `_edit_english_and_stat_fields()` (`src/scriptwriter/review.py`), prompt for updated `english_text` (clearing it when narration changed and the user presses Enter) and `stat_value`/`stat_label`/`stat_note` (mirrored to both the beat and `beat.card`, `-` clears) so corrected facts never remain stale on screen.
-- [ ] **Task 11.12 (P1 — Interactive Review Safety: `F36`, `F37`)** (`src/scriptwriter/review.py`):
-  - **`F36` (Medium)**: Run `check_hinglish_narration()` on inline narration edits in `_apply_beat_edit()` / `approve_script()` and re-prompt on failure (blocks Devanagari edits).
-  - **`F37` (Low)**: Track unsaved edits in `approve_script()` and prompt before discarding on `[q]uit`.
+- [x] **Task 11.12 (P1 — Interactive Review Safety: `F36`, `F37`)** (`src/scriptwriter/review.py`):
+  - **`F36` (Medium, Fixed)**: Run `check_hinglish_narration()` on inline narration edits in `_apply_beat_edit()` (re-prompting on failure) and on `[a]pprove` in `approve_script()` (blocking Devanagari/English edits in Hinglish mode).
+  - **`F37` (Low, Fixed)**: Track unsaved edits via `bool` return from `_apply_beat_edit()`/`_edit_english_and_stat_fields()` and prompt before discarding on `[q]uit`.
 - [ ] **Task 11.13 (P1 — Gather Reliability: `F24`, `F25`, `F26`)** (`src/gather.py`):
   - **`F24` (Medium)**: Match `blocked_keywords` on whole-word/phrase boundaries (allowing simple plurals) instead of plain substring matching so `"actor"` no longer drops `"factor"`, `"reactor"`, `"contractor"`, or `"tractor"`; log dropped stories.
   - **`F25` (Medium)**: Log failed feed fetches in `_fetch_url_text()` / `gather_news()`, and refuse to overwrite `stories.json` when zero stories are gathered.

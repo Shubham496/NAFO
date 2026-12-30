@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 99] - 2026-12-28 (Patch/Review CLI Helper & Doc Consistency — Tasks 10.8 & 10.9)
+- **Feature Added / Modified**:
+  - **Task 10.8**: Added [`src/patch_helper.py`](src/patch_helper.py) (`python -m src.patch_helper`) with typed helpers and CLI subcommands: `stock lookup` (`--id`, `--key`, `--query`), `stock ban` (`--id` / `--key`, `--reason`), and `audio resplit` (`--date`, `--beats`, optional `--source-wav`, `--split-at`, `--min-segment-sec`, `--no-trim`, `--no-concat`). Reuses `StockCatalog` (no ad-hoc SQLite queries/column guessing) and Pydantic `SpeechWindow` / `BeatAudioTiming` / `TtsTimingsReport` models with atomic `os.replace` writes to `audio/timings.json`.
+  - Added [`tests/test_patch_helper.py`](tests/test_patch_helper.py) covering provider-key parsing, lookup/ban persistence (and rejected lookup), DP re-splitting, manual `split_points_sec`, out-of-bounds validation, and strict `TtsTimingsReport` reload.
+  - **Task 10.9**: Aligned `AGENTS.md` Lifecycle Step 4 with Rule 11 (targeted `pytest` vs full `pytest -v` only for shared core changes/requests), updated `docs/CURRENT_STATE.md` TTS batching note from "batch narration per story" to `single_batch` (up to `18` beats / `1,800` chars; `2026-12-28` used `5` API calls under `10 RPD`), and clarified `true_peak_db: -1.0` (QA warning threshold) vs `-1.5 dBTP` headroom / `-1.2 dB` limiter pre-AAC in `src/assembler/audio.py` and `±3.5 LUFS` QA tolerance in `src/qa.py`.
+  - Updated [`GUIDE.md`](GUIDE.md) (`src/patch_helper.py`, `tests/test_patch_helper.py`), marked Tasks 10.8 & 10.9 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 84]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/patch_helper.py`, `tests/test_patch_helper.py`, `AGENTS.md`, `docs/CURRENT_STATE.md`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Added standalone CLI module `src/patch_helper.py` (no changes to existing manifest schemas or pipeline stages).
+- **Bugs Fixed**: None (eliminates manual SQLite column guessing during stock bans and Pydantic `ValidationError` retries when re-splitting `audio/timings.json` beats; removes doc drift in `AGENTS.md` and `docs/CURRENT_STATE.md`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 98] - 2026-12-28 (Bundle OFL Fonts & Remove Windows Font Fallbacks — Task 10.10)
 - **Feature Added / Modified**:
   - Added OFL-licensed [`assets/fonts/JetBrainsMono-Bold.ttf`](assets/fonts/JetBrainsMono-Bold.ttf) (`JetBrains/JetBrainsMono` `v2.304`, `277,828` bytes) and [`assets/fonts/Merriweather-BoldItalic.ttf`](assets/fonts/Merriweather-BoldItalic.ttf) (`SorkinType/Merriweather` `master`, `272,088` bytes); verified both load cleanly in Pillow.

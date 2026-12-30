@@ -875,3 +875,63 @@ def test_interactive_review_f35_clears_stale_english_and_updates_stats(
 
     first_beat = next(b for b in reviewed.beats if b.beat_id == "beat_00")
     assert first_beat.english_text == "India and EU sign updated pact in Brussels."
+
+
+def test_interactive_review_f36_and_f37_hinglish_and_unsaved_quit(
+    tmp_path: Path,
+) -> None:
+    """Reject Devanagari/English inline edits and confirm before quitting unsaved."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    bundle = StoriesBundle(
+        run_date=date(2026, 12, 17),
+        cutoff_utc=datetime(2026, 12, 16, 6, 0, tzinfo=timezone.utc),
+        stories=[stories[0], stories[2]],
+    )
+    ep_dir = tmp_path / "output" / "2026-12-17"
+    ep_dir.mkdir(parents=True)
+    stories_path = ep_dir / "stories.json"
+    stories_path.write_text(bundle.model_dump_json(indent=2), encoding="utf-8")
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    _, _, script_path, _ = generate_script_and_metadata(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=ep_dir,
+        story_count=2,
+        draft_generator=lambda _p, _c: draft,
+    )
+
+    inputs = iter(
+        [
+            "e beat_00",
+            "भारत और EU ने नई डील साइन की है।",  # Devanagari -> re-prompted
+            "India signed a trade pact today.",  # pure English -> re-prompted
+            "India aur EU ne trade pact par baat ki hai.",  # valid Hinglish
+            "",
+            "q",  # prompts because unsaved edits exist
+            "n",  # cancel quit
+            "q",  # prompt again
+            "y",  # confirm discard & quit
+        ]
+    )
+    printed: list[str] = []
+    reviewed = approve_script(
+        script_path,
+        approve=None,
+        pronunciation=cfg.pronunciation,
+        input_fn=lambda _prompt: next(inputs),
+        output_fn=printed.append,
+    )
+    assert any("Devanagari" in line for line in printed)
+    assert any("purely English" in line for line in printed)
+    assert any("Quit cancelled" in line for line in printed)
+    assert reviewed.approved is False
+    # Disk file stays unchanged because edits were discarded on quit.
+    disk_script = EpisodeScript.model_validate_json(
+        script_path.read_text(encoding="utf-8")
+    )
+    assert disk_script.approved is False
+    assert disk_script.beats[0].narration != (
+        "India aur EU ne trade pact par baat ki hai."
+    )

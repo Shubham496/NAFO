@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 95] - 2026-12-28 (Scripting Timeout/503 Model Fallback for Hinglish Rewrite — Task 10.6)
+- **Feature Added / Modified**:
+  - Reviewed and committed [`src/scriptwriter/generation.py`](src/scriptwriter/generation.py): extended `_is_transient_gemini_error()` to inspect exception class names and `TIMEOUT`/`TIMED OUT` messages (catching `httpx.ReadTimeout`), extracted `_scripting_model_chain()` for deduplicated primary + fallback model lists, and reused it in both `_call_gemini_structured()` and `_rewrite_hinglish_beat()`.
+  - Added `test_hinglish_beat_rewrite_falls_back_on_503_and_timeout` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`17 passed in 1.45s`, `flake8` & `black --check` clean).
+  - Marked Task 10.6 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 80]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/scriptwriter/generation.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (internal fallback helper & retry resilience only).
+- **Bugs Fixed**: Single-beat Hinglish rewrite (`_rewrite_hinglish_beat`) previously called only the primary scripting model and crashed on transient `503`/`ReadTimeout` errors instead of falling back.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 94] - 2026-12-28 (Semantic Event Clustering Inside `cluster_and_rank_stories` — Task 10.3)
 - **Feature Added / Modified**:
   - Diagnosed `output/2026-12-28/stories.json` (`126` stories): pairwise `title_similarity()` scored only `0.250–0.549` across 8 Sheikh Hasina/Bangladesh return articles and `0.311–0.500` across 3 Cuba/Havana strike articles (none reached `0.62`), while `_match_trend_to_story` tagged unrelated live blogs/articles (`#CongressFoundationDay`, `#DonaldTrump`, `Bangladesh`) with `+6.0` boosts.

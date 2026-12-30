@@ -774,6 +774,7 @@ def test_publish_due_items_f2_isolated_post_publish_errors(
         now_utc=now,
         http_client=httpx.Client(transport=httpx.MockTransport(meta_ok_handler)),
         poll_interval_sec=0.0,
+        save_retry_delay_sec=0.0,
     )
     assert (published, failed) == (1, 0)
     assert updated.items[0].ig_status == "published"
@@ -979,3 +980,135 @@ def test_schedule_social_items_f6_and_f14_idempotent_fb_and_ig_reschedule(
     assert persisted_after.items[0].ig_status == "published"
     assert persisted_after.items[0].scheduled_at_utc == q2.items[0].scheduled_at_utc
     assert persisted_after.items[1].scheduled_at_utc == q3.items[1].scheduled_at_utc
+
+
+def test_publish_due_items_f2_retries_save_and_halts_on_persistent_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Retry post-publish save; persistent failure skips delete and halts batch."""
+    export = _make_export(tmp_path)
+    queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+        step_minutes=5,
+    )
+    for idx, item in enumerate(queue.items):
+        item.ig_status = "queued"
+        item.r2_keys = [f"social/item_{idx}.bin"]
+        item.public_urls = [f"https://cdn.example.com/item_{idx}.bin"]
+    stale_failed = queue.items[0].model_copy(
+        update={
+            "item_id": "stale-failed",
+            "ig_status": "failed",
+            "failed_at_utc": "2026-12-01T00:00:00+00:00",
+            "r2_keys": ["social/stale.bin"],
+            "public_urls": ["https://cdn.example.com/stale.bin"],
+            "ig_error": "old error",
+        }
+    )
+    queue.items.append(stale_failed)
+
+    r2_cfg = R2Config(
+        endpoint_url="https://acct.r2.cloudflarestorage.com",
+        access_key_id="AK",
+        secret_access_key="SK",
+        bucket_name="my-bucket",
+        public_base_url="https://cdn.example.com",
+    )
+    meta = MetaConfig(ig_user_id="67890", page_access_token="tok")
+    now = datetime(2026, 12, 24, 4, 0, tzinfo=timezone.utc)
+
+    def meta_ok_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"status_code": "FINISHED"})
+        if request.url.path.endswith("/media_publish"):
+            return httpx.Response(200, json={"id": "ig_live"})
+        return httpx.Response(200, json={"id": "ig_c"})
+
+    # Case 1: persistent PUT failure retries 3x, skips deletes, halts before item 1.
+    store: dict[str, bytes] = {
+        DEFAULT_QUEUE_KEY: queue.model_dump_json().encode("utf-8"),
+    }
+    put_attempts = 0
+    deleted: list[str] = []
+    publish_calls = 0
+
+    def r2_always_fail_put(request: httpx.Request) -> httpx.Response:
+        nonlocal put_attempts
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            put_attempts += 1
+            return httpx.Response(500, text="r2 outage")
+        if request.method == "DELETE":
+            deleted.append(key)
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+    def counting_meta_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal publish_calls
+        if request.url.path.endswith("/media_publish"):
+            publish_calls += 1
+        return meta_ok_handler(request)
+
+    r2_fail = R2Client(
+        r2_cfg,
+        client=httpx.Client(transport=httpx.MockTransport(r2_always_fail_put)),
+    )
+    updated, published, failed = publish_due_items(
+        meta,
+        r2_fail,
+        now_utc=now,
+        http_client=httpx.Client(transport=httpx.MockTransport(counting_meta_handler)),
+        poll_interval_sec=0.0,
+        save_retry_delay_sec=0.0,
+    )
+    assert (published, failed) == (1, 0)
+    assert publish_calls == 1
+    assert put_attempts == 3
+    assert deleted == []
+    assert updated.items[0].ig_status == "published"
+    assert updated.items[1].ig_status == "queued"
+    assert updated.items[2].r2_keys == ["social/stale.bin"]
+    assert "skipping R2 delete and halting run" in capsys.readouterr().out
+
+    # Case 2: transient PUT failure on attempt 1 recovers on retry 2 and continues.
+    put_attempts = 0
+    deleted.clear()
+
+    def r2_transient_put(request: httpx.Request) -> httpx.Response:
+        nonlocal put_attempts
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            put_attempts += 1
+            if put_attempts == 1:
+                return httpx.Response(500, text="transient blip")
+            store[key] = request.content
+            return httpx.Response(200)
+        if request.method == "DELETE":
+            deleted.append(key)
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+    r2_flaky = R2Client(
+        r2_cfg,
+        client=httpx.Client(transport=httpx.MockTransport(r2_transient_put)),
+    )
+    updated, published, failed = publish_due_items(
+        meta,
+        r2_flaky,
+        now_utc=now,
+        http_client=httpx.Client(transport=httpx.MockTransport(meta_ok_handler)),
+        poll_interval_sec=0.0,
+        save_retry_delay_sec=0.0,
+    )
+    assert (published, failed) == (2, 0)
+    assert put_attempts == 4  # 2 for item 0 + 1 for item 1 + 1 for stale cleanup
+    assert updated.items[0].ig_status == "published"
+    assert updated.items[1].ig_status == "published"
+    assert "social/item_0.bin" in deleted
+    assert "social/item_1.bin" in deleted
+    assert "social/stale.bin" in deleted

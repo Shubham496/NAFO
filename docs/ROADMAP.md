@@ -75,7 +75,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ## Phase 11: Code Review Hardening (`ceabeaf` & `F1`–`F37` Audit)
 
-> Source: verified against `dev` at `3160c8a` (`main` merged at `3bc581a`; `NAFO code review findings – Findings.md`, updated `2026-12-30`). **`F1`, `F5`, `F6`, `F11`–`F15` are fixed and merged into `main`. `F2` is only partly fixed (save-failure residual) and `F35` (stale on-screen English text after narration edits) is High open.**
+> Source: verified against `dev` at `3160c8a` (`main` merged at `3bc581a`; `NAFO code review findings – Findings.md`, updated `2026-12-30`). **`F1`, `F2`, `F5`, `F6`, `F11`–`F15`, and `F35` are fixed (`F2` residual & `F35` on `dev`, pending `main` merge).**
 
 - [x] **Task 11.1 (P0 — Merge Blocker: `F1`, `F2`, `F5`)**: Fix stale-media cleanup retention, post-publish state corruption, and test coverage (`src/meta_uploader/queue.py`, `tests/test_meta_uploader.py`).
   - **`F1` (High, `ceabeaf`, Fixed)**: Added `failed_at_utc` on `SocialQueueItem` and aged failed media/history from it (legacy fallback to `scheduled_at_utc`). Merged to `main` (`3bc581a`).
@@ -109,9 +109,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - [ ] Guard `r2.save_queue()` in `publish_due_items()`'s failure `except` branch so an R2 outage does not abort remaining items or cleanup.
   - [ ] Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
   - [ ] Replace deprecated `hi_audio_en_text` fixture strings in `tests/test_uploader.py` with `hinglish_audio_en_text` (removes 6 deprecation warnings).
-- [ ] **Task 11.11 (P0 — High: `F2` Residual, `F35`)**:
-  - **`F2` (High, Partly Fixed)**: In `publish_due_items()` (`src/meta_uploader/queue.py`), retry post-publish `r2.save_queue()`; if saving still fails, skip deleting R2 media and stop the run so a published post is not left `queued` with missing media or reposted.
-  - **`F35` (High)**: In `_apply_beat_edit()` (`src/scriptwriter/review.py`), prompt for updated `english_text` (clear it if narration changed and `english_text` was not updated) and `stat_value`/`stat_label`/`stat_note` so corrected facts never remain stale on screen.
+- [x] **Task 11.11 (P0 — High: `F2` Residual, `F35`)**:
+  - **`F2` (High, Fixed)**: In `publish_due_items()` (`src/meta_uploader/queue.py`), retry post-publish `r2.save_queue()` (`_save_queue_with_retry`, 3 attempts); if saving still fails, skip deleting R2 media, halt the publish loop, and skip end-of-run `prune_queue_and_r2()`.
+  - **`F35` (High, Fixed)**: In `_apply_beat_edit()` / `_edit_english_and_stat_fields()` (`src/scriptwriter/review.py`), prompt for updated `english_text` (clearing it when narration changed and the user presses Enter) and `stat_value`/`stat_label`/`stat_note` (mirrored to both the beat and `beat.card`, `-` clears) so corrected facts never remain stale on screen.
 - [ ] **Task 11.12 (P1 — Interactive Review Safety: `F36`, `F37`)** (`src/scriptwriter/review.py`):
   - **`F36` (Medium)**: Run `check_hinglish_narration()` on inline narration edits in `_apply_beat_edit()` / `approve_script()` and re-prompt on failure (blocks Devanagari edits).
   - **`F37` (Low)**: Track unsaved edits in `approve_script()` and prompt before discarding on `[q]uit`.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+import time
 from typing import Literal, Optional, TYPE_CHECKING
 
 import httpx
@@ -30,6 +31,30 @@ from .r2 import R2Client, stage_ig_media_to_r2
 
 if TYPE_CHECKING:
     from src.social_export import SocialExportReport
+
+_POST_PUBLISH_SAVE_ATTEMPTS = 3
+_POST_PUBLISH_SAVE_RETRY_SEC = 0.5
+
+
+def _save_queue_with_retry(
+    r2: R2Client,
+    queue: SocialQueue,
+    queue_key: str,
+    *,
+    attempts: int = _POST_PUBLISH_SAVE_ATTEMPTS,
+    retry_delay_sec: float = _POST_PUBLISH_SAVE_RETRY_SEC,
+) -> Optional[Exception]:
+    """Retry ``r2.save_queue()`` after publish; return the last error on failure."""
+    last_exc: Optional[Exception] = None
+    for attempt in range(1, max(1, attempts) + 1):
+        try:
+            r2.save_queue(queue, queue_key)
+            return None
+        except Exception as exc:
+            last_exc = exc
+            if attempt < attempts and retry_delay_sec > 0:
+                time.sleep(retry_delay_sec * attempt)
+    return last_exc
 
 
 def build_social_queue(
@@ -187,6 +212,7 @@ def publish_due_items(
     history_retention_days: int = DEFAULT_QUEUE_HISTORY_RETENTION_DAYS,
     http_client: Optional[httpx.Client] = None,
     poll_interval_sec: float = _VIDEO_POLL_INTERVAL_SEC,
+    save_retry_delay_sec: float = _POST_PUBLISH_SAVE_RETRY_SEC,
 ) -> tuple[SocialQueue, int, int]:
     """Publish every queued Instagram item whose ``scheduled_at_utc <= now_utc``.
 
@@ -199,6 +225,7 @@ def publish_due_items(
     published_count = 0
     failed_count = 0
     processed_count = 0
+    save_failed = False
 
     for item in queue.items:
         if max_per_run is not None and processed_count >= max_per_run:
@@ -239,17 +266,24 @@ def publish_due_items(
             item.published_at_utc = current.isoformat()
             item.failed_at_utc = None
             published_count += 1
-            # Keep post-publish persistence/cleanup isolated so a storage error
+            # Retry post-publish persistence in isolation so a storage error
             # never flips an already-published post back to failed.
-            try:
-                r2.save_queue(queue, queue_key)
-            except Exception as exc:
-                err_text = _redact_secret(str(exc), meta.page_access_token)
+            save_exc = _save_queue_with_retry(
+                r2,
+                queue,
+                queue_key,
+                retry_delay_sec=save_retry_delay_sec,
+            )
+            if save_exc is not None:
+                err_text = _redact_secret(str(save_exc), meta.page_access_token)
                 print(
                     f"[WARN] Published IG {item.item_id} ({item.title}) but failed "
-                    f"to save queue state: {err_text}",
+                    f"to save queue state after {_POST_PUBLISH_SAVE_ATTEMPTS} "
+                    f"attempts; skipping R2 delete and halting run: {err_text}",
                     flush=True,
                 )
+                save_failed = True
+                break
             if cleanup_r2:
                 # Delete staged media once IG ingests it to stay within R2 free tier.
                 for key in item.r2_keys:
@@ -264,7 +298,7 @@ def publish_due_items(
                         )
         processed_count += 1
 
-    if cleanup_r2 and not dry_run:
+    if cleanup_r2 and not dry_run and not save_failed:
         deleted_objs, pruned_items = prune_queue_and_r2(
             queue,
             r2,

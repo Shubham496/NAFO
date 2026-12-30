@@ -8,6 +8,7 @@ from typing import Callable, Optional
 from src.config_loader import PronunciationConfig
 from src.schemas import (
     EpisodeScript,
+    ScriptBeat,
     StoriesBundle,
 )
 from src.scriptwriter.models import _META_EXCLUSION_RE
@@ -101,7 +102,7 @@ def _apply_beat_edit(
     input_fn: Callable[[str], str],
     output_fn: Callable[[str], None],
 ) -> None:
-    """Interactively edit one beat's narration/headline and re-run pronunciation."""
+    """Interactively edit one beat and keep derived on-screen fields in sync."""
     target = next((b for b in script.beats if b.beat_id == beat_id), None)
     if target is None:
         output_fn(f"Beat {beat_id!r} not found.")
@@ -109,6 +110,7 @@ def _apply_beat_edit(
 
     output_fn(f"Current narration: {target.narration}")
     new_narration = input_fn("New narration (Enter to keep): ").strip()
+    narration_changed = bool(new_narration) and new_narration != target.narration
     if new_narration:
         target.narration = new_narration
         target.caption_text = new_narration
@@ -121,6 +123,58 @@ def _apply_beat_edit(
     new_screen = input_fn("New on-screen text (Enter to keep): ").strip()
     if new_screen:
         target.on_screen_text = new_screen
+
+    _edit_english_and_stat_fields(
+        target,
+        narration_changed=narration_changed,
+        input_fn=input_fn,
+        output_fn=output_fn,
+    )
+
+
+def _edit_english_and_stat_fields(
+    target: ScriptBeat,
+    *,
+    narration_changed: bool,
+    input_fn: Callable[[str], str],
+    output_fn: Callable[[str], None],
+) -> None:
+    """Prompt for ``english_text`` and stat fields so edits stay consistent."""
+    if target.english_text and target.english_text.strip():
+        output_fn(f"Current english_text: {target.english_text}")
+        prompt = (
+            "New english_text (Enter to clear stale value): "
+            if narration_changed
+            else "New english_text (Enter to keep): "
+        )
+        new_english = input_fn(prompt).strip()
+        if new_english:
+            target.english_text = new_english
+        elif narration_changed:
+            target.english_text = None
+            output_fn("Cleared stale english_text because narration changed.")
+    elif narration_changed and target.english_text is not None:
+        target.english_text = None
+
+    has_stats = target.visual_type == "stat_card" or any(
+        getattr(target, field) or (target.card and getattr(target.card, field))
+        for field in ("stat_value", "stat_label", "stat_note")
+    )
+    if not has_stats:
+        return
+
+    for field in ("stat_value", "stat_label", "stat_note"):
+        current_val = getattr(target, field)
+        if current_val is None and target.card is not None:
+            current_val = getattr(target.card, field)
+        output_fn(f"Current {field}: {current_val or ''}")
+        raw = input_fn(f"New {field} (Enter to keep, '-' to clear): ").strip()
+        if not raw:
+            continue
+        updated: Optional[str] = None if raw == "-" else raw
+        setattr(target, field, updated)
+        if target.card is not None:
+            setattr(target.card, field, updated)
 
 
 def approve_script(

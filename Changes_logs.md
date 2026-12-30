@@ -5,6 +5,102 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 108] - 2026-12-29 (Phase 11 Task 11.10: Split `src/meta_uploader.py` into Package)
+- **Feature Added / Modified**:
+  - Split monolithic `src/meta_uploader.py` (`1,147` lines) into a cohesive [`src/meta_uploader/`](src/meta_uploader/__init__.py) package per `AGENTS.md` Rule 23 (zero behavioral changes):
+    - `models.py` (`211` lines): Pydantic schemas, constants, timezone/redaction helpers, and env config loaders.
+    - `r2.py` (`181` lines): AWS SigV4 signer, `R2Client`, and `stage_ig_media_to_r2()`.
+    - `graph.py` (`215` lines): Facebook carousel/Reel scheduling and Instagram container polling/publishing.
+    - `queue.py` (`454` lines): `build_social_queue()`, `prune_queue_and_r2()`, `publish_due_items()`, and `schedule_social_items()`.
+    - `cli.py` (`145` lines): CLI parser and `main()`.
+    - `__init__.py` (`87` lines) re-exporting all public/helper symbols and `__main__.py` (`8` lines) keeping `python -m src.meta_uploader` compatible (including `.github/workflows/social_publish.yml`).
+  - Updated [`GUIDE.md`](GUIDE.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 11.10 split sub-item `[x]`; noted `tests/test_uploader.py` now emits 6 deprecation warnings).
+  - Archived `[Entry 93]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader.py` (deleted), `src/meta_uploader/{__init__,__main__,models,r2,graph,queue,cli}.py`, `GUIDE.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Module layout refactored from single file to package; all imports and CLI entrypoints remain backwards-compatible.
+- **Bugs Fixed**: None (pure modularity refactor ahead of Tasks 11.4 and 11.5).
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 107] - 2026-12-29 (Phase 11 Task 11.6: YouTube Upload Safety — `F12`, `F13` & Task 11.10 Roadmap)
+- **Feature Added / Modified**:
+  - Updated [`src/uploader.py`](src/uploader.py):
+    - **`F12`**: Added `_read_existing_video_id()` and `force: bool = False` / `--force` CLI flag; `upload_episode_to_youtube()` now aborts before QA/OAuth/upload if `upload_result.json` already contains a real `video_id` (or fails to parse), while allowing legacy `DRY_RUN` receipts to be replaced and recording a warning when `force=True` overrides an existing receipt.
+    - **`F13`**: Added `_DRY_RUN_RECEIPT_FILENAME = "upload_result.dry_run.json"` so `--dry-run` no longer overwrites a real `upload_result.json`.
+  - Added `test_upload_episode_f12_and_f13_guard_existing_receipt` and `test_upload_episode_f12_allows_legacy_dry_run_receipt_and_blocks_corrupt` (plus dry-run filename assertions) in [`tests/test_uploader.py`](tests/test_uploader.py).
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md): checked off **Task 11.6** and added **Task 11.10 (P2 — Modularity & Hygiene)** tracking `src/meta_uploader.py` touch-to-split, guarded failure-path `save_queue()`, `social_queue.dry_run.json` dry-run parity, and deprecated `hi_audio_en_text` fixture cleanup in `tests/test_uploader.py`.
+  - Archived `[Entry 92]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/uploader.py`, `tests/test_uploader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `upload_episode_to_youtube()` adds `force: bool = False` (CLI `--force`); `--dry-run` writes `upload_result.dry_run.json` instead of `upload_result.json`.
+- **Bugs Fixed**:
+  - `F12`: Re-running YouTube upload on an already-uploaded episode previously uploaded a duplicate video without warning.
+  - `F13`: Running `--dry-run` previously overwrote a real `upload_result.json` receipt with `video_id="DRY_RUN"`.
+- **Breaking Changes**: None (legacy `DRY_RUN` receipts remain replaceable; re-uploading over a real `video_id` now requires explicit `--force`).
+
+---
+
+## [Entry 106] - 2026-12-29 (Phase 11 Task 11.3: Idempotent Scheduling — `F6`, `F14`, `F15`)
+- **Feature Added / Modified**:
+  - Updated [`src/meta_uploader.py`](src/meta_uploader.py):
+    - **`F15`**: Dropped position-dependent `seq_num` from `build_social_queue()` `item_id` (`YYYY-MM-DD-{media_type}-{story_id}`) and added `_item_identity()` (`(run_date, media_type, story_id)`) so legacy `seq_num` IDs still deduplicate cleanly.
+    - **`F6` & `F14`**: Extracted `schedule_social_items()` (and `_load_local_queue()`) so `schedule` reads prior local `social_queue.json` + R2 before writing, skips Facebook scheduling when `fb_post_id` is already persisted (preserving out-of-slice local entries and mirroring `fb_post_id` to R2), updates still-`queued` IG items in place on reschedule without re-uploading media, skips terminal IG entries, avoids overwriting existing local `social_queue.json` on `--dry-run`, and writes R2 only when `dirty`.
+  - Added `test_build_social_queue_f15_item_id_independent_of_position` and `test_schedule_social_items_f6_and_f14_idempotent_fb_and_ig_reschedule` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
+  - Checked off **Task 11.3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 91]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader.py`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New `schedule_social_items()` helper in `src/meta_uploader.py`; `item_id` format drops `seq_num` (legacy IDs matched via `_item_identity()`).
+- **Bugs Fixed**:
+  - `F6`: Rerunning `schedule` previously called Facebook scheduling unconditionally, creating duplicate posts.
+  - `F14`: Rerunning `schedule` with a new start time previously re-uploaded media to R2 and silently skipped updating the existing queued IG entry.
+  - `F15`: Reordering or inserting stories changed `seq_num` inside `item_id`, bypassing deduplication.
+- **Breaking Changes**: None (legacy `YYYY-MM-DD-NN-{media_type}-{story_id}` records remain matched via `(run_date, media_type, story_id)`).
+
+---
+
+## [Entry 105] - 2026-12-29 (Phase 11 P0 Fixes: `F1`, `F2`, `F5` & `F11`)
+- **Feature Added / Modified**:
+  - **Task 11.1 (`F1`, `F2`, `F5`)** in [`src/meta_uploader.py`](src/meta_uploader.py):
+    - Added optional `failed_at_utc: Optional[str] = None` to `SocialQueueItem`, recorded it on publish failure, cleared it on success, and updated `prune_queue_and_r2()` to age `failed` items from `failed_at_utc` (legacy fallback to `scheduled_at_utc`). **Rollout note**: merge to `main` before writers emit `failed_at_utc` because `SocialQueueItem` sets `extra="forbid"`.
+    - Split `publish_instagram_item()` into `try / except / else` inside `publish_due_items()` so post-publish `r2.save_queue()` and `r2.delete_object()` errors log redacted `[WARN]` messages without flipping `ig_status` to `"failed"` or double-counting `failed_count`.
+    - Added `test_publish_due_items_f1_retention_counts_from_failure_time`, `test_publish_due_items_f2_isolated_post_publish_errors`, and `test_publish_due_items_f5_cleanup_deletes_and_saves_queue` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
+  - **Task 11.2 (`F11`)** in [`src/uploader.py`](src/uploader.py):
+    - Updated `resolve_publish_at()` to reject non-future (`parsed <= now_dt`) `--publish-at` overrides, matching the `--schedule` guard, and added regression assertions in [`tests/test_uploader.py`](tests/test_uploader.py).
+  - Recorded durable queue/scheduler gotchas in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), checked off Tasks 11.1 & 11.2 in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 90]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader.py`, `src/uploader.py`, `tests/test_meta_uploader.py`, `tests/test_uploader.py`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `SocialQueueItem` gains optional `failed_at_utc: Optional[str] = None`; `resolve_publish_at()` now raises `ValueError` for non-future `--publish-at` timestamps.
+- **Bugs Fixed**:
+  - `F1`: Overdue failed IG items previously aged from `scheduled_at_utc`, deleting media and history prematurely on the same run they failed.
+  - `F2`: Exceptions in post-publish `r2.save_queue()` or `r2.delete_object()` previously fell into the publish `except` block and overwrote `published` with `failed`.
+  - `F11`: `--publish-at` previously checked timezone offset only and allowed past timestamps to reach YouTube.
+- **Breaking Changes**: None (merge `main` before writing `failed_at_utc` into shared R2 queues; callers passing past `--publish-at` timestamps now fail loudly as intended).
+
+---
+
+## [Entry 104] - 2026-12-29 (Add Phase 11 Code Review Hardening Roadmap)
+- **Feature Added / Modified**:
+  - Verified all 20 findings (`F1`–`F20`) from `NAFO code review findings – Findings.md` against `dev` at `ceabeaf` and added **Phase 11: Code Review Hardening** (**Tasks 11.1–11.9**) to [`docs/ROADMAP.md`](docs/ROADMAP.md) ordered from merge blockers (`F1`, `F2`, `F5`) and YouTube scheduling safety (`F11`) to idempotency, queue integrity, retry/pacing, upload safety, video-review gating, citation/resume fixes, and fact/vision/licence QA.
+  - Recorded verified precision notes: `F2` covers both post-publish `r2.save_queue()` (L720) and `r2.delete_object()` (L724); `F1` notes `extra="forbid"` rollout ordering with `main`; `F7` notes missing `_redact_secret()` on L948/L960; `F9` distinguishes Instagram (no QA/approval check) from YouTube (already runs automated QA + script approval, missing human video-review sign-off).
+  - Archived `[Entry 89]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (roadmap tracking update only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 103] - 2026-12-29 (Auto-Cleanup Stale Failed R2 Media & Old Queue History)
+- **Feature Added / Modified**:
+  - Added `DEFAULT_FAILED_MEDIA_RETENTION_DAYS = 7`, `DEFAULT_QUEUE_HISTORY_RETENTION_DAYS = 30`, and `prune_queue_and_r2()` in [`src/meta_uploader.py`](src/meta_uploader.py). Called automatically from `publish_due_items()` when `cleanup_r2=True` and `not dry_run` (saving `queues/social_queue.json` only when something was actually deleted/pruned).
+  - Deletes R2 media for `failed` items older than `7` days while preserving their queue record (`r2_keys`/`public_urls` cleared, `ig_error` kept); drops terminal (`published`/`skipped`/`failed`) items older than `30` days after deleting any leftover R2 keys. Never touches `queued` or `pending` items.
+  - Added optional `--failed-retention-days` and `--history-retention-days` flags to `publish-due` CLI (defaults apply automatically to `.github/workflows/social_publish.yml` without workflow edits).
+  - Added `test_prune_queue_and_r2_retention_and_safety` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) and archived `[Entry 88]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader.py`, `tests/test_meta_uploader.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `publish_due_items()` adds optional `failed_retention_days` (default `7`) and `history_retention_days` (default `30`) kwargs; CLI `publish-due` adds matching flags.
+- **Bugs Fixed**: None (prevents orphaned R2 media from unretried failed posts and unbounded growth of `queues/social_queue.json`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 102] - 2026-12-29 (Log Redacted Instagram Publish Errors in `publish_due_items`)
 - **Feature Added / Modified**:
   - Added `_redact_secret()` (regex + exact token match for `access_token=...`) in [`src/meta_uploader.py`](src/meta_uploader.py) and updated the `except Exception` block in `publish_due_items()` to print `[ERROR] Failed to publish IG {item.item_id} ({item.title}): {err_text}` (`flush=True`) and store the redacted string in `item.ig_error` so GitHub Actions logs expose failure causes without leaking `META_PAGE_ACCESS_TOKEN`.
@@ -118,86 +214,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 93] - 2026-12-28 (Defer Social Exports Until After Human Gate #2 — Task 10.2)
-- **Feature Added / Modified**:
-  - Updated [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md) to run the main pipeline with `--qa` and **without** `--social` (`python -m src.pipeline all --qa --date YYYY-MM-DD`, including resume examples), and run `python -m src.social_export --date YYYY-MM-DD` only **after** AI visual review and Human Gate #2 sign-off.
-  - Added §4 SLA Invariant #7 (**Post-Gate Social Exports**) in [`AGENTS.md`](AGENTS.md); kept `--social` opt-in support and `social` ∥ `qa` pairing intact in `src/pipeline/__init__.py` and `tests/test_pipeline.py`.
-  - Marked Task 10.2 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 78]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `.agents/skills/daily-news-runbook/SKILL.md`, `AGENTS.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (runbook & governance update only; `--social` is already opt-in in `src/pipeline/__init__.py`).
-- **Bugs Fixed**: None (prevents wasting ~2.5–3 min per pre-sign-off rework pass regenerating Reels/Shorts and carousels).
-- **Breaking Changes**: None.
 
----
-
-## [Entry 92] - 2026-12-28 (Fail-Closed Vision QA, VisionGate & QA Reporting — Task 10.1)
-- **Feature Added / Modified**:
-  - Updated [`src/visual_qa.py`](src/visual_qa.py) so Gemini Vision QA **fails closed** (`source="vision_unavailable"`, `approved=False`) on API errors instead of returning passing pixel heuristics; added optional `model` parameter to `check_visual_with_gemini()`, transient model fallback (`scripting.model` + `scripting.fallback_models`, deduplicated, max 3), and per-run `VisionGate` (5s min pacing, 3-failure / 30s cooldown circuit breaker, atomic `os.replace` cache in `logs/vision_qa_cache.json` keyed on model + image SHA-256 + normalized query + normalized `on_screen_text`, checked before breaker, `INFO` success logging, and `checked`/`cache_hits`/`unavailable_count` counters).
-  - Updated `audit_stock_catalog()` to return explicit `"unavailable"` count (excluded from `checked`/`passed`) and never call `mark_rejected()` on unavailable verdicts; CLI prints `unavailable=...`.
-  - Updated [`src/visuals/resolver.py`](src/visuals/resolver.py): `_passes_visual_qa()` returns `None` when unavailable (without banning or adding to `episode_used_ids`), short-circuiting Step 1, skipping Step 2 remote fetch and Step 3 local-pool re-check, and falling through directly to verified `same_story_assets` reuse or `local_card`; `resolve_visuals_for_episode()` instantiates a per-run `VisionGate` and persists its counters to `VisualsManifest`.
-  - Added optional `vision_qa_checked`, `vision_qa_cache_hits`, and `vision_qa_unavailable_count` fields to `VisualsManifest` in [`src/schemas.py`](src/schemas.py); wired `check_source_citations()` in [`src/qa.py`](src/qa.py) to surface all 3 counters in `qa_report.json` with a warning when `vision_qa_unavailable_count > 0`.
-  - Updated exact-dict assertion in [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py) (`"unavailable": 0`) and added [`tests/test_visual_qa_fail_closed.py`](tests/test_visual_qa_fail_closed.py) covering `503` model fallback, breaker trip after 3 failures, persistent headline-scoped cache preceding breaker, audit/resolver non-banning, single check per beat + zero remote fetch during outage, and QA warning reporting.
-  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 10.1 `[x]`) and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md); archived `[Entry 77]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/visual_qa.py`, `src/visuals/resolver.py`, `src/schemas.py`, `src/qa.py`, `tests/test_cards_and_qa.py`, `tests/test_visual_qa_fail_closed.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `VisualQaVerdict.source` adds `"vision_unavailable"`; `VisualsManifest` adds optional `vision_qa_checked`, `vision_qa_cache_hits`, `vision_qa_unavailable_count`; `audit_stock_catalog()` dict adds `"unavailable"`; `_passes_visual_qa()` returns `Optional[bool]`; `logs/vision_qa_cache.json` persists Vision QA verdicts atomically.
-- **Bugs Fixed**: Eliminated fail-open Vision QA bypass where transient Gemini errors (`429`/`503`/timeout) silently passed unverified stock photos via pixel heuristics; prevented outages from permanently banning healthy photos in `assets/stock/catalog.db` or triggering redundant remote fetches.
-- **Breaking Changes**: Callers asserting exact keys from `audit_stock_catalog()` must include `"unavailable"`; `_passes_visual_qa()` callers must distinguish `None` (unavailable) from `False` (rejected).
-
----
-
-## [Entry 91] - 2026-12-28 (Refine Phase 10 Roadmap: Tasks 10.1–10.3 & Add 10.10–10.11)
-- **Feature Added / Modified**:
-  - Updated **Tasks 10.1–10.3** and appended **Tasks 10.10** (portable OFL fonts) and **10.11** (cross-beat Stage 4 prefetch after 10.1) in [`docs/ROADMAP.md`](docs/ROADMAP.md), integrating verified details from the external Phase 10 review draft (`VisionGate`, `source="vision_unavailable"`, exact-dict assertion in `tests/test_cards_and_qa.py`, `--social` already opt-in, preserving `title_similarity()` for cross-day dedup).
-  - Adjusted **Task 10.3** target to **10 distinct events** (aligning with the new 10-story episode cap) and clarified **Task 10.11** as *across-beat* prefetch complementing Task 9.4's per-beat concurrency.
-  - Archived `[Entry 76]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (roadmap documentation update only).
-- **Bugs Fixed**: Corrected Task 10.2 description (`--social` is already opt-in in `src/pipeline/__init__.py`).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 90] - 2026-12-28 (Enforce 10-Story Episode Cap in Config, Schema & QA)
-- **Feature Added / Modified**:
-  - Updated [`config/channel.yaml`](config/channel.yaml) `channel.stories_per_episode` from `12` to `10`.
-  - Tightened `stories_per_episode` and `test_stories_per_episode` upper bound from `le=20` to `le=10` in [`src/config_loader.py`](src/config_loader.py) (`ChannelMetaConfig`).
-  - Added optional `max_stories: Optional[int] = None` to `check_source_citations` in [`src/qa.py`](src/qa.py) and wired `run_pre_publish_qa` to pass `cfg.channel.channel.stories_per_episode`, failing QA if `len(script.stories_used) > max_stories`.
-  - Updated [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) (`stories_per_episode == 10`) and added regression tests in [`tests/test_config_loader.py`](tests/test_config_loader.py) and [`tests/test_qa.py`](tests/test_qa.py).
-  - Updated [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 10.7), and archived `[Entry 75]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/qa.py`, `tests/test_scriptwriter.py`, `tests/test_config_loader.py`, `tests/test_qa.py`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `ChannelMetaConfig.stories_per_episode` and `test_stories_per_episode` now enforce `le=10`; `check_source_citations` accepts `max_stories` and `run_pre_publish_qa` enforces it.
-- **Bugs Fixed**: Eliminated config/QA drift from the 10-story episode cap rule (`config/channel.yaml` previously defaulted to `12` and QA did not reject overrides `> 10`).
-- **Breaking Changes**: Configs setting `stories_per_episode > 10` or episodes exceeding `stories_per_episode` now fail validation/QA.
-
----
-
-## [Entry 89] - 2026-12-28 (Update Docs: 10-Story Publishing Cap & `dev` Branch Push Policy)
-- **Feature Added / Modified**:
-  - Documented the owner's rule to publish **10 stories** per daily production episode across [`AGENTS.md`](AGENTS.md) (§4 SLA Invariants), [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md), [`docs/copyright_and_policy.md`](docs/copyright_and_policy.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 10.7 notes that `config/channel.yaml` `stories_per_episode` is still `12` pending a follow-up config/test slice).
-  - Updated git push policy across [`AGENTS.md`](AGENTS.md) (TL;DR, §2, §3), [`.agents/skills/slice-workflow/SKILL.md`](.agents/skills/slice-workflow/SKILL.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and [`docs/tasks/TASK_structure_and_hinglish_fixes.md`](docs/tasks/TASK_structure_and_hinglish_fixes.md) so AI agents may push/publish the `dev` branch (`git push origin dev`) while `main` remains protected (no direct push or force-push unless explicitly instructed).
-  - Archived `[Entry 74]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `AGENTS.md`, `GUIDE.md`, `README.md`, `.agents/skills/daily-news-runbook/SKILL.md`, `.agents/skills/slice-workflow/SKILL.md`, `docs/copyright_and_policy.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Documentation policy update only (`config/channel.yaml` and `tests/test_scriptwriter.py` untouched in this docs-only request).
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 88] - 2026-12-28 (Hinglish Karaoke Word-Timestamp Alignment — Task T-D1)
-- **Feature Added / Modified**:
-  - Added [`src/caption_timing.py`](src/caption_timing.py) providing `WhisperWord`, `WordTiming`, `KaraokeChunk`, `normalize_caption_token`, `proportional_word_timings`, `align_whisper_words`, `chunk_karaoke_words`, optional lazy-imported `transcribe_words_faster_whisper`, and `compute_beat_karaoke_timings`.
-  - Uses optional `faster-whisper` word timestamps (language `hi`) aligned monotonically via `SequenceMatcher` + fuzzy token matching inside `replace` spans; interpolates unmatched tokens and falls back deterministically to length-weighted proportional timing across measured RMS `speech_windows` (chunked into balanced 2–4 word chunks avoiding 1-word tails).
-  - Wired `build_episode_karaoke_timings` into [`src/assembler/captions.py`](src/assembler/captions.py) and re-exported it from [`src/assembler/__init__.py`](src/assembler/__init__.py) (existing `export_srt_captions` behavior preserved unchanged).
-  - Added 8 unit tests in [`tests/test_caption_timing.py`](tests/test_caption_timing.py) covering the committed `tests/fixtures/beat_01.wav` fallback, fake Whisper exact/fuzzy alignment + interpolation, 2–4 word chunking, graceful missing-Whisper fallback, and episode slot offsetting.
-  - Updated [`GUIDE.md`](GUIDE.md), marked **T-D1** `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 73]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/caption_timing.py`, `src/assembler/captions.py`, `src/assembler/__init__.py`, `tests/test_caption_timing.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: New standalone `src/caption_timing.py` module and `build_episode_karaoke_timings` helper (`faster-whisper` remains strictly optional).
-- **Bugs Fixed**: None (new capability completing the final pending item in `docs/ROADMAP.md`).
-- **Breaking Changes**: None.
-
----
-
----
 
 
 

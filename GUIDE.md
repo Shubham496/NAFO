@@ -146,7 +146,14 @@ TubeProject/
 │   │   └── cli.py                   # CLI parser & subcommands
 │   ├── run_state.py                 # Per-episode run.json state, failure policy, resume & cleanup
 │   ├── uploader.py                  # Stage 6: YouTube Data API v3 private/scheduled uploader
-│   ├── meta_uploader.py             # Stage 6: Meta Graph API Instagram Reels/carousel scheduler
+│   ├── meta_uploader/                 # Stage 6 package: Meta Graph API FB/IG scheduler & R2 worker
+│   │   ├── __init__.py              # Facade: public & helper re-exports
+│   │   ├── __main__.py              # `python -m src.meta_uploader` CLI entrypoint
+│   │   ├── models.py                # Schemas, constants, timezone/redaction helpers & env loaders
+│   │   ├── r2.py                    # SigV4 signer, R2Client & media staging
+│   │   ├── graph.py                 # Facebook scheduling & Instagram container publish calls
+│   │   ├── queue.py                 # Queue builder, idempotent scheduler, publish-due & pruning
+│   │   └── cli.py                   # CLI parser & main()
 │   └── pipeline/                      # Stage 6 package: CLI orchestrator & stage runner
 │       ├── __init__.py              # Facade: run_pipeline & public/test re-exports
 │       ├── __main__.py              # `python -m src.pipeline` CLI entrypoint

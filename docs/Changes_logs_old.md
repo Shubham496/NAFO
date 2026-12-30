@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 94] - 2026-12-28 (Semantic Event Clustering Inside `cluster_and_rank_stories` — Task 10.3)
+- **Feature Added / Modified**:
+  - Diagnosed `output/2026-12-28/stories.json` (`126` stories): pairwise `title_similarity()` scored only `0.250–0.549` across 8 Sheikh Hasina/Bangladesh return articles and `0.311–0.500` across 3 Cuba/Havana strike articles (none reached `0.62`), while `_match_trend_to_story` tagged unrelated live blogs/articles (`#CongressFoundationDay`, `#DonaldTrump`, `Bangladesh`) with `+6.0` boosts.
+  - Empirically verified on all 126 stories that stopword/entity/number token rules both over-merged distinct stories (Appropriation Bill with Parliament tribal debate; Tamil Nadu fishermen with Mekedatu dam) and missed real duplicates (Hasina legal-entry/flight stories; Cuba lawmakers warning).
+  - Updated [`src/gather.py`](src/gather.py): extracted `_merge_cluster_member()`, added `group_stories_by_event_gemini()` (single structured Gemini call over top 40 pre-clustered candidates with `scripting.model` + fallback chain capped at 3, returning `None` on API errors/missing credentials), and wired optional Pass 2 grouping inside `cluster_and_rank_stories()` (with `cfg=cfg` passed from `gather_news()`). Left `title_similarity()` untouched for cross-day dedup.
+  - Saved slim real-headline fixture [`tests/fixtures/gather_2026_12_28_top40.json`](tests/fixtures/gather_2026_12_28_top40.json) (`34.8 KB`) and added `test_cluster_2026_12_28_fixture_groups_events_and_yields_10_distinct` and `test_event_grouping_retries_503_and_falls_back_on_api_error` in [`tests/test_gather.py`](tests/test_gather.py).
+  - Marked Task 10.3 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 79]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `tests/fixtures/gather_2026_12_28_top40.json`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `cluster_and_rank_stories()` adds optional `cfg`, `event_grouper`, and `gemini_client` keyword args; `gather_news()` passes `cfg=cfg`. `title_similarity()` is unchanged.
+- **Bugs Fixed**: Prevented one breaking event (e.g., 8 Sheikh Hasina or 3 Cuba/Havana stories) from occupying multiple top-10 episode slots when alternate headlines score below `0.62`.
+- **Breaking Changes**: None (falls back cleanly to Pass 1 `title_similarity` clusters without credentials or on Gemini errors).
+
+---
+
 ## [Entry 93] - 2026-12-28 (Defer Social Exports Until After Human Gate #2 — Task 10.2)
 - **Feature Added / Modified**:
   - Updated [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md) to run the main pipeline with `--qa` and **without** `--social` (`python -m src.pipeline all --qa --date YYYY-MM-DD`, including resume examples), and run `python -m src.social_export --date YYYY-MM-DD` only **after** AI visual review and Human Gate #2 sign-off.

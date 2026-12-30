@@ -73,24 +73,24 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ---
 
-## Phase 11: Code Review Hardening (`ceabeaf` & Pre-Existing Reliability/QA Gaps)
+## Phase 11: Code Review Hardening (`ceabeaf` & `F1`–`F37` Audit)
 
-> Source: verified against `dev` at `ceabeaf` (`NAFO code review findings – Findings.md`, 2026-12-29). **Do not merge `ceabeaf` into `main` until Task 11.1 (`F1` & `F2`) is complete.** Avoid passing a past `--publish-at` until Task 11.2 (`F11`) is complete.
+> Source: verified against `dev` at `3160c8a` (`main` merged at `3bc581a`; `NAFO code review findings – Findings.md`, updated `2026-12-30`). **`F1`, `F5`, `F6`, `F11`–`F15` are fixed and merged into `main`. `F2` is only partly fixed (save-failure residual) and `F35` (stale on-screen English text after narration edits) is High open.**
 
-- [x] **Task 11.1 (P0 — Merge Blocker: `F1`, `F2`, `F5`)**: Fix stale-media cleanup retention, post-publish state corruption, and test coverage (`src/meta_uploader.py`, `tests/test_meta_uploader.py`).
-  - **`F1` (High, `ceabeaf`)**: Added `failed_at_utc` on `SocialQueueItem` and aged failed media/history from it (legacy fallback to `scheduled_at_utc`). Because `SocialQueueItem` sets `extra="forbid"` and `.github/workflows/social_publish.yml` runs `main`, **merge `main` before any external writer emits `failed_at_utc`**.
-  - **`F2` (High)**: Split `publish_instagram_item()` into `try / except / else` and isolated both post-publish `r2.save_queue()` and `r2.delete_object()` with redacted `[WARN]` logging so storage failures after IG accepts a post never flip `ig_status` back to `"failed"` or double-count it.
-  - **`F5` (Test gap, `ceabeaf`)**: Added `publish_due_items()` regression tests covering `F1` failure-time aging, `F2` isolated save/delete errors, and `F5` real-deletion cleanup + save-after-cleanup.
+- [x] **Task 11.1 (P0 — Merge Blocker: `F1`, `F2`, `F5`)**: Fix stale-media cleanup retention, post-publish state corruption, and test coverage (`src/meta_uploader/queue.py`, `tests/test_meta_uploader.py`).
+  - **`F1` (High, `ceabeaf`, Fixed)**: Added `failed_at_utc` on `SocialQueueItem` and aged failed media/history from it (legacy fallback to `scheduled_at_utc`). Merged to `main` (`3bc581a`).
+  - **`F2` (High, Partly Fixed)**: Split `publish_instagram_item()` into `try / except / else` so post-publish failures no longer flip `ig_status` back to `"failed"` or double-count it. **Remaining residual tracked in Task 11.11**: if `r2.save_queue()` keeps failing, the item stays `"queued"` (risking repost with `--no-cleanup`) and cleanup still deletes media.
+  - **`F5` (Test gap, `ceabeaf`, Fixed)**: Added `publish_due_items()` regression tests covering `F1` failure-time aging, `F2` isolated save/delete errors, and `F5` real-deletion cleanup + save-after-cleanup.
 - [x] **Task 11.2 (P0 — Safety: `F11`)**: Reject non-future (`<= now`) `--publish-at` timestamps in `resolve_publish_at()` (`src/uploader.py`), matching the `--schedule` guard so past timestamps cannot trigger immediate YouTube publish.
 - [x] **Task 11.3 (P1 — Idempotent Scheduling: `F6`, `F14`, `F15`)**: Prevent duplicate Meta posts and silent no-op reschedules (`src/meta_uploader.py`).
   - **`F6` (High)**: Extracted `schedule_social_items()` to persist/merge `fb_post_id` across local `social_queue.json` and R2 and skip FB scheduling when a `fb_post_id` already exists (even across partial runs or legacy `seq_num` IDs).
   - **`F14` (Medium)**: Rescheduling still-`queued` IG entries updates `scheduled_at_*`/`caption`/`title` in place without re-uploading media; terminal IG entries are left untouched and logged.
   - **`F15` (Low)**: Removed position-dependent `seq_num` from `item_id` (`YYYY-MM-DD-{media_type}-{story_id}`) and matched existing/legacy rows by `_item_identity()` (`run_date`, `media_type`, `story_id`).
-- [ ] **Task 11.4 (P1 — Queue Integrity & Failure Visibility: `F3`, `F4`, `F7`)**: Harden R2 queue writes and error surfacing (`src/meta_uploader.py`).
+- [ ] **Task 11.4 (P1 — Queue Integrity & Failure Visibility: `F3`, `F4`, `F7`)**: Harden R2 queue writes and error surfacing (`src/meta_uploader/`).
   - **`F3` (Medium, `ceabeaf`)**: Retain pruned item IDs (tombstones) so rerunning `schedule` on an old export cannot re-queue and repost pruned items.
   - **`F4` (Medium)**: Use conditional R2 `PUT` on object ETag (`If-Match`) and reload on conflict in `save_queue()`.
-  - **`F7` (Medium)**: Report failed R2 uploads, exit non-zero on failure, and pass `fb_error`/`ig_error` (L948, L960) through `_redact_secret()`.
-- [ ] **Task 11.5 (P1 — Retry & Backlog Cap: `F8`, `F10`)**: Add bounded retries and CI backlog pacing (`src/meta_uploader.py`, `.github/workflows/social_publish.yml`).
+  - **`F7` (Medium)**: Report failed R2 uploads, exit non-zero on failure, and pass `fb_error`/`ig_error` through `_redact_secret()`.
+- [ ] **Task 11.5 (P1 — Retry & Backlog Cap: `F8`, `F10`)**: Add bounded retries and CI backlog pacing (`src/meta_uploader/`, `.github/workflows/social_publish.yml`).
   - **`F8` (Medium)**: Retry transient HTTP 5xx/network errors in `_wait_for_ig_container` polling (limited attempts); never blindly retry `media_publish`.
   - **`F10` (Low)**: Pass `--max-per-run` in `.github/workflows/social_publish.yml` so overdue backlogs stay inside `timeout-minutes: 10`.
 - [x] **Task 11.6 (P1 — YouTube Upload Safety: `F12`, `F13`)**: Guard against duplicate uploads and receipt overwrites (`src/uploader.py`).
@@ -109,3 +109,32 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - [ ] Guard `r2.save_queue()` in `publish_due_items()`'s failure `except` branch so an R2 outage does not abort remaining items or cleanup.
   - [ ] Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
   - [ ] Replace deprecated `hi_audio_en_text` fixture strings in `tests/test_uploader.py` with `hinglish_audio_en_text` (removes 6 deprecation warnings).
+- [ ] **Task 11.11 (P0 — High: `F2` Residual, `F35`)**:
+  - **`F2` (High, Partly Fixed)**: In `publish_due_items()` (`src/meta_uploader/queue.py`), retry post-publish `r2.save_queue()`; if saving still fails, skip deleting R2 media and stop the run so a published post is not left `queued` with missing media or reposted.
+  - **`F35` (High)**: In `_apply_beat_edit()` (`src/scriptwriter/review.py`), prompt for updated `english_text` (clear it if narration changed and `english_text` was not updated) and `stat_value`/`stat_label`/`stat_note` so corrected facts never remain stale on screen.
+- [ ] **Task 11.12 (P1 — Interactive Review Safety: `F36`, `F37`)** (`src/scriptwriter/review.py`):
+  - **`F36` (Medium)**: Run `check_hinglish_narration()` on inline narration edits in `_apply_beat_edit()` / `approve_script()` and re-prompt on failure (blocks Devanagari edits).
+  - **`F37` (Low)**: Track unsaved edits in `approve_script()` and prompt before discarding on `[q]uit`.
+- [ ] **Task 11.13 (P1 — Gather Reliability: `F24`, `F25`, `F26`)** (`src/gather.py`):
+  - **`F24` (Medium)**: Match `blocked_keywords` on whole-word/phrase boundaries (allowing simple plurals) instead of plain substring matching so `"actor"` no longer drops `"factor"`, `"reactor"`, `"contractor"`, or `"tractor"`; log dropped stories.
+  - **`F25` (Medium)**: Log failed feed fetches in `_fetch_url_text()` / `gather_news()`, and refuse to overwrite `stories.json` when zero stories are gathered.
+  - **`F26` (Low)**: Reject timestamps more than a few minutes in the future and map `IST` explicitly to `+05:30` in `parse_entry_timestamp()`.
+- [ ] **Task 11.14 (P1 — Scriptwriter Batching Integrity: `F27`, `F28`)** (`src/scriptwriter/generation.py`):
+  - **`F27` (Medium)**: After merging batches in `_generate_batched_production_draft()`, make one lightweight call to synthesize `episode_title` and `youtube_description` across *all* selected headlines instead of copying Batch 1 only.
+  - **`F28` (Medium)**: Retry any still-omitted story individually and emit a clear warning if it still fails to return.
+- [ ] **Task 11.15 (P1 — Validation & Metadata Safety: `F29`, `F30`, `F31`)** (`src/scriptwriter/validation.py`):
+  - **`F29` (Medium)**: Add deterministic fallbacks for blank `outro_on_screen` (fixed outro text) and blank `visual_query` (chapter title) instead of failing the whole script run.
+  - **`F30` (Medium)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()`.
+  - **`F31` (Low)**: Require ≥2 distinct Hinglish function-word markers (preventing false passes on a single word like `par`) and reject Devanagari characters in on-screen text fields.
+- [ ] **Task 11.16 (P2 — Pacing, Pronunciation & Hook Check: `F32`, `F33`, `F34`)** (`src/scriptwriter/prompts.py`, `src/scriptwriter/validation.py`, `config/pronunciation.json`):
+  - **`F32` (Medium)**: Derive prompt word targets from the actual story/chunk count and `min/max_beats_per_story × beat word bounds` so single-batch, 3-story chunk, and 10-story prompts do not contradict each other.
+  - **`F33` (Low)**: Allow digit-adjacent units/currency (`500MW`, `100km`, `Rs500`) in `normalize_pronunciation()` and add `"Rs."` to `config/pronunciation.json` so `"Rs. 500"` no longer becomes `"rupees. 500"`.
+  - **`F34` (Low)**: Call `check_reel_hook_words()` during `assemble_episode_script()` and warn or shorten opening headlines exceeding 10 words.
+- [ ] **Task 11.17 (P2 — Config & Schema Hardening: `F21`, `F22`, `F23`)** (`src/config_loader.py`, `src/schemas.py`):
+  - **`F21` (Low)**: Wire in or remove the 9 unused config/env settings (`tts_retry_max`, `tts_retry_backoff_sec`, `caption_style`, `max_beats_per_short`, `reuse_cooldown_days`, `gather_time`, `CHANNEL_TIMEZONE`, `GATHER_TIME_LOCAL`, `PUBLISH_TIME_LOCAL`).
+  - **`F22` (Low)**: Resolve timezone during config load (rejecting typos like `Asia/Kolkatta`) and enforce `min_beats_per_story <= max_beats_per_story` and `test_min_beats_per_story <= test_max_beats_per_story`.
+  - **`F23` (Low)**: Reject duplicate `beat_id` values in `EpisodeScript`'s model validator.
+- [ ] **Task 11.18 (P2 — `2026-12-30` Live-Run Follow-Up)** *(separate from `F1`–`F37`)*:
+  - Prevent Tier-2 trend items (celebrity/movie buzz, empty sports box scores, headline-only Google News redirects) from displacing Tier-1 full-text stories (`src/gather.py`, `config/sources.yaml`).
+  - Fix *Economic Times - Tech* full-text extraction pulling sidebar/related-article links instead of article body copy.
+  - Tighten/log single-beat Hinglish retry when Gemini emits Devanagari twice (observed on Story `516243c77e76` beat 3).

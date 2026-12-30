@@ -5,6 +5,24 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 115] - 2026-12-30 (Phase 11 Task 11.13: Gather Reliability — `F24`, `F25`, `F26`)
+- **Feature Added / Modified**:
+  - Updated [`src/gather.py`](src/gather.py):
+    - **`F24`**: Added `_blocked_keyword_match()` using whole-word/phrase boundaries (`(?<![a-z0-9])...(?![a-z0-9])`) with simple plural matching (`s`/`es` and consonant `y`/`ies`), and logged dropped items in `_is_blocked()`.
+    - **`F25`**: Logged failed HTTP fetches in `_fetch_url_text()` and per-feed skips in `gather_news()`, and refused to overwrite an existing `stories.json` when zero stories are gathered (logs warning and returns bundle unchanged).
+    - **`F26`**: Added `_MAX_FUTURE_SKEW = timedelta(minutes=5)`, `_IST_SUFFIX_RE`, `_IST_TZ = +05:30`, and optional `now_utc` kwarg on `parse_entry_timestamp()` (wired through `gather_news()`, `fetch_trending_topics()`, `_parse_google_trends_rss()`, and `_fetch_trend_news_items()`).
+  - Added `test_f24_blocked_keywords_use_word_boundaries_and_log_drops`, `test_f25_logs_failed_fetches_and_preserves_existing_stories_json`, and `test_f26_parse_entry_timestamp_maps_ist_and_rejects_future` in [`tests/test_gather.py`](tests/test_gather.py).
+  - Checked off **Task 11.13** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 100]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `parse_entry_timestamp()`, `fetch_trending_topics()`, `_parse_google_trends_rss()`, and `_fetch_trend_news_items()` accept optional `now_utc`; `gather_news()` no longer overwrites an existing `stories.json` on 0 gathered stories.
+- **Bugs Fixed**:
+  - `F24`: Substring keyword blocking previously dropped legitimate stories containing `"factor"`, `"reactor"`, `"contractor"`, or `"tractor"` when `"actor"` was blocked.
+  - `F25`: Feed outages previously failed silently and overwrote a good `stories.json` with an empty list.
+  - `F26`: `"IST"` timestamps fell back to naive UTC and far-future feed dates passed the 24-hour filter.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 114] - 2026-12-30 (Phase 11 Task 11.12: Interactive Review Safety — `F36`, `F37`)
 - **Feature Added / Modified**:
   - Updated [`src/scriptwriter/review.py`](src/scriptwriter/review.py):
@@ -225,19 +243,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Files Affected**: `config/channel.yaml`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: None (documentation/comments only; config values unchanged).
 - **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 100] - 2026-12-28 (Stage 4 Cross-Beat Remote Search Prefetch & Profiling — Task 10.11)
-- **Feature Added / Modified**:
-  - Profiled `output/2026-12-28` Stage 4 (`75` beats, `287.063s` wall clock in `logs/run_logs.db`): card rendering (`13` cards) `0.899s`, local FTS5 + relevance filter (`62` photo beats) `0.370s` (`50` hits / `12` misses vs current `catalog.db`), sample remote search `0.503–0.907s`/beat and top-1 download `0.184–0.921s`/beat (`~58s` est. max for `45` fresh downloads). **Finding**: Vision QA dominates (`~79%` of wall clock; Task 10.1's `5s` `VisionGate` pacing floor sets the serial ceiling).
-  - Updated [`src/visuals/resolver.py`](src/visuals/resolver.py): extracted `_beat_wants_photo()` and `_effective_query()`, added `_identify_local_miss_beats()` and thread-safe `_run_beat_remote_search()` (isolated `local_skip: set[str]`, inner `max_workers=1` so total concurrency stays bounded), and added optional `prefetched_remote` kwarg to `resolve_stock_image_for_beat()`. `resolve_visuals_for_episode()` now prefetches remote searches **only** for local-miss beats (`len(miss_beats) > 1 and max_workers > 1`), keeping `catalog.db`, selection, `rate_limited_providers`, Vision QA, and file writes strictly on the main thread in beat order.
-  - Added barrier-verified test `test_cross_beat_remote_prefetch_is_concurrent_skips_local_hits_and_deterministic` in [`tests/test_visuals.py`](tests/test_visuals.py) (`21 passed, 6 warnings in 7.92s`, `flake8` & `black` clean); 8-beat simulated HTTP benchmark improved from `9.347s` (`max_workers=1`) to `2.665s` (`max_workers=4`, **3.51× faster**) with exact deterministic parity.
-  - Marked Task 10.11 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 85]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/visuals/resolver.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `resolve_stock_image_for_beat()` accepts optional `prefetched_remote: Optional[tuple[list[StockCandidate], set[str]]] = None`.
-- **Bugs Fixed**: None (eliminates sequential per-beat remote search waits across local-miss beats with zero wasted API calls on local-hit beats and zero shared mutable state across threads).
 - **Breaking Changes**: None.
 
 ---

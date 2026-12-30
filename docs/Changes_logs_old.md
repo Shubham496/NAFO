@@ -5,6 +5,19 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 100] - 2026-12-28 (Stage 4 Cross-Beat Remote Search Prefetch & Profiling — Task 10.11)
+- **Feature Added / Modified**:
+  - Profiled `output/2026-12-28` Stage 4 (`75` beats, `287.063s` wall clock in `logs/run_logs.db`): card rendering (`13` cards) `0.899s`, local FTS5 + relevance filter (`62` photo beats) `0.370s` (`50` hits / `12` misses vs current `catalog.db`), sample remote search `0.503–0.907s`/beat and top-1 download `0.184–0.921s`/beat (`~58s` est. max for `45` fresh downloads). **Finding**: Vision QA dominates (`~79%` of wall clock; Task 10.1's `5s` `VisionGate` pacing floor sets the serial ceiling).
+  - Updated [`src/visuals/resolver.py`](src/visuals/resolver.py): extracted `_beat_wants_photo()` and `_effective_query()`, added `_identify_local_miss_beats()` and thread-safe `_run_beat_remote_search()` (isolated `local_skip: set[str]`, inner `max_workers=1` so total concurrency stays bounded), and added optional `prefetched_remote` kwarg to `resolve_stock_image_for_beat()`. `resolve_visuals_for_episode()` now prefetches remote searches **only** for local-miss beats (`len(miss_beats) > 1 and max_workers > 1`), keeping `catalog.db`, selection, `rate_limited_providers`, Vision QA, and file writes strictly on the main thread in beat order.
+  - Added barrier-verified test `test_cross_beat_remote_prefetch_is_concurrent_skips_local_hits_and_deterministic` in [`tests/test_visuals.py`](tests/test_visuals.py) (`21 passed, 6 warnings in 7.92s`, `flake8` & `black` clean); 8-beat simulated HTTP benchmark improved from `9.347s` (`max_workers=1`) to `2.665s` (`max_workers=4`, **3.51× faster**) with exact deterministic parity.
+  - Marked Task 10.11 `[x]` in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 85]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/visuals/resolver.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `resolve_stock_image_for_beat()` accepts optional `prefetched_remote: Optional[tuple[list[StockCandidate], set[str]]] = None`.
+- **Bugs Fixed**: None (eliminates sequential per-beat remote search waits across local-miss beats with zero wasted API calls on local-hit beats and zero shared mutable state across threads).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 99] - 2026-12-28 (Patch/Review CLI Helper & Doc Consistency — Tasks 10.8 & 10.9)
 - **Feature Added / Modified**:
   - **Task 10.8**: Added [`src/patch_helper.py`](src/patch_helper.py) (`python -m src.patch_helper`) with typed helpers and CLI subcommands: `stock lookup` (`--id`, `--key`, `--query`), `stock ban` (`--id` / `--key`, `--reason`), and `audio resplit` (`--date`, `--beats`, optional `--source-wav`, `--split-at`, `--min-segment-sec`, `--no-trim`, `--no-concat`). Reuses `StockCatalog` (no ad-hoc SQLite queries/column guessing) and Pydantic `SpeechWindow` / `BeatAudioTiming` / `TtsTimingsReport` models with atomic `os.replace` writes to `audio/timings.json`.

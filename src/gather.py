@@ -54,6 +54,9 @@ _UPDATE_MARKER_RE = re.compile(
     re.IGNORECASE,
 )
 DEFAULT_FETCH_WORKERS = 5
+_MAX_FUTURE_SKEW = timedelta(minutes=5)
+_IST_SUFFIX_RE = re.compile(r"\s*\bIST\s*$", re.IGNORECASE)
+_IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
 
 def _fetch_url_text(client: httpx.Client, url: str) -> Optional[str]:
@@ -62,7 +65,8 @@ def _fetch_url_text(client: httpx.Client, url: str) -> Optional[str]:
         resp = client.get(url)
         resp.raise_for_status()
         return resp.text
-    except Exception:
+    except Exception as exc:
+        _LOGGER.warning("Feed/URL fetch failed for %s: %s", url, exc)
         return None
 
 
@@ -87,36 +91,64 @@ def strip_html_text(raw_html: str) -> str:
     return " ".join(soup.get_text(" ", strip=True).split())
 
 
-def parse_entry_timestamp(entry: Any) -> Optional[datetime]:
+def parse_entry_timestamp(
+    entry: Any,
+    *,
+    now_utc: Optional[datetime] = None,
+    max_future_skew: timedelta = _MAX_FUTURE_SKEW,
+) -> Optional[datetime]:
     """Parse an RSS/Atom entry timestamp into a timezone-aware UTC datetime."""
+    parsed_dt: Optional[datetime] = None
     for key in ("published", "updated"):
         raw = entry.get(key)
         if isinstance(raw, str) and raw.strip():
             text = raw.strip()
+            has_ist = bool(_IST_SUFFIX_RE.search(text))
+            rfc_text = _IST_SUFFIX_RE.sub(" +0530", text) if has_ist else text
             try:
-                dt = email.utils.parsedate_to_datetime(text)
+                dt = email.utils.parsedate_to_datetime(rfc_text)
                 if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
-                return dt.astimezone(timezone.utc)
+                    dt = dt.replace(tzinfo=_IST_TZ if has_ist else timezone.utc)
+                parsed_dt = dt.astimezone(timezone.utc)
+                break
             except (TypeError, ValueError):
                 pass
             try:
-                iso_text = text[:-1] + "+00:00" if text.endswith("Z") else text
+                if has_ist:
+                    iso_text = _IST_SUFFIX_RE.sub("+05:30", text)
+                elif text.endswith("Z"):
+                    iso_text = text[:-1] + "+00:00"
+                else:
+                    iso_text = text
                 dt = datetime.fromisoformat(iso_text)
                 if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=timezone.utc)
-                return dt.astimezone(timezone.utc)
+                    dt = dt.replace(tzinfo=_IST_TZ if has_ist else timezone.utc)
+                parsed_dt = dt.astimezone(timezone.utc)
+                break
             except ValueError:
                 pass
 
-    for key in ("published_parsed", "updated_parsed"):
-        parsed = entry.get(key)
-        if parsed is not None:
-            try:
-                return datetime(*parsed[:6], tzinfo=timezone.utc)
-            except (TypeError, ValueError):
-                pass
-    return None
+    if parsed_dt is None:
+        for key in ("published_parsed", "updated_parsed"):
+            parsed = entry.get(key)
+            if parsed is not None:
+                try:
+                    parsed_dt = datetime(*parsed[:6], tzinfo=timezone.utc)
+                    break
+                except (TypeError, ValueError):
+                    pass
+
+    if parsed_dt is None:
+        return None
+    ref_now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if parsed_dt > ref_now + max_future_skew:
+        _LOGGER.warning(
+            "Dropping entry with future timestamp %s (now=%s)",
+            parsed_dt.isoformat(),
+            ref_now.isoformat(),
+        )
+        return None
+    return parsed_dt
 
 
 def story_id_from_url(url: str) -> str:
@@ -170,12 +202,39 @@ def extract_article_plain_text(
         return ""
 
 
+def _blocked_keyword_match(text: str, blocked_keywords: list[str]) -> Optional[str]:
+    """Return the first whole-word/phrase blocked keyword match (simple plurals)."""
+    lowered = text.lower()
+    for raw_kw in blocked_keywords:
+        kw = raw_kw.strip().lower()
+        if not kw:
+            continue
+        parts = kw.split()
+        last = parts[-1]
+        if len(last) > 2 and last.endswith("y") and last[-2] not in "aeiou":
+            last_pat = re.escape(last[:-1]) + r"(?:y|ies)"
+        else:
+            last_pat = re.escape(last) + r"(?:s|es)?"
+        body_pats = [re.escape(p) for p in parts[:-1]] + [last_pat]
+        pattern = r"(?<![a-z0-9])" + r"\s+".join(body_pats) + r"(?![a-z0-9])"
+        if re.search(pattern, lowered):
+            return raw_kw.strip()
+    return None
+
+
 def _is_blocked(title: str, summary: str, blocked_keywords: list[str]) -> bool:
-    """Return True when any configured exclusion keyword appears in text."""
+    """Return True when any exclusion keyword matches on word/phrase boundaries."""
     if not blocked_keywords:
         return False
-    blob = f"{title} {summary}".lower()
-    return any(kw.lower() in blob for kw in blocked_keywords if kw.strip())
+    matched = _blocked_keyword_match(f"{title} {summary}", blocked_keywords)
+    if matched is not None:
+        _LOGGER.info(
+            "Dropped story/topic matching blocked keyword %r: %s",
+            matched,
+            title[:120],
+        )
+        return True
+    return False
 
 
 def _is_mostly_non_latin(text: str, threshold: float = 0.3) -> bool:
@@ -301,6 +360,7 @@ def _parse_google_trends_rss(
     limit: int,
     *,
     require_latin_script: bool = True,
+    now_utc: Optional[datetime] = None,
 ) -> list[TrendingTopic]:
     """Parse Google Trends RSS entries and attach their linked ``ht_news`` item."""
     feed = feedparser.parse(xml_text)
@@ -309,7 +369,7 @@ def _parse_google_trends_rss(
         raw = strip_html_text(str(entry.get("title") or ""))
         if not raw:
             continue
-        pub_dt = parse_entry_timestamp(entry)
+        pub_dt = parse_entry_timestamp(entry, now_utc=now_utc)
         rel_title = strip_html_text(str(entry.get("ht_news_item_title") or ""))
         rel_url = str(entry.get("ht_news_item_url") or "").strip()
         rel_source = str(entry.get("ht_news_item_source") or src.name).strip()
@@ -336,6 +396,7 @@ def fetch_trending_topics(
     client: httpx.Client,
     *,
     max_workers: int = DEFAULT_FETCH_WORKERS,
+    now_utc: Optional[datetime] = None,
 ) -> list[TrendingTopic]:
     """Fetch and filter trending topics (India prioritized, no celeb/gossip)."""
     trends_cfg = cfg.sources.trends
@@ -368,7 +429,12 @@ def fetch_trending_topics(
             )
         else:
             parsed = _parse_google_trends_rss(
-                body, src, blocked, limit, require_latin_script=req_latin
+                body,
+                src,
+                blocked,
+                limit,
+                require_latin_script=req_latin,
+                now_utc=now_utc,
             )
 
         for topic in parsed:
@@ -412,6 +478,8 @@ def _fetch_trend_news_items(
     client: httpx.Client,
     cutoff_utc: datetime,
     fetch_full_text: bool,
+    *,
+    now_utc: Optional[datetime] = None,
 ) -> list[StoryItem]:
     """Resolve fact-grounded 24h news articles matching a clean trending topic."""
     trends_cfg = cfg.sources.trends
@@ -471,7 +539,7 @@ def _fetch_trend_news_items(
 
     feed = feedparser.parse(resp.text)
     for entry in getattr(feed, "entries", []):
-        pub_dt = parse_entry_timestamp(entry)
+        pub_dt = parse_entry_timestamp(entry, now_utc=now_utc)
         if pub_dt is None or pub_dt < cutoff_utc:
             continue
         title = strip_html_text(str(entry.get("title") or ""))
@@ -910,12 +978,17 @@ def gather_news(
         candidates: list[dict[str, Any]] = []
         urls_for_body: list[str] = []
         seen_body_urls: set[str] = set()
+        failed_feeds = 0
         for src, feed_text in zip(enabled_sources, feed_texts):
             if feed_text is None:
+                failed_feeds += 1
+                _LOGGER.warning(
+                    "Skipping feed %s (fetch failed: %s)", src.name, src.url
+                )
                 continue
             feed = feedparser.parse(feed_text)
             for entry in getattr(feed, "entries", []):
-                pub_dt = parse_entry_timestamp(entry)
+                pub_dt = parse_entry_timestamp(entry, now_utc=resolved_now)
                 if pub_dt is None or pub_dt < cutoff_utc:
                     continue
 
@@ -987,7 +1060,9 @@ def gather_news(
             raw_items.append(item)
 
         if cfg.sources.enabled_trend_sources:
-            trends = fetch_trending_topics(cfg, client, max_workers=workers)
+            trends = fetch_trending_topics(
+                cfg, client, max_workers=workers, now_utc=resolved_now
+            )
             covered_queries: set[str] = set()
             for item in raw_items:
                 matched = _match_trend_to_story(item.title, item.summary_text, trends)
@@ -1014,14 +1089,26 @@ def gather_news(
                     trend_batches = list(
                         pool.map(
                             lambda t: _fetch_trend_news_items(
-                                t, cfg, client, cutoff_utc, fetch_full_text
+                                t,
+                                cfg,
+                                client,
+                                cutoff_utc,
+                                fetch_full_text,
+                                now_utc=resolved_now,
                             ),
                             pending_trends,
                         )
                     )
             else:
                 trend_batches = [
-                    _fetch_trend_news_items(t, cfg, client, cutoff_utc, fetch_full_text)
+                    _fetch_trend_news_items(
+                        t,
+                        cfg,
+                        client,
+                        cutoff_utc,
+                        fetch_full_text,
+                        now_utc=resolved_now,
+                    )
                     for t in pending_trends
                 ]
             for batch in trend_batches:
@@ -1059,6 +1146,15 @@ def gather_news(
     out_dir = cfg.project_root / "output" / target_date.isoformat()
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / "stories.json"
+    if not ranked and out_path.is_file():
+        _LOGGER.warning(
+            "Gathered 0 stories (%d/%d feeds failed); "
+            "refusing to overwrite existing %s",
+            failed_feeds,
+            len(enabled_sources),
+            out_path,
+        )
+        return bundle, out_path
     out_path.write_text(bundle.model_dump_json(indent=2), encoding="utf-8")
     return bundle, out_path
 

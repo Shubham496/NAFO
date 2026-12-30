@@ -115,10 +115,10 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 11.12 (P1 — Interactive Review Safety: `F36`, `F37`)** (`src/scriptwriter/review.py`):
   - **`F36` (Medium, Fixed)**: Run `check_hinglish_narration()` on inline narration edits in `_apply_beat_edit()` (re-prompting on failure) and on `[a]pprove` in `approve_script()` (blocking Devanagari/English edits in Hinglish mode).
   - **`F37` (Low, Fixed)**: Track unsaved edits via `bool` return from `_apply_beat_edit()`/`_edit_english_and_stat_fields()` and prompt before discarding on `[q]uit`.
-- [ ] **Task 11.13 (P1 — Gather Reliability: `F24`, `F25`, `F26`)** (`src/gather.py`):
-  - **`F24` (Medium)**: Match `blocked_keywords` on whole-word/phrase boundaries (allowing simple plurals) instead of plain substring matching so `"actor"` no longer drops `"factor"`, `"reactor"`, `"contractor"`, or `"tractor"`; log dropped stories.
-  - **`F25` (Medium)**: Log failed feed fetches in `_fetch_url_text()` / `gather_news()`, and refuse to overwrite `stories.json` when zero stories are gathered.
-  - **`F26` (Low)**: Reject timestamps more than a few minutes in the future and map `IST` explicitly to `+05:30` in `parse_entry_timestamp()`.
+- [x] **Task 11.13 (P1 — Gather Reliability: `F24`, `F25`, `F26`)** (`src/gather.py`):
+  - **`F24` (Medium, Fixed)**: Match `blocked_keywords` on whole-word/phrase boundaries (allowing simple plurals & `-y`/`-ies`) via `_blocked_keyword_match()` and log dropped items in `_is_blocked()`.
+  - **`F25` (Medium, Fixed)**: Log failed feed fetches in `_fetch_url_text()` / `gather_news()`, and refuse to overwrite an existing `stories.json` when zero stories are gathered.
+  - **`F26` (Low, Fixed)**: Reject timestamps > 5 minutes in the future and map `IST` explicitly to `+05:30` in `parse_entry_timestamp()`.
 - [ ] **Task 11.14 (P1 — Scriptwriter Batching Integrity: `F27`, `F28`)** (`src/scriptwriter/generation.py`):
   - **`F27` (Medium)**: After merging batches in `_generate_batched_production_draft()`, make one lightweight call to synthesize `episode_title` and `youtube_description` across *all* selected headlines instead of copying Batch 1 only.
   - **`F28` (Medium)**: Retry any still-omitted story individually and emit a clear warning if it still fails to return.

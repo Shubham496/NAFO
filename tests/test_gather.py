@@ -902,3 +902,75 @@ def test_event_grouping_retries_503_and_falls_back_on_api_error(
         gemini_client=SimpleNamespace(models=_BrokenModels()),  # type: ignore[arg-type]
     )
     assert len(fallback) == 2
+
+
+def test_f24_blocked_keywords_use_word_boundaries_and_log_drops(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Word/plural boundaries keep 'factor'/'reactor'/'tractor'; block 'actor'."""
+    from src.gather import _is_blocked
+
+    blocked = ["actor", "celebrity", "box office"]
+    assert _is_blocked("Key factor in power reactor policy", "", blocked) is False
+    assert _is_blocked("Contractor sells new tractor model", "", blocked) is False
+    assert _is_blocked("Outbox office memo leaked", "", blocked) is False
+
+    with caplog.at_level("INFO", logger="src.gather"):
+        assert _is_blocked("Lead actor signs film deal", "", blocked) is True
+        assert _is_blocked("Top actors attend gala", "", blocked) is True
+        assert _is_blocked("Celebrities attend award show", "", blocked) is True
+        assert _is_blocked("Weekend box offices surge", "", blocked) is True
+    assert any("blocked keyword" in rec.message for rec in caplog.records)
+
+
+def test_f25_logs_failed_fetches_and_preserves_existing_stories_json(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Failed feed fetches log warnings; 0 stories never overwrite stories.json."""
+    cfg = _make_test_config(tmp_path)
+    out_dir = tmp_path / "output" / "2026-12-16"
+    out_dir.mkdir(parents=True)
+    existing = out_dir / "stories.json"
+    sentinel = '{"sentinel": true}'
+    existing.write_text(sentinel, encoding="utf-8")
+
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    transport = httpx.MockTransport(lambda _req: httpx.Response(503, text="down"))
+    with caplog.at_level("WARNING", logger="src.gather"):
+        with httpx.Client(transport=transport) as client:
+            bundle, out_path = gather_news(cfg, now_utc=now, http_client=client)
+
+    assert bundle.stories == []
+    assert out_path == existing
+    assert existing.read_text(encoding="utf-8") == sentinel
+    assert any("fetch failed" in rec.message for rec in caplog.records)
+    assert any("refusing to overwrite" in rec.message for rec in caplog.records)
+
+
+def test_f26_parse_entry_timestamp_maps_ist_and_rejects_future(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """IST maps explicitly to +05:30 and timestamps >5m ahead are rejected."""
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    dt_ist_rfc = parse_entry_timestamp(
+        {"published": "Wed, 16 Dec 2026 16:00:00 IST"}, now_utc=now
+    )
+    assert dt_ist_rfc == datetime(2026, 12, 16, 10, 30, tzinfo=timezone.utc)
+
+    dt_ist_iso = parse_entry_timestamp(
+        {"updated": "2026-12-16T16:00:00 IST"}, now_utc=now
+    )
+    assert dt_ist_iso == datetime(2026, 12, 16, 10, 30, tzinfo=timezone.utc)
+
+    # Slight 2-minute clock skew stays accepted.
+    assert (
+        parse_entry_timestamp({"published": "2026-12-16T12:02:00Z"}, now_utc=now)
+        is not None
+    )
+
+    with caplog.at_level("WARNING", logger="src.gather"):
+        future_dt = parse_entry_timestamp(
+            {"published": "2026-12-16T12:15:00Z"}, now_utc=now
+        )
+    assert future_dt is None
+    assert any("future timestamp" in rec.message for rec in caplog.records)

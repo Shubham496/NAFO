@@ -42,6 +42,7 @@ from src.schemas import (
     VisualsManifest,
 )
 from src.scriptwriter import require_approved_script
+from src.video_review import require_video_review_signoff
 from src.theme import (
     ResolvedTheme,
     _draw_horizontal_gradient,
@@ -855,6 +856,7 @@ def export_episode_social(
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     allow_unapproved: bool = False,
+    allow_unreviewed: bool = False,
     max_workers: int = DEFAULT_SOCIAL_EXPORT_WORKERS,
     assemble_fn: Callable[..., tuple[EpisodeManifest, Path, Path]] = assemble_episode,
 ) -> tuple[SocialExportReport, Path]:
@@ -869,6 +871,8 @@ def export_episode_social(
         script = require_approved_script(script_path)
 
     ep_dir = output_dir or script_path.parent
+    if not allow_unapproved and not allow_unreviewed:
+        require_video_review_signoff(ep_dir, require_qa_report=True)
     manifest_path = ep_dir / "manifest.json"
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Episode manifest not found: {manifest_path}")
@@ -989,6 +993,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         help="Optional story_id(s) to re-export (comma-separated or repeatable)",
     )
     parser.add_argument("--allow-unapproved", action="store_true")
+    parser.add_argument(
+        "--allow-unreviewed",
+        action="store_true",
+        help="Skip qa_report.json and video_review.json gate (dev testing only)",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_config()
@@ -1005,6 +1014,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         music_path=Path(args.music) if args.music else None,
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         allow_unapproved=args.allow_unapproved,
+        allow_unreviewed=args.allow_unreviewed,
         max_workers=args.workers,
     )
     print(

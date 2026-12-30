@@ -19,6 +19,7 @@ from src.uploader import (
     resolve_publish_at,
     upload_episode_to_youtube,
 )
+from src.video_review import record_video_review
 
 
 def _isolated_cfg(tmp_path: Path) -> AppConfig:
@@ -85,6 +86,16 @@ def _seed_ready_episode(ep_dir: Path, *, approved: bool = True) -> None:
     )
     (ep_dir / "final.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42")
     Image.new("RGB", (1280, 720), (15, 20, 30)).save(ep_dir / "thumbnail.png")
+
+
+def _seed_video_review(ep_dir: Path, *, approve: bool = True) -> None:
+    (ep_dir / "qa_report.json").write_text(
+        PrePublishQaReport(
+            run_date=date(2026, 12, 18), episode_dir=str(ep_dir), passed=True
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    record_video_review(ep_dir, approve=approve, require_qa=True)
 
 
 class _FakeInsertReq:
@@ -251,6 +262,12 @@ def test_upload_episode_enforces_gates_and_handles_resumable_upload(
             edir / "qa_report.json",
         )
 
+    # F9: passing QA alone still requires recorded human video-review sign-off.
+    with pytest.raises(PermissionError, match="video-review sign-off"):
+        upload_episode_to_youtube(ep_dir, cfg, qa_runner=_pass_qa)
+
+    _seed_video_review(ep_dir)
+
     fake_svc = _FakeYoutubeService(video_id="vid_999", fail_thumbnail=True)
     res, receipt_path = upload_episode_to_youtube(
         ep_dir,
@@ -285,6 +302,7 @@ def test_upload_episode_dry_run_skips_oauth_and_api_calls(
     cfg = _isolated_cfg(tmp_path)
     ep_dir = tmp_path / "output" / "2026-12-18"
     _seed_ready_episode(ep_dir, approved=True)
+    _seed_video_review(ep_dir)
 
     res, receipt_path = upload_episode_to_youtube(
         ep_dir,
@@ -313,6 +331,7 @@ def test_upload_episode_f12_and_f13_guard_existing_receipt(
     cfg = _isolated_cfg(tmp_path)
     ep_dir = tmp_path / "output" / "2026-12-18"
     _seed_ready_episode(ep_dir, approved=True)
+    _seed_video_review(ep_dir)
 
     def _pass_qa(edir: Path, _c: AppConfig, **_k):
         return (
@@ -379,6 +398,7 @@ def test_upload_episode_f12_allows_legacy_dry_run_receipt_and_blocks_corrupt(
     cfg = _isolated_cfg(tmp_path)
     ep_dir = tmp_path / "output" / "2026-12-18"
     _seed_ready_episode(ep_dir, approved=True)
+    _seed_video_review(ep_dir)
 
     receipt = ep_dir / "upload_result.json"
     receipt.write_text("{not valid json", encoding="utf-8")

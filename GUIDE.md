@@ -136,6 +136,7 @@ TubeProject/
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
+│   ├── video_review.py              # Stage 6: Human Gate #2 video_review.json sign-off & QA gate
 │   ├── run_log/                       # SQLite run, timing & media_files log package (logs/run_logs.db)
 │   │   ├── __init__.py              # Facade: RunLogDB, CLI & schema re-exports
 │   │   ├── __main__.py              # `python -m src.run_log` CLI entrypoint

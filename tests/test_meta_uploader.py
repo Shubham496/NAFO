@@ -1337,11 +1337,22 @@ def test_f7_schedule_redacts_errors_logs_and_exits_nonzero(
     assert "access_token=***" in (queue.items[0].ig_error or "")
 
     # Verify CLI exits 1 when schedule produces a failed FB or IG item.
-    social_dir = tmp_path / "output" / "2026-12-23" / "social"
+    ep_dir = tmp_path / "output" / "2026-12-23"
+    social_dir = ep_dir / "social"
     social_dir.mkdir(parents=True)
     (social_dir / "social_export.json").write_text(
         export.model_dump_json(), encoding="utf-8"
     )
+    from src.qa import PrePublishQaReport
+    from src.video_review import record_video_review
+
+    (ep_dir / "qa_report.json").write_text(
+        PrePublishQaReport(
+            run_date=date(2026, 12, 23), episode_dir=str(ep_dir), passed=True
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    record_video_review(ep_dir, approve=True)
     monkeypatch.setattr(
         "src.meta_uploader.cli.load_config",
         lambda: SimpleNamespace(project_root=tmp_path),
@@ -1460,3 +1471,68 @@ def test_f10_social_publish_workflow_caps_max_per_run() -> None:
     )
     text = wf.read_text(encoding="utf-8")
     assert text.count("publish-due --max-per-run 2") == 2
+
+
+def test_f9_schedule_requires_qa_and_video_review_signoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """meta_uploader schedule blocks runs missing passing QA or review sign-off."""
+    from types import SimpleNamespace
+
+    from src.qa import PrePublishQaReport
+    from src.video_review import record_video_review
+
+    export = _make_export(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-23"
+    social_dir = ep_dir / "social"
+    social_dir.mkdir(parents=True)
+    (social_dir / "social_export.json").write_text(
+        export.model_dump_json(), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        "src.meta_uploader.cli.load_config",
+        lambda: SimpleNamespace(project_root=tmp_path),
+    )
+
+    with pytest.raises(PermissionError, match="qa_report.json"):
+        meta_main(
+            [
+                "schedule",
+                "--date",
+                "2026-12-23",
+                "--start",
+                "2026-12-24 08:30",
+                "--dry-run",
+            ]
+        )
+
+    (ep_dir / "qa_report.json").write_text(
+        PrePublishQaReport(
+            run_date=date(2026, 12, 23), episode_dir=str(ep_dir), passed=True
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    with pytest.raises(PermissionError, match="video-review sign-off"):
+        meta_main(
+            [
+                "schedule",
+                "--date",
+                "2026-12-23",
+                "--start",
+                "2026-12-24 08:30",
+                "--dry-run",
+            ]
+        )
+
+    record_video_review(ep_dir, approve=True)
+    rc = meta_main(
+        [
+            "schedule",
+            "--date",
+            "2026-12-23",
+            "--start",
+            "2026-12-24 08:30",
+            "--dry-run",
+        ]
+    )
+    assert rc == 0

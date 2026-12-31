@@ -5,6 +5,70 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 128] - 2026-12-31 (Fix CI `publish-due` Crash: Lazy-Import `src.video_review` in `src/meta_uploader/cli.py`)
+- **Feature Added / Modified**:
+  - Moved `from src.video_review import require_video_review_signoff` from module top level into the `schedule` branch of [`src/meta_uploader/cli.py`](src/meta_uploader/cli.py) (matching the existing lazy `from src.social_export import SocialExportReport`).
+  - Added regression test `test_meta_uploader_import_stays_within_minimal_ci_deps()` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) verifying in a fresh subprocess that importing `src.meta_uploader` and parsing `publish-due --dry-run` never imports `feedparser`, `bs4`, `google.genai`, `imageio_ffmpeg`, `src.gather`, `src.qa`, `src.video_review`, or `src.social_export`.
+  - Recorded the durable minimal-CI-dependency constraint in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and archived `[Entry 113]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader/cli.py`, `tests/test_meta_uploader.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (`publish-due` now stays strictly within `.github/workflows/social_publish.yml`'s 6 minimal packages; `schedule` still enforces Gate #2 unchanged).
+- **Bugs Fixed**:
+  - GitHub Actions **Instagram Scheduled Publisher** (`publish-due`) crashed with `ModuleNotFoundError: No module named 'feedparser'` because `src/meta_uploader/cli.py` eagerly imported `src.video_review` -> `src.gather` (`feedparser`, `bs4`, `google-genai`) and `src.qa` (`imageio-ffmpeg`) at module load time, even though `publish-due` never calls `require_video_review_signoff()`.
+- **Breaking Changes**: None (note: GitHub Actions runs from `main`, so `dev` must be merged to `main` for scheduled runs to pick up the fix).
+
+---
+
+## [Entry 127] - 2026-12-31 (Phase 12 Task 12.6a: Split `src/gather.py` into `src/gather/` Package)
+- **Feature Added / Modified**:
+  - Split [`src/gather.py`](src/gather/) (`1,185` lines) into a cohesive sibling package following `AGENTS.md` Rule 23 (all submodules `<360` lines):
+    - `src/gather/fetching.py` (`237` lines): HTTP fetch helper, timezone/timestamp parsing, HTML cleanup, article text extraction, similarity scoring, and keyword/domain/script filters.
+    - `src/gather/trends.py` (`353` lines): `TrendingTopic`, trends24 HTML & Google Trends RSS parsers, `fetch_trending_topics()`, story matching, and trend news search.
+    - `src/gather/clustering.py` (`260` lines): `_EventClusterGroup`, `_EventGroupingResponse`, Gemini event grouper, and `cluster_and_rank_stories()`.
+    - `src/gather/dedup.py` (`124` lines): `load_recent_published_stories()` and `apply_cross_day_dedup()`.
+    - `src/gather/cli.py` (`289` lines): `gather_news()` orchestrator and CLI `main()`.
+    - `src/gather/__init__.py` (`106` lines) & `src/gather/__main__.py` (`8` lines): full backwards-compatible facade re-exports (`__all__`) and `python -m src.gather` entrypoint.
+  - Checked off `src/gather.py` under **Task 12.6a** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) Resource Map, and archived `[Entry 112]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/gather.py` (deleted), `src/gather/{__init__,__main__,fetching,trends,clustering,dedup,cli}.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Pure structural refactor; all existing imports (`from src.gather import ...`) and `python -m src.gather` CLI usage remain unchanged.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 126] - 2026-12-31 (Phase 12 Task 12.4: Add Openverse Flickr CC Provider with Mandatory Vision QA)
+- **Feature Added / Modified**:
+  - Added `"openverse"` to `AssetProvider` in [`src/schemas.py`](src/schemas.py) and to `VisualsConfig` (`primary_provider`, `fallback_provider`, `low_priority_providers`) plus `enable_openverse_search: bool = True` and optional `OPENVERSE_API_TOKEN: Optional[SecretStr] = None` in [`src/config_loader.py`](src/config_loader.py).
+  - Enabled `enable_openverse_search: true` in [`config/channel.yaml`](config/channel.yaml) (keeping `unsplash` primary and `pixabay` fallback) and documented optional `OPENVERSE_API_TOKEN=` in [`.env.example`](.env.example).
+  - Added `_format_openverse_license()` and `_search_openverse()` in [`src/visuals/providers.py`](src/visuals/providers.py) calling `https://api.openverse.org/v1/images/` restricted strictly to `source=flickr`, `license_type=commercial`, `license=cc0,by,by-sa`, and `aspect_ratio=wide` (`tall` for `9x16`), sending `Authorization: Bearer <token>` when `OPENVERSE_API_TOKEN` is configured, double-checking `source == "flickr"` and `license in {"cc0", "by", "by-sa"}` client-side, and storing full CC attribution (`Openverse Flickr (CC ...) — by <creator>`) plus `foreign_landing_url` as `source_url`. Ordered `"openverse"` after `"unsplash"`/`"pixabay"` in `_provider_order()`, wired anonymous HTTP `429` skip handling, and added `allow_openverse: bool = True` on `fetch_remote_candidates()` (skipping anonymous broadened retries to save rate-limit quota).
+  - Enforced mandatory Vision QA on Openverse hits in [`src/visuals/resolver.py`](src/visuals/resolver.py): added `_can_run_vision_qa()` and `require_vision: bool = False` on `_passes_visual_qa()`, rejecting/skipping Openverse whenever Vision QA is disabled, unavailable, or returns `source="heuristic"` instead of `"gemini_vision"` (while allowing non-Openverse fallbacks to proceed when Vision QA was simply disabled).
+  - Added `test_openverse_flickr_cc_filters_preserves_attribution_and_uses_token` and `test_openverse_requires_vision_qa_and_skips_429` in [`tests/test_visuals.py`](tests/test_visuals.py), and extended `test_load_repo_configs_with_isolated_env` in [`tests/test_config_loader.py`](tests/test_config_loader.py).
+  - Checked off **Task 12.4** in [`docs/ROADMAP.md`](docs/ROADMAP.md), recorded the durable gotcha in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 111]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/schemas.py`, `src/config_loader.py`, `config/channel.yaml`, `.env.example`, `src/visuals/providers.py`, `src/visuals/resolver.py`, `tests/test_config_loader.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `AssetProvider` adds `"openverse"`; `VisualsConfig` adds `enable_openverse_search: bool = True`; `EnvSettings` adds optional `OPENVERSE_API_TOKEN`; `fetch_remote_candidates()` adds `allow_openverse: bool = True`; `_passes_visual_qa()` adds `require_vision: bool = False`.
+- **Bugs Fixed**: None (new provider expansion with fail-closed Vision QA gating).
+- **Breaking Changes**: None (anonymous Openverse hits may hit HTTP `429` limits; set `OPENVERSE_API_TOKEN` in `.env` to raise limits).
+
+---
+
+## [Entry 125] - 2026-12-31 (Phase 12 Tasks 12.2 & 12.3: India Visual Query Localization, PD Guards & Reuse Cap)
+- **Feature Added / Modified**:
+  - **Task 12.2 (P1)**:
+    - Documented keeping `unsplash` as `visuals.primary_provider` in [`config/channel.yaml`](config/channel.yaml) (general B-roll remains on Unsplash, not `public_domain`).
+    - Updated rule 4 in `build_scriptwriter_prompt()` ([`src/scriptwriter/prompts.py`](src/scriptwriter/prompts.py)) to localize `visual_query` values for Indian stories (e.g., `'New Delhi Parliament'`, `'Mumbai skyline'`, `'Indian metro'`, `'Supreme Court of India'`) instead of generic prompts like `'government office building'` or `'voting ballot box'`.
+  - **Task 12.3 (P1)**:
+    - Hardened [`src/visuals/relevance.py`](src/visuals/relevance.py): (a) added `_WHITE_HOUSE_RE` requiring exact `"white house"` phrase match when queried (stops *Longfellow House* matching via `house`+`facade`+`exterior`); (b) added `Rep\.?` to `_PD_OFFICIAL_NAME_RE` (stops US *Rep. Hixson* press-conference mismatches); (c) added `_PD_INDIA_CONTEXT_TERMS`, `_PD_INDIA_CIVIC_TERMS`, and `_PD_INDIA_CANDIDATE_MARKERS` requiring an India/Indian marker (`india`, `indian`, `new delhi`, `sansad`, `lok sabha`, `rajya sabha`, `rashtrapati bhavan`) on `public_domain` civic/parliament queries in Indian story context (ordered after museum/official checks so specific reasons stay intact); and (d) added `"court"` to `_NAMED_INFRA_HINTS` and scoped `should_try_public_domain()` strictly to landmark/entity beats with an infra/civic hint (dropping the overly broad `proper[0]` and generic `q_words[-1]` fallbacks).
+    - Added `MAX_SAME_STORY_ASSET_USES = 2` in [`src/visuals/resolver.py`](src/visuals/resolver.py) so Step 3.5 alternates verified assets by least-used (avoiding the immediately preceding beat when possible) and caps every asset at 2 appearances per story (1 original + 1 reuse) instead of repeating across 3+ beats.
+  - Added regression tests `test_prompt_localizes_india_visual_queries` ([`tests/test_scriptwriter.py`](tests/test_scriptwriter.py)), `test_task_12_3_pd_guards_white_house_rep_india_civic_and_scoping`, and `test_task_12_3_step_3_5_reuse_alternates_and_caps_at_two` ([`tests/test_visuals.py`](tests/test_visuals.py)); updated `test_prefers_same_story_verified_photo_over_text_cards_keeps_stat_and_outro` for the 2-use cap.
+  - Checked off **Tasks 12.2** and **12.3** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated durable gotchas in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 110]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `src/scriptwriter/prompts.py`, `src/visuals/relevance.py`, `src/visuals/resolver.py`, `tests/test_scriptwriter.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New constant `MAX_SAME_STORY_ASSET_USES = 2` in `src/visuals/resolver.py`; `should_try_public_domain()` now returns `None` unless the beat contains a `_NAMED_INFRA_HINTS` term.
+- **Bugs Fixed**:
+  - `public_domain` queries could match *Longfellow House* for `"white house"`, US *Rep. Hixson* for press conferences, and *Parliament House, Canberra* for Indian parliament beats; broad `proper[0]` fallback also triggered Wikimedia searches on non-landmark headlines.
+  - Step 3.5 same-story reuse had no per-asset cap, allowing a single (potentially mismatched) photo to repeat across 3+ beats of one story.
+- **Breaking Changes**: None (Step 3.5 now falls back to `local_card` once every verified photo in a story reaches 2 appearances).
+
+---
+
 ## [Entry 124] - 2026-12-31 (Deprioritize Unavailable Pexels Provider & Demote Task 12.1 to `P2`)
 - **Feature Added / Modified**:
   - Added `low_priority_providers: list[Literal["pixabay", "unsplash", "pexels"]] = Field(default_factory=list)` to `VisualsConfig` in [`src/config_loader.py`](src/config_loader.py) and set `low_priority_providers: ["pexels"]` in [`config/channel.yaml`](config/channel.yaml).
@@ -170,79 +234,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - `F36`: Inline narration edits previously bypassed `check_hinglish_narration()`, allowing Devanagari or pure-English text into `script.json` during manual review.
   - `F37`: Entering `[q]uit` in `approve_script()` silently discarded pending inline edits without warning.
 - **Breaking Changes**: None.
-
----
-
-## [Entry 113] - 2026-12-30 (Phase 11 Task 11.7: Human Gate #2 Video-Review Gate — `F9`)
-- **Feature Added / Modified**:
-  - Added [`src/video_review.py`](src/video_review.py) (`VideoReviewSignOff` Pydantic model, `compute_file_sha256()`, `require_passing_qa_report()`, `require_video_review_signoff()`, `record_video_review()`, and CLI `python -m src.video_review --approve|--reject|--check`) to persist and verify Human Gate #2 sign-off at `output/YYYY-MM-DD/video_review.json` bound to `final.mp4` SHA-256.
-  - Enforced the gate across all three downstream publishers (with `--allow-unreviewed` / `allow_unreviewed=True` dev-testing overrides):
-    - [`src/meta_uploader/cli.py`](src/meta_uploader/cli.py): requires passing `qa_report.json` + approved `video_review.json` before `schedule` (both live and `--dry-run`).
-    - [`src/social_export.py`](src/social_export.py): tightens `export_episode_social()` beyond script approval to require passing `qa_report.json` + approved `video_review.json` (unless `allow_unapproved` or `allow_unreviewed` is set).
-    - [`src/uploader.py`](src/uploader.py): requires approved `video_review.json` after `run_prepublish_qa()` passes (unless `allow_unapproved` or `allow_unreviewed` is set; appends a warning when `allow_unreviewed=True`).
-  - Updated [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md) with the `python -m src.video_review --date YYYY-MM-DD --approve` Gate #2 step.
-  - Added [`tests/test_video_review.py`](tests/test_video_review.py) and updated [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) (`test_f9_schedule_requires_qa_and_video_review_signoff`), [`tests/test_social_export.py`](tests/test_social_export.py), and [`tests/test_uploader.py`](tests/test_uploader.py) to cover missing/invalid/failed QA, missing/unapproved sign-off, and post-approval `final.mp4` hash mismatch.
-  - Updated [`GUIDE.md`](GUIDE.md), checked off **Task 11.7** in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 98]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/video_review.py`, `src/meta_uploader/cli.py`, `src/social_export.py`, `src/uploader.py`, `.agents/skills/daily-news-runbook/SKILL.md`, `tests/test_video_review.py`, `tests/test_meta_uploader.py`, `tests/test_social_export.py`, `tests/test_uploader.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Added `output/YYYY-MM-DD/video_review.json` (`VideoReviewSignOff`, `extra="forbid"`) and `--allow-unreviewed` CLI override on `social_export`, `uploader`, and `meta_uploader schedule`.
-- **Bugs Fixed**:
-  - `F9`: Previously, `meta_uploader schedule` did not verify QA/video review, `social_export.py` checked only `script.approved`, and YouTube `uploader.py` lacked a recorded human Gate #2 sign-off (so re-rendered `final.mp4` could publish without fresh human review).
-- **Breaking Changes**: Live `social_export`, `uploader`, and `meta_uploader schedule` runs now require passing `qa_report.json` (uploader runs QA live) and `video_review.json` sign-off recorded via `python -m src.video_review --date YYYY-MM-DD --approve`.
-
----
-
-## [Entry 112] - 2026-12-30 (Phase 11 Task 11.5: Polling Retries & CI Backlog Cap — `F8`, `F10`)
-- **Feature Added / Modified**:
-  - **`F8`** in [`src/meta_uploader/graph.py`](src/meta_uploader/graph.py): Added `_POLL_MAX_TRANSIENT_ERRORS = 3` and `max_transient_errors` kwarg to `_wait_for_ig_container()`. Retries consecutive HTTP `5xx` and `httpx.TransportError` errors (resetting on HTTP `200`), fails immediately on `4xx`, and leaves `media_publish` strictly single-shot.
-  - **`F10`** in [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml): Added `--max-per-run 2` to both live and `--dry-run` `publish-due` commands so worst-case polling (`2 × 3 min`) stays safely inside `timeout-minutes: 10`.
-  - Added `test_f8_wait_for_ig_container_retries_transient_5xx_and_network_only` and `test_f10_social_publish_workflow_caps_max_per_run` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
-  - Checked off **Task 11.5** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 97]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader/graph.py`, `.github/workflows/social_publish.yml`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `_wait_for_ig_container()` adds optional `max_transient_errors: int = 3`; CI workflow caps each scheduled run at `--max-per-run 2`.
-- **Bugs Fixed**:
-  - `F8`: Single transient `5xx` or network blip while polling IG container transcoding previously aborted publishing an already-created container.
-  - `F10`: Unbounded overdue IG backlogs previously risked hitting the 10-minute GitHub Actions job timeout.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 111] - 2026-12-30 (Phase 11 Task 11.4: Queue Integrity & Failure Visibility — `F3`, `F4`, `F7`)
-- **Feature Added / Modified**:
-  - **`F3` (tombstones)** in [`src/meta_uploader/models.py`](src/meta_uploader/models.py) and [`src/meta_uploader/queue.py`](src/meta_uploader/queue.py):
-    - Added `pruned_item_ids: list[str] = Field(default_factory=list)` to `SocialQueue` and `_canonical_item_id()` (`YYYY-MM-DD-{media_type}-{story_id}`). **Rollout note**: merge `dev` → `main` before writers emit `pruned_item_ids` because `SocialQueue` sets `extra="forbid"`.
-    - `prune_queue_and_r2()` appends canonical IDs of pruned items to `queue.pruned_item_ids`; `schedule_social_items()` skips matching exports without calling Facebook or uploading to R2.
-  - **`F4` (conditional ETag `PUT`)** in [`src/meta_uploader/r2.py`](src/meta_uploader/r2.py) (re-exported in [`src/meta_uploader/__init__.py`](src/meta_uploader/__init__.py)):
-    - Added optional `if_match` signing to `sign_s3_request()`, `get_bytes_with_etag()`, `_put_bytes_with_etag()`, `QueueConflictError`, and `_merge_queues()`.
-    - `R2Client.load_queue()` caches per-key ETags; `save_queue()` sends `If-Match` when cached, reloads and merges on HTTP `412` (up to 2 retries), and raises `QueueConflictError` if conflicts persist.
-  - **`F7` (failure visibility & redaction)** in [`src/meta_uploader/queue.py`](src/meta_uploader/queue.py) and [`src/meta_uploader/cli.py`](src/meta_uploader/cli.py):
-    - Redacted `fb_error`/`ig_error` through `_redact_secret()` and printed `[ERROR]` lines on FB scheduling and IG staging failures; `meta_uploader schedule` now prints failure counts and exits `1` when any FB or IG item fails.
-  - Added regression tests `test_f3_pruned_item_tombstones_block_old_export_requeue`, `test_f4_r2_save_queue_etag_if_match_and_conflict_merge`, and `test_f7_schedule_redacts_errors_logs_and_exits_nonzero` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
-  - Checked off **Task 11.4** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 96]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader/{__init__,models,r2,queue,cli}.py`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `SocialQueue` adds `pruned_item_ids: list[str] = Field(default_factory=list)`; `R2Client` adds `get_bytes_with_etag()` and raises `QueueConflictError` after exhausting `412` retries; `sign_s3_request()` accepts optional `if_match`; `meta_uploader schedule` exits `1` on FB/IG failures.
-- **Bugs Fixed**:
-  - `F3`: Pruning old terminal queue items previously lost their IDs, allowing reruns on old exports to re-queue and repost them.
-  - `F4`: Unconditional R2 `PUT` in `save_queue()` could silently overwrite concurrent writes between CI (`publish-due`) and local `schedule`.
-  - `F7`: Failed FB scheduling and R2 IG uploads previously stored raw unredacted exception text silently and exited `0`.
-- **Breaking Changes**: None (merge `main` before writing `pruned_item_ids` to shared R2 queues; `schedule` CLI now exits non-zero on partial failures).
-
----
-
-## [Entry 110] - 2026-12-30 (Phase 11 Task 11.11 P0 Fixes: `F2` Residual & `F35`)
-- **Feature Added / Modified**:
-  - **`F2` residual** in [`src/meta_uploader/queue.py`](src/meta_uploader/queue.py):
-    - Added `_POST_PUBLISH_SAVE_ATTEMPTS = 3`, `_POST_PUBLISH_SAVE_RETRY_SEC = 0.5`, `_save_queue_with_retry()`, and optional `save_retry_delay_sec` kwarg on `publish_due_items()`.
-    - When post-publish `r2.save_queue()` still fails after all 3 attempts, `publish_due_items()` keeps `ig_status = "published"`, logs the redacted `[WARN]`, skips deleting that item's R2 media, breaks out of the publish loop, and skips end-of-run `prune_queue_and_r2()` so no further items publish or lose media during an R2 outage.
-  - **`F35`** in [`src/scriptwriter/review.py`](src/scriptwriter/review.py):
-    - Added `_edit_english_and_stat_fields()` called from `_apply_beat_edit()`: when `english_text` is present, prompts to update it and clears it to `None` if narration changed and the reviewer presses Enter; when editing a `stat_card` or any beat with stat fields, prompts for `stat_value`, `stat_label`, and `stat_note` (`-` clears) and updates both `target.<field>` and mirrored `target.card.<field>`.
-  - Added regression tests `test_publish_due_items_f2_retries_save_and_halts_on_persistent_failure` ([`tests/test_meta_uploader.py`](tests/test_meta_uploader.py)) and `test_interactive_review_f35_clears_stale_english_and_updates_stats` ([`tests/test_scriptwriter.py`](tests/test_scriptwriter.py)); updated `test_interactive_review_edits_beat_and_renormalizes_tts` for the 3 stat prompts on cold-open `beat_01` (`stat_card`).
-  - Checked off **Task 11.11** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated durable gotchas in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 95]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader/queue.py`, `src/scriptwriter/review.py`, `tests/test_meta_uploader.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `publish_due_items()` adds optional `save_retry_delay_sec: float = 0.5`; `_apply_beat_edit()` now prompts for `english_text` (when set) and `stat_value`/`stat_label`/`stat_note` (on `stat_card` or stat-bearing beats).
-- **Bugs Fixed**:
-  - `F2` (residual): Previously, if post-publish `r2.save_queue()` failed, `publish_due_items()` still deleted the item's R2 media, continued publishing further items, and ran `prune_queue_and_r2()`, risking missing media or reposts under `--no-cleanup`.
-  - `F35`: Previously, editing narration in `_apply_beat_edit()` left stale `english_text` and stale `stat_value`/`stat_label`/`stat_note` (including mirrored `beat.card` fields) on screen.
-- **Breaking Changes**: None (interactive reviewers editing `stat_card` or `english_text`-bearing beats see the new prompts; Enter keeps stats and clears stale `english_text` when narration changed).
 
 ---
 

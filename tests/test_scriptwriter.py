@@ -1160,3 +1160,16 @@ def test_batched_draft_f27_falls_back_when_meta_synthesis_fails(
     assert merged.episode_title == "Batch 1 Fallback Title"
     assert merged.youtube_description == "Batch 1 fallback description."
     assert any("metadata synthesis failed" in r.message for r in caplog.records)
+
+
+def test_prompt_localizes_india_visual_queries(tmp_path: Path) -> None:
+    """Task 12.2: prompt asks for India-localized stock scene queries."""
+    cfg = _make_app_config(tmp_path)
+    prompt = build_scriptwriter_prompt(_sample_stories(), cfg, mode="production")
+
+    assert "New Delhi Parliament" in prompt
+    assert "Mumbai skyline" in prompt
+    assert "Indian metro" in prompt
+    assert "Supreme Court of India" in prompt
+    assert "government office building" in prompt
+    assert "voting ballot box" in prompt

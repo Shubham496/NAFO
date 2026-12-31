@@ -33,6 +33,7 @@ def test_load_repo_configs_with_isolated_env(
         "PEXELS_API_KEY",
         "PIXABAY_API_KEY",
         "UNSPLASH_ACCESS_KEY",
+        "OPENVERSE_API_TOKEN",
         "YOUTUBE_CLIENT_SECRETS_PATH",
     ):
         monkeypatch.delenv(key, raising=False)
@@ -57,10 +58,12 @@ def test_load_repo_configs_with_isolated_env(
     assert cfg.channel.audio.active_voice == "Puck"
     assert cfg.channel.visuals.allow_scraped_news_images is False
     assert cfg.channel.visuals.low_priority_providers == ["pexels"]
+    assert cfg.channel.visuals.enable_openverse_search is True
     assert len(cfg.sources.enabled_sources) >= 1
     assert cfg.pronunciation.exact_replacements["RBI"] == "R B I"
     assert cfg.env.require_gemini_key() == "test-gemini-key"
     assert cfg.env.UNSPLASH_ACCESS_KEY is None
+    assert cfg.env.OPENVERSE_API_TOKEN is None
     assert "test-gemini-key" not in repr(cfg.env)
 
 

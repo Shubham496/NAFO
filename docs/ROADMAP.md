@@ -51,14 +51,14 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - [ ] **(P2)** Owner action (deferred — Pexels APIs currently unavailable): regenerate/fix `PEXELS_API_KEY` in `.env` (currently returns HTTP `401 Unauthorized` across all queries, leaving `0` `pexels` assets in `assets/stock/catalog.db`), then remove `"pexels"` from `visuals.low_priority_providers` in `config/channel.yaml`.
   - [x] **(P2)** Deprioritize Pexels via `visuals.low_priority_providers: ["pexels"]` so `pexels` is ordered and sampled strictly last across `_provider_order()`, local pool selection, and remote candidate ranking until APIs are configured.
   - [x] **(P2)** Code fix complete: fail fast and log a clear warning on HTTP `401` (add to per-run `skip_providers` and propagate across pooled prefetch beats), generalize single-provider fallback slot reservation, and run a bounded second download pass when HTTP `429` throttling skips a provider.
-- [ ] **Task 12.2 (P1 — Keep `unsplash` Primary & Localize India Visual Queries)** (`config/channel.yaml`, `src/scriptwriter/prompts.py`):
+- [x] **Task 12.2 (P1 — Keep `unsplash` Primary & Localize India Visual Queries)** (`config/channel.yaml`, `src/scriptwriter/prompts.py`):
   - Keep `unsplash` as `primary_provider` for general B-roll (do **not** make `public_domain` global P1 — both `2026-12-31` PD-as-P1 tests degraded visual accuracy vs `unsplash`).
   - Localize `stock_query` generation for Indian stories (e.g., `"New Delhi Parliament"`, `"Mumbai skyline"`, `"Indian metro"`, `"Supreme Court of India"`) instead of generic prompts like `"government office building"` or `"voting ballot box"`.
-- [ ] **Task 12.3 (P1 — Harden `public_domain` Guards & Reuse Cap)** (`src/visuals/relevance.py`, `src/visuals/resolver.py`):
+- [x] **Task 12.3 (P1 — Harden `public_domain` Guards & Reuse Cap)** (`src/visuals/relevance.py`, `src/visuals/resolver.py`):
   - Fix the 3 gaps caught in `2026-12-31-pd-test-2`: (a) require exact `"white house"` phrase match (stops 1920 B&W *Longfellow House* matching via `house`+`facade`+`exterior`), (b) add `Rep.`/`Rep` to `_PD_OFFICIAL_NAME_RE` (stops US *Rep. Hixson* press-conference mismatch), and (c) require `india`/`indian` country match on `public_domain` civic/parliament queries when story context is Indian (stops Canberra Parliament House mismatch).
   - Cap Step 3.5 same-story reuse so one mismatched asset is not repeated across 3+ beats (e.g., Canberra ×3, Longfellow House ×2).
   - Keep `wikimedia_pd` scoped to verified landmark/entity queries (e.g., New Parliament Building).
-- [ ] **Task 12.4 (P1 — Add Openverse API Provider for Flickr CC India Photos)** (`src/visuals/providers.py`, `src/config_loader.py`, `config/channel.yaml`, `tests/test_visuals.py`):
+- [x] **Task 12.4 (P1 — Add Openverse API Provider for Flickr CC India Photos)** (`src/visuals/providers.py`, `src/config_loader.py`, `config/channel.yaml`, `tests/test_visuals.py`):
   - Add **Openverse** (`https://api.openverse.org/v1/images/`) restricted strictly to `source=flickr`, `license_type=commercial`, `license=cc0,by,by-sa`, and `aspect_ratio=wide`, with optional `OPENVERSE_API_TOKEN` in `.env` to avoid anonymous `429` limits.
   - Keep Vision QA mandatory on Openverse hits (benchmark included strong India hits like *Sansad Bhavan*, *Mumbai/Dharavi*, *Central Secretariat Delhi Metro*, *Muthanga Wildlife Sanctuary*, and Indian farmer, alongside occasional off-topic Flickr hits like *Taj Mahal* for court).
   - Preserve full CC license & attribution metadata (`license`, `source_url`) in `assets/stock/catalog.db` and `visuals.json`.
@@ -67,7 +67,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - Filter out infographics, stamps, embedded third-party/non-GODL images, portrait crops, and low-res files (`< 600px` wide); match strictly by press-release topic/named minister (benchmark returned real same-day *Ashwini Vaishnaw* portrait + snowy military rescue photo).
 - [ ] **Task 12.6 (P2 — Modularize Files >500 Lines, Rule 23 Touch-to-Split)** *(17 `src/` + 9 `tests/` files; split one module per slice on a dedicated branch, preserving `__init__.py` re-exports & `__main__.py`)*:
   - [ ] **12.6a (P2 — `src/` ≥1,000 lines, split first)**:
-    - [ ] **(P2)** `src/gather.py` (`1,185` lines) → `src/gather/` package (feeds/HTTP, trends, clustering/ranking, dedup, CLI)
+    - [x] **(P2)** `src/gather.py` (`1,185` lines) → `src/gather/` package (`fetching.py`, `trends.py`, `clustering.py`, `dedup.py`, `cli.py`, `__init__.py`, `__main__.py`)
     - [ ] **(P2)** `src/social_export.py` (`1,028` lines) → `src/social_export/` package (cards/carousel, shorts render, CLI)
     - [ ] **(P2)** `src/qa.py` (`1,007` lines) → `src/qa/` package (media/audio checks, citations/numeric consistency, report/CLI)
   - [ ] **12.6b (P2 — `src/` 600–999 lines, split next)**:

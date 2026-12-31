@@ -36,6 +36,9 @@ from src.visuals.relevance import (
 
 logger = logging.getLogger(__name__)
 
+# Cap total appearances (original + Step 3.5 reuse) of any single asset per story.
+MAX_SAME_STORY_ASSET_USES = 2
+
 
 def _select_candidates_to_try(
     eligible_remote: list[StockCandidate],
@@ -92,6 +95,21 @@ def _filter_local_records(
     return scored
 
 
+def _can_run_vision_qa(
+    cfg: AppConfig,
+    *,
+    enable_qa: bool,
+    enable_vision_qa: bool,
+    vision_checker: Optional[VisionQaFn],
+) -> bool:
+    """Return True only when Gemini Vision QA is enabled and callable."""
+    return bool(
+        enable_qa
+        and enable_vision_qa
+        and (vision_checker is not None or cfg.env.get_secret("GEMINI_API_KEY"))
+    )
+
+
 def _passes_visual_qa(
     image_path: Path,
     beat: ScriptBeat,
@@ -104,8 +122,16 @@ def _passes_visual_qa(
     enable_vision_qa: bool,
     vision_checker: Optional[VisionQaFn],
     query_override: Optional[str] = None,
+    require_vision: bool = False,
 ) -> Optional[bool]:
     """Run Task 4.3 QA; return ``None`` when Vision QA is unavailable."""
+    if require_vision and not _can_run_vision_qa(
+        cfg,
+        enable_qa=enable_qa,
+        enable_vision_qa=enable_vision_qa,
+        vision_checker=vision_checker,
+    ):
+        return None
     if not enable_qa:
         return True
     verdict = run_visual_qa(
@@ -120,6 +146,9 @@ def _passes_visual_qa(
     )
     if verdict.source == "vision_unavailable":
         # Unverified is not defective: never ban or mark used in this episode.
+        return None
+    if require_vision and verdict.source != "gemini_vision":
+        # Openverse Flickr hits require confirmed Gemini Vision QA approval.
         return None
     if verdict.description:
         catalog.update_description(record_id, verdict.description)
@@ -230,6 +259,7 @@ def _run_beat_remote_search(
     http_client: httpx.Client,
     shared_skip: Optional[set[str]] = None,
     skip_lock: Optional[threading.Lock] = None,
+    allow_openverse: bool = True,
 ) -> tuple[list[StockCandidate], set[str]]:
     """Run one beat's remote search with thread-safe skip propagation."""
     query_beat = (
@@ -257,6 +287,7 @@ def _run_beat_remote_search(
         skip_providers=local_skip,
         query_override=effective_query,
         max_workers=1,
+        allow_openverse=allow_openverse,
     )
     if shared_skip is not None and skip_lock is not None:
         with skip_lock:
@@ -312,10 +343,17 @@ def resolve_stock_image_for_beat(
         )
 
     vision_unavailable = False
+    can_vision = _can_run_vision_qa(
+        cfg,
+        enable_qa=enable_qa,
+        enable_vision_qa=enable_vision_qa,
+        vision_checker=vision_checker,
+    )
 
     # Reuse locally whenever enough relevant matches exist (ignoring prior use_count).
     if len(local_pool) >= vis_cfg.min_local_pool_size:
         for chosen_rec, _ in local_pool:
+            is_openverse = chosen_rec.provider == "openverse"
             src_file = catalog.stock_root / chosen_rec.rel_path
             qa_ok = _passes_visual_qa(
                 src_file,
@@ -328,8 +366,11 @@ def resolve_stock_image_for_beat(
                 enable_vision_qa=enable_vision_qa,
                 vision_checker=vision_checker,
                 query_override=effective_query,
+                require_vision=is_openverse,
             )
             if qa_ok is None:
+                if is_openverse and not can_vision:
+                    continue
                 vision_unavailable = True
                 break
             if not qa_ok:
@@ -376,6 +417,7 @@ def resolve_stock_image_for_beat(
                 skip_providers=limited,
                 query_override=effective_query,
                 max_workers=max_workers,
+                allow_openverse=can_vision,
             )
         scored_remote: list[tuple[StockCandidate, float, bool]] = []
         for cand in remote_raw:
@@ -484,8 +526,11 @@ def resolve_stock_image_for_beat(
                         enable_vision_qa=enable_vision_qa,
                         vision_checker=vision_checker,
                         query_override=effective_query,
+                        require_vision=(cand.provider == "openverse"),
                     )
                     if qa_ok is None:
+                        if cand.provider == "openverse" and not can_vision:
+                            continue
                         vision_unavailable = True
                         break
                     if not qa_ok:
@@ -538,6 +583,7 @@ def resolve_stock_image_for_beat(
             )
 
         for chosen_rec, _ in fallback_pool:
+            is_openverse = chosen_rec.provider == "openverse"
             src_file = catalog.stock_root / chosen_rec.rel_path
             qa_ok = _passes_visual_qa(
                 src_file,
@@ -550,8 +596,11 @@ def resolve_stock_image_for_beat(
                 enable_vision_qa=enable_vision_qa,
                 vision_checker=vision_checker,
                 query_override=effective_query,
+                require_vision=is_openverse,
             )
             if qa_ok is None:
+                if is_openverse and not can_vision:
+                    continue
                 break
             if not qa_ok:
                 continue
@@ -570,17 +619,39 @@ def resolve_stock_image_for_beat(
                 story_source_url=beat.source_url,
             )
 
-    # Step 3.5 (Task 8.4): Reuse a verified photo from the same story before
-    # falling back to a plain text-only card (alternating if multiple exist).
+    # Step 3.5 (Task 8.4 / 12.3): Reuse a verified photo from the same story before
+    # falling back to a plain text-only card, capped per asset so nothing repeats 3+.
     if same_story_assets:
-        verified_same = [
-            a
-            for a in same_story_assets
-            if a.provider != "local_card" and Path(a.local_path).is_file()
+        use_counts: dict[str, int] = {}
+        unique_verified: list[tuple[str, VisualAsset]] = []
+        for asset in same_story_assets:
+            if asset.provider == "local_card" or not Path(asset.local_path).is_file():
+                continue
+            key = (
+                f"cat:{asset.catalog_asset_id}"
+                if asset.catalog_asset_id is not None
+                else f"path:{asset.local_path}"
+            )
+            if key not in use_counts:
+                unique_verified.append((key, asset))
+            use_counts[key] = use_counts.get(key, 0) + 1
+        eligible_same = [
+            (key, asset)
+            for key, asset in unique_verified
+            if use_counts[key] < MAX_SAME_STORY_ASSET_USES
         ]
-        if verified_same:
-            # Prefer a photo other than the immediately preceding beat when possible.
-            chosen = verified_same[-2] if len(verified_same) >= 2 else verified_same[-1]
+        if eligible_same:
+            last_asset = same_story_assets[-1]
+            last_key = (
+                f"cat:{last_asset.catalog_asset_id}"
+                if last_asset.catalog_asset_id is not None
+                else f"path:{last_asset.local_path}"
+            )
+            # Prefer least-used asset; avoid the immediately preceding beat if possible.
+            eligible_same.sort(
+                key=lambda item: (use_counts[item[0]], 1 if item[0] == last_key else 0)
+            )
+            chosen = eligible_same[0][1]
             return chosen.model_copy(
                 update={
                     "beat_id": beat.beat_id,
@@ -672,6 +743,12 @@ def resolve_visuals_for_episode(
                 if pool is not None:
                     shared_skip: set[str] = set()
                     skip_lock = threading.Lock()
+                    allow_ov = _can_run_vision_qa(
+                        cfg,
+                        enable_qa=enable_qa,
+                        enable_vision_qa=enable_vision_qa,
+                        vision_checker=active_checker,
+                    )
                     for miss_beat, eff_q in miss_beats:
                         prefetch_futures[miss_beat.beat_id] = pool.submit(
                             _run_beat_remote_search,
@@ -684,6 +761,7 @@ def resolve_visuals_for_episode(
                             client,
                             shared_skip,
                             skip_lock,
+                            allow_ov,
                         )
                 for beat in script.beats:
                     if _beat_wants_photo(beat):

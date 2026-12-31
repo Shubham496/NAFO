@@ -62,6 +62,7 @@ AssetProvider = Literal[
     "pixabay",
     "unsplash",
     "pexels",
+    "openverse",
     "public_domain",
     "local_card",
 ]

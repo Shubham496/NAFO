@@ -12,7 +12,7 @@
 > 1. **Read `GUIDE.md` first**: Use its Resource Map to jump straight to relevant files instead of scanning the entire repo.
 > 2. **Bound your scope**: Implement strictly **1–2 subtasks per prompt** from `docs/ROADMAP.md`. Never run ahead unprompted.
 > 3. **Surgical edits**: Keep edit blocks compact (`<50` lines) and match whitespace exactly.
-> 4. **Push boundary**: AI agents may **automatically push `dev`** (`git push origin dev`) after verified commits **without asking**. **NEVER push to `main`** (or force-push) unless explicitly instructed by the project owner.
+> 4. **Branching, `P0` Gate & Push Boundary**: Implement all improvements on a dedicated branch first (branched from `dev`), verify, and **merge into `dev` first**. Never merge `dev` into `main` while any `P0` task is pending in `docs/ROADMAP.md`. AI agents may **automatically push `dev`** (`git push origin dev`) after verified commits **without asking**. **NEVER push to `main`** (or force-push) unless explicitly instructed by the project owner.
 > 5. **Changelog window**: Record each meaningful slice in `Changes_logs.md` (keep rolling 15 entries; archive older entries to `docs/Changes_logs_old.md`).
 > 6. **News & Copyright Safety**: Never scrape copyrighted news-article photos and never auto-publish unverified facts.
 > 7. **Mandatory Hinglish/Hindi Audio (Hardline Rule)**: Every generated video MUST use **Hinglish/Hindi voiceover** (`hinglish_audio_en_text`, `Puck`; `hi_audio_en_text` accepted as deprecated alias) unless the owner explicitly instructs otherwise. Never default or fall back to English TTS.
@@ -55,7 +55,7 @@
 > [!CAUTION]
 > **REPOSITORY & PUBLISHING GUARDRAILS**:
 > 1. **Git Push Policy**: AI agents may **automatically push/publish the `dev` branch** (`git push origin dev`) without asking once verified changes are committed with conventional commit messages (`feat:`, `fix:`, `docs:`, `chore:`). AI agents must **NEVER** push directly to `main` (or force-push any branch) unless explicitly instructed by the project owner.
-> 2. **Two-Branch Workflow**: Keep `main` as the stable, revert-safe anchor and do active development on the leading branch `dev` (merged into `main` only after verification). Create a temporary third branch only when needed for pure testing/experiments.
+> 2. **Branching & `P0` Merge Gate**: Keep `main` as the stable, revert-safe anchor and `dev` as the integration branch. **All improvements must be implemented on a separate branch first** (branched from `dev`, e.g. `feat/...`, `fix/...`, `chore/...`), verified, and **merged into `dev` first** before pushing `dev`. **Do NOT merge `dev` into `main` if there are any pending (`[ ]`) `P0` tasks** in `docs/ROADMAP.md` — clear all `P0` tasks and verify before promoting `dev` to `main`.
 > 3. **YouTube Publishing Gate**: Automated pipelines may prepare drafts, metadata, thumbnails, or **private/scheduled** uploads (when explicitly configured), but **must never auto-publish publicly** without passing the human QA checkpoint.
 
 ---
@@ -88,8 +88,10 @@ Step 5: Documentation & Changelog Maintenance
   ├─ If Changes_logs.md > 15 entries, move oldest entries to docs/Changes_logs_old.md
   └─ Update GUIDE.md if directory layout, config keys, or manifest schemas changed
 
-Step 6: Commit, Push `dev` & Handoff
-  ├─ Stage, commit locally, and automatically push `dev` (`git push origin dev`) without asking — NEVER push `main`
+Step 6: Merge to `dev`, Push `dev` & Handoff
+  ├─ Commit verified work on the dedicated feature/improvement branch (never directly on `main`)
+  ├─ Merge the branch into `dev` first and automatically push `dev` (`git push origin dev`) — NEVER push `main`
+  ├─ Do NOT merge `dev` into `main` while any `P0` task remains pending (`[ ]`) in `docs/ROADMAP.md`
   └─ Report: (1) completed slice, (2) checks/tests run, (3) next pending subtask
 ```
 

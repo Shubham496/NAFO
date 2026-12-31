@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_STOCK_FETCH_WORKERS = 4
 _STOCK_SKIP_CODES = frozenset({401, 429})
 _PD_SKIP_CODES = frozenset({403, 429})
+_OPENVERSE_ALLOWED_LICENSES = frozenset({"cc0", "by", "by-sa"})
 WIKIMEDIA_USER_AGENT = (
     "TubeProject/1.0 (https://github.com/nafo-news/TubeProject; "
     "copyright-safe news visuals)"
@@ -316,6 +317,84 @@ def _search_pexels(
     return candidates
 
 
+def _format_openverse_license(lic_slug: str, lic_version: str, creator: str) -> str:
+    """Format full CC license and attribution label for catalog/manifest storage."""
+    label = f"CC {lic_slug.upper()}" if lic_slug != "cc0" else "CC0"
+    if lic_version:
+        label = f"{label} {lic_version}"
+    full = f"Openverse Flickr ({label})"
+    return f"{full} — by {creator}" if creator else full
+
+
+def _search_openverse(
+    query: str,
+    access_token: Optional[str] = None,
+    *,
+    aspect: AspectLabel,
+    min_width: int,
+    min_height: int,
+    http_client: httpx.Client,
+    limit: int = 15,
+) -> list[StockCandidate]:
+    """Search Openverse strictly for commercial Flickr CC0/BY/BY-SA photos."""
+    aspect_ratio = "wide" if aspect == "16x9" else "tall"
+    headers = {"User-Agent": WIKIMEDIA_USER_AGENT}
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
+    resp = http_client.get(
+        "https://api.openverse.org/v1/images/",
+        params={
+            "q": query,
+            "source": "flickr",
+            "license_type": "commercial",
+            "license": "cc0,by,by-sa",
+            "aspect_ratio": aspect_ratio,
+            "page_size": str(limit),
+        },
+        headers=headers,
+    )
+    resp.raise_for_status()
+    items = resp.json().get("results") or []
+    candidates: list[StockCandidate] = []
+    for item in items:
+        lic_slug = str(item.get("license") or "").strip().lower()
+        if lic_slug not in _OPENVERSE_ALLOWED_LICENSES:
+            continue
+        if str(item.get("source") or "flickr").strip().lower() != "flickr":
+            continue
+        width = int(item.get("width") or 0)
+        height = int(item.get("height") or 0)
+        img_url = str(item.get("url") or item.get("file_url") or "").strip()
+        if not img_url or not _matches_orientation_and_size(
+            width, height, aspect, min_width, min_height
+        ):
+            continue
+        title = str(item.get("title") or "").strip()
+        creator = str(item.get("creator") or "").strip()
+        lic_ver = str(item.get("license_version") or "").strip()
+        raw_tags = item.get("tags") or []
+        tag_str = " ".join(
+            str(t.get("name") or "") if isinstance(t, dict) else str(t)
+            for t in raw_tags
+        )
+        attribution = str(item.get("attribution") or "").strip()
+        candidates.append(
+            StockCandidate(
+                provider="openverse",
+                provider_asset_id=str(item["id"]),
+                image_url=img_url,
+                source_url=str(item.get("foreign_landing_url") or img_url),
+                license_name=_format_openverse_license(lic_slug, lic_ver, creator),
+                width=width,
+                height=height,
+                tags=f"{title} {tag_str}".strip(),
+                title=title,
+                description=title or attribution,
+            )
+        )
+    return candidates
+
+
 def _provider_order(cfg: AppConfig) -> list[str]:
     """Return deduplicated stock API priority order, low-priority providers last."""
     vis = cfg.channel.visuals
@@ -324,8 +403,9 @@ def _provider_order(cfg: AppConfig) -> list[str]:
     candidates = (
         vis.primary_provider,
         vis.fallback_provider,
-        "pixabay",
         "unsplash",
+        "pixabay",
+        "openverse",
         "pexels",
     )
     for p in candidates:
@@ -406,6 +486,7 @@ def fetch_remote_candidates(
     skip_providers: Optional[set[str]] = None,
     query_override: Optional[str] = None,
     max_workers: int = DEFAULT_STOCK_FETCH_WORKERS,
+    allow_openverse: bool = True,
 ) -> list[StockCandidate]:
     """Query enabled public-domain and stock APIs in priority order concurrently."""
     all_candidates: list[StockCandidate] = []
@@ -416,14 +497,16 @@ def fetch_remote_candidates(
         "pixabay": cfg.env.get_secret("PIXABAY_API_KEY"),
         "unsplash": cfg.env.get_secret("UNSPLASH_ACCESS_KEY"),
         "pexels": cfg.env.get_secret("PEXELS_API_KEY"),
+        "openverse": cfg.env.get_secret("OPENVERSE_API_TOKEN"),
     }
     searchers = {
         "pixabay": _search_pixabay,
         "unsplash": _search_unsplash,
         "pexels": _search_pexels,
+        "openverse": _search_openverse,
     }
 
-    def _make_stock_call(provider: str, api_key: str, query: str):
+    def _make_stock_call(provider: str, api_key: Optional[str], query: str):
         searcher = searchers[provider]
         return lambda: searcher(
             query,
@@ -457,12 +540,20 @@ def fetch_remote_candidates(
                 )
             )
 
+    openverse_enabled = allow_openverse and getattr(
+        cfg.channel.visuals, "enable_openverse_search", True
+    )
     for provider in _provider_order(cfg):
         if provider in skipped:
             continue
-        api_key = key_map.get(provider)
-        if not api_key:
-            continue
+        if provider == "openverse":
+            if not openverse_enabled:
+                continue
+            api_key = key_map.get("openverse")
+        else:
+            api_key = key_map.get(provider)
+            if not api_key:
+                continue
         initial_tasks.append(
             (
                 provider,

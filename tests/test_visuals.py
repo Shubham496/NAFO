@@ -2208,3 +2208,304 @@ def test_task_12_3_step_3_5_reuse_alternates_and_caps_at_two(tmp_path: Path) -> 
     assert by_id["b3"].catalog_asset_id == by_id["b1"].catalog_asset_id
     assert by_id["b4"].catalog_asset_id == by_id["b2"].catalog_asset_id
     assert by_id["b5"].provider == "local_card"
+
+
+def test_openverse_flickr_cc_filters_preserves_attribution_and_uses_token(
+    tmp_path: Path,
+) -> None:
+    """Task 12.4: Openverse restricts Flickr CC, sends Bearer token & stores meta."""
+    from src.config_loader import EnvSettings
+    from src.visual_qa import VisualQaVerdict
+
+    cfg = _isolated_cfg(tmp_path)
+    env_file = tmp_path / "openverse.env"
+    env_file.write_text("OPENVERSE_API_TOKEN=ov-test-token\n", encoding="utf-8")
+    cfg = cfg.model_copy(
+        update={
+            "env": EnvSettings(_env_file=env_file),
+            "channel": cfg.channel.model_copy(
+                update={
+                    "visuals": cfg.channel.visuals.model_copy(
+                        update={
+                            "enable_public_domain_search": False,
+                            "enable_openverse_search": True,
+                        }
+                    )
+                }
+            ),
+        }
+    )
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+    beats = [
+        ScriptBeat(
+            beat_id="b1",
+            story_id="s1",
+            section="story",
+            chapter_title="Delhi Metro Line Update",
+            category="INFRA",
+            narration="Delhi metro mein naya station shuru hua.",
+            on_screen_text="Delhi Metro Station Opens",
+            visual_type="stock_photo",
+            visual_query="delhi metro station platform",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/metro",
+        )
+    ]
+    script_path = ep_dir / "script.json"
+    script_path.write_text(
+        _make_script(approved=True, beats=beats).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+
+    seen_params: list[dict[str, str]] = []
+    seen_auth: list[str] = []
+    img_bytes = _jpeg_bytes(1920, 1080, (25, 80, 140))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "api.openverse.org/v1/images/" in url:
+            seen_params.append(dict(request.url.params))
+            seen_auth.append(request.headers.get("authorization", ""))
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": "ov_nc",
+                            "title": "Delhi Metro Station NC",
+                            "source": "flickr",
+                            "license": "by-nc",
+                            "license_version": "2.0",
+                            "width": 1920,
+                            "height": 1080,
+                            "url": "https://live.staticflickr.com/nc.jpg",
+                            "foreign_landing_url": "https://flickr.com/photos/nc",
+                            "creator": "BlockedNC",
+                        },
+                        {
+                            "id": "ov_wiki",
+                            "title": "Delhi Metro Station Wiki",
+                            "source": "wikimedia",
+                            "license": "by-sa",
+                            "license_version": "4.0",
+                            "width": 1920,
+                            "height": 1080,
+                            "url": "https://upload.wikimedia.org/ov_w.jpg",
+                            "foreign_landing_url": "https://commons.wikimedia.org/ov",
+                            "creator": "WrongSource",
+                        },
+                        {
+                            "id": "ov_ok",
+                            "title": "Central Secretariat Delhi Metro station platform",
+                            "source": "flickr",
+                            "license": "by-sa",
+                            "license_version": "2.0",
+                            "width": 1920,
+                            "height": 1080,
+                            "url": "https://live.staticflickr.com/ok.jpg",
+                            "foreign_landing_url": (
+                                "https://www.flickr.com/photos/arun/12345"
+                            ),
+                            "creator": "Arun",
+                            "tags": [{"name": "delhi"}, {"name": "metro"}],
+                            "attribution": "Photo by Arun CC BY-SA 2.0",
+                        },
+                    ]
+                },
+            )
+        if url.endswith("/ok.jpg"):
+            return httpx.Response(200, content=img_bytes)
+        return httpx.Response(200, json={"hits": [], "results": []})
+
+    def _approve_vision(*_args: object, **_kwargs: object) -> VisualQaVerdict:
+        return VisualQaVerdict(
+            approved=True,
+            source="gemini_vision",
+            description="Delhi Metro station platform.",
+            reason="matches",
+        )
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    assets, _, visuals_path = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=True,
+        vision_checker=_approve_vision,
+        max_workers=1,
+    )
+    assert seen_params
+    assert seen_params[0]["source"] == "flickr"
+    assert seen_params[0]["license_type"] == "commercial"
+    assert seen_params[0]["license"] == "cc0,by,by-sa"
+    assert seen_params[0]["aspect_ratio"] == "wide"
+    assert seen_auth[0] == "Bearer ov-test-token"
+
+    assert len(assets) == 1
+    assert assets[0].provider == "openverse"
+    assert assets[0].license == "Openverse Flickr (CC BY-SA 2.0) — by Arun"
+    assert assets[0].source_url == "https://www.flickr.com/photos/arun/12345"
+    manifest_data = json.loads(visuals_path.read_text(encoding="utf-8"))
+    assert manifest_data["assets"][0]["license"] == assets[0].license
+    assert manifest_data["assets"][0]["source_url"] == assets[0].source_url
+    with StockCatalog(stock_root) as cat:
+        rec = cat.get_by_provider_asset("openverse", "ov_ok")
+        assert rec is not None
+        assert rec.license == assets[0].license
+        assert rec.source_url == assets[0].source_url
+
+
+def test_openverse_requires_vision_qa_and_skips_429(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 12.4: Openverse skips when Vision QA is off, rejects bad hits & 429s."""
+    from src.visual_qa import VisualQaVerdict
+
+    cfg = _isolated_cfg(tmp_path)
+    cfg = cfg.model_copy(
+        update={
+            "channel": cfg.channel.model_copy(
+                update={
+                    "visuals": cfg.channel.visuals.model_copy(
+                        update={
+                            "enable_public_domain_search": False,
+                            "enable_openverse_search": True,
+                        }
+                    )
+                }
+            )
+        }
+    )
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+    beats = [
+        ScriptBeat(
+            beat_id="b1",
+            story_id="s1",
+            section="story",
+            chapter_title="Court Hearing Update",
+            category="POLICY",
+            narration="Court ne naya order diya hai.",
+            on_screen_text="Court Order Issued",
+            visual_type="stock_photo",
+            visual_query="indian court building",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/court",
+        )
+    ]
+    script_path = ep_dir / "script.json"
+    script_path.write_text(
+        _make_script(approved=True, beats=beats).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+
+    ov_calls = 0
+    img_bytes = _jpeg_bytes(1920, 1080, (90, 90, 110))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        nonlocal ov_calls
+        url = str(request.url)
+        if "api.openverse.org/v1/images/" in url:
+            ov_calls += 1
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": "ov_taj",
+                            "title": "Indian court building Taj Mahal",
+                            "source": "flickr",
+                            "license": "by",
+                            "license_version": "2.0",
+                            "width": 1920,
+                            "height": 1080,
+                            "url": "https://live.staticflickr.com/taj.jpg",
+                            "foreign_landing_url": "https://flickr.com/photos/taj",
+                            "creator": "Tourist",
+                        }
+                    ]
+                },
+            )
+        if url.endswith("/taj.jpg"):
+            return httpx.Response(200, content=img_bytes)
+        return httpx.Response(200, json={"hits": [], "results": []})
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    # Without Vision QA active, Openverse is never queried.
+    assets_no_qa, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+        max_workers=1,
+    )
+    assert ov_calls == 0
+    assert assets_no_qa[0].provider == "local_card"
+
+    # With Vision QA rejecting Taj Mahal for court, falls back to local_card.
+    def _reject_vision(*_args: object, **_kwargs: object) -> VisualQaVerdict:
+        return VisualQaVerdict(
+            approved=False,
+            matches_query=False,
+            source="gemini_vision",
+            reason="Taj Mahal does not match court building",
+        )
+
+    assets_rej, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=True,
+        vision_checker=_reject_vision,
+        max_workers=1,
+    )
+    assert ov_calls == 1
+    assert assets_rej[0].provider == "local_card"
+
+    # A heuristic-only verdict must not approve Openverse Flickr hits either.
+    def _heuristic_only(*_args: object, **_kwargs: object) -> VisualQaVerdict:
+        return VisualQaVerdict(approved=True, source="heuristic", reason="pixel ok")
+
+    assets_heur, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=True,
+        vision_checker=_heuristic_only,
+        max_workers=1,
+    )
+    assert assets_heur[0].provider == "local_card"
+
+    # HTTP 429 skips Openverse with warning.
+    def _handler_429(request: httpx.Request) -> httpx.Response:
+        if "api.openverse.org/v1/images/" in str(request.url):
+            return httpx.Response(429, text="rate limited")
+        return httpx.Response(200, json={"hits": [], "results": []})
+
+    from src.visuals.providers import fetch_remote_candidates
+
+    skipped: set[str] = set()
+    with caplog.at_level("WARNING", logger="src.visuals.providers"):
+        fetch_remote_candidates(
+            beats[0],
+            cfg,
+            aspect="16x9",
+            min_width=1080,
+            min_height=600,
+            http_client=httpx.Client(transport=httpx.MockTransport(_handler_429)),
+            skip_providers=skipped,
+            max_workers=1,
+        )
+    assert "openverse" in skipped
+    assert any("openverse" in r.message and "429" in r.message for r in caplog.records)

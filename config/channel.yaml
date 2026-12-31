@@ -74,3 +74,4 @@ visuals:
   min_local_pool_size: 1 # Reuse best-matching local photo immediately (relevance > novelty)
   reuse_cooldown_days: 0 # Relevant local photos may be reused freely across episodes
   enable_public_domain_search: true # Allow verified Wikimedia Commons PD/CC-BY lookups
+  enable_openverse_search: true # Allow Flickr CC0/BY/BY-SA via Openverse (Vision QA required)

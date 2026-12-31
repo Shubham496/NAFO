@@ -1,0 +1,106 @@
+"""Stage 1: Curated RSS news gatherer, 24-hour filter, and story clustering.
+
+Fetches text-only headlines, timestamps, and summaries from enabled sources in
+``config/sources.yaml``, enforces the strict last-24-hours timezone-aware cutoff,
+silently drops blocked keywords, clusters overlapping coverage across outlets,
+and writes ``output/YYYY-MM-DD/stories.json`` (``StoriesBundle``).
+"""
+
+from __future__ import annotations
+
+from .cli import gather_news, main
+from .clustering import (
+    EventGrouperFn,
+    _EVENT_GROUP_MAX_CANDIDATES,
+    _EVENT_GROUP_MAX_MODELS,
+    _EventClusterGroup,
+    _EventGroupingResponse,
+    _is_transient_grouping_error,
+    _merge_cluster_member,
+    cluster_and_rank_stories,
+    group_stories_by_event_gemini,
+)
+from .dedup import (
+    _NUMBER_RE,
+    _UPDATE_MARKER_RE,
+    _extract_numbers,
+    _summary_hash,
+    apply_cross_day_dedup,
+    load_recent_published_stories,
+)
+from .fetching import (
+    DEFAULT_FETCH_WORKERS,
+    _BUILTIN_OFFSETS,
+    _IST_SUFFIX_RE,
+    _IST_TZ,
+    _MAX_FUTURE_SKEW,
+    _TOKEN_RE,
+    _blocked_keyword_match,
+    _fetch_url_text,
+    _is_blocked,
+    _is_blocked_domain,
+    _is_mostly_non_latin,
+    _normalize_tokens,
+    extract_article_plain_text,
+    parse_entry_timestamp,
+    resolve_timezone,
+    story_id_from_url,
+    strip_html_text,
+    title_similarity,
+)
+from .trends import (
+    TrendingTopic,
+    _build_trending_topic,
+    _fetch_trend_news_items,
+    _match_trend_to_story,
+    _normalize_trend_topic,
+    _parse_google_trends_rss,
+    _parse_trends24_html,
+    fetch_trending_topics,
+)
+
+__all__ = [
+    "DEFAULT_FETCH_WORKERS",
+    "EventGrouperFn",
+    "TrendingTopic",
+    "_BUILTIN_OFFSETS",
+    "_EVENT_GROUP_MAX_CANDIDATES",
+    "_EVENT_GROUP_MAX_MODELS",
+    "_EventClusterGroup",
+    "_EventGroupingResponse",
+    "_IST_SUFFIX_RE",
+    "_IST_TZ",
+    "_MAX_FUTURE_SKEW",
+    "_NUMBER_RE",
+    "_TOKEN_RE",
+    "_UPDATE_MARKER_RE",
+    "_blocked_keyword_match",
+    "_build_trending_topic",
+    "_extract_numbers",
+    "_fetch_trend_news_items",
+    "_fetch_url_text",
+    "_is_blocked",
+    "_is_blocked_domain",
+    "_is_mostly_non_latin",
+    "_is_transient_grouping_error",
+    "_match_trend_to_story",
+    "_merge_cluster_member",
+    "_normalize_tokens",
+    "_normalize_trend_topic",
+    "_parse_google_trends_rss",
+    "_parse_trends24_html",
+    "_summary_hash",
+    "apply_cross_day_dedup",
+    "cluster_and_rank_stories",
+    "extract_article_plain_text",
+    "fetch_trending_topics",
+    "gather_news",
+    "group_stories_by_event_gemini",
+    "load_recent_published_stories",
+    "main",
+    "parse_entry_timestamp",
+    "resolve_timezone",
+    "story_id_from_url",
+    "strip_html_text",
+    "title_similarity",
+]

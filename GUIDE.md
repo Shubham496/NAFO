@@ -101,7 +101,14 @@ TubeProject/
 │   ├── schemas.py                   # Core Pydantic stage contracts (stories, script + english_text, manifest)
 │   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
 │   ├── patch_helper.py              # CLI helper: catalog.db lookup/ban & Pydantic timings.json beat re-split
-│   ├── gather.py                    # Stage 1: RSS/API fetch (last 24h), dedup & ranking
+│   ├── gather/                      # Stage 1 package: RSS/API fetch (last 24h), dedup & ranking
+│   │   ├── __init__.py              # Facade: public/test re-exports
+│   │   ├── __main__.py              # `python -m src.gather` CLI entrypoint
+│   │   ├── fetching.py              # HTTP fetch, timezone/timestamp parsing, HTML & filters
+│   │   ├── trends.py                # Trending topic parsers, matching & news search
+│   │   ├── clustering.py            # Similarity/Gemini event grouping & ranking
+│   │   ├── dedup.py                 # Cross-day run_logs.db dedup & update detection
+│   │   └── cli.py                   # gather_news() orchestrator & CLI main()
 │   ├── scriptwriter/                  # Stage 2 package: fact-grounded script & metadata generation
 │   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
 │   │   ├── __main__.py              # `python -m src.scriptwriter` CLI entrypoint

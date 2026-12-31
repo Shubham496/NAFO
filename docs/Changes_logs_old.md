@@ -5,6 +5,21 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 112] - 2026-12-30 (Phase 11 Task 11.5: Polling Retries & CI Backlog Cap — `F8`, `F10`)
+- **Feature Added / Modified**:
+  - **`F8`** in [`src/meta_uploader/graph.py`](src/meta_uploader/graph.py): Added `_POLL_MAX_TRANSIENT_ERRORS = 3` and `max_transient_errors` kwarg to `_wait_for_ig_container()`. Retries consecutive HTTP `5xx` and `httpx.TransportError` errors (resetting on HTTP `200`), fails immediately on `4xx`, and leaves `media_publish` strictly single-shot.
+  - **`F10`** in [`.github/workflows/social_publish.yml`](.github/workflows/social_publish.yml): Added `--max-per-run 2` to both live and `--dry-run` `publish-due` commands so worst-case polling (`2 × 3 min`) stays safely inside `timeout-minutes: 10`.
+  - Added `test_f8_wait_for_ig_container_retries_transient_5xx_and_network_only` and `test_f10_social_publish_workflow_caps_max_per_run` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
+  - Checked off **Task 11.5** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 97]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader/graph.py`, `.github/workflows/social_publish.yml`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `_wait_for_ig_container()` adds optional `max_transient_errors: int = 3`; CI workflow caps each scheduled run at `--max-per-run 2`.
+- **Bugs Fixed**:
+  - `F8`: Single transient `5xx` or network blip while polling IG container transcoding previously aborted publishing an already-created container.
+  - `F10`: Unbounded overdue IG backlogs previously risked hitting the 10-minute GitHub Actions job timeout.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 111] - 2026-12-30 (Phase 11 Task 11.4: Queue Integrity & Failure Visibility — `F3`, `F4`, `F7`)
 - **Feature Added / Modified**:
   - **`F3` (tombstones)** in [`src/meta_uploader/models.py`](src/meta_uploader/models.py) and [`src/meta_uploader/queue.py`](src/meta_uploader/queue.py):

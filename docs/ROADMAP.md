@@ -67,7 +67,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - Filter out infographics, stamps, embedded third-party/non-GODL images, portrait crops, and low-res files (`< 600px` wide); match strictly by press-release topic/named minister (benchmark returned real same-day *Ashwini Vaishnaw* portrait + snowy military rescue photo).
 - [ ] **Task 12.6 (P2 — Modularize Files >500 Lines, Rule 23 Touch-to-Split)** *(17 `src/` + 9 `tests/` files; split one module per slice on a dedicated branch, preserving `__init__.py` re-exports & `__main__.py`)*:
   - [ ] **12.6a (P2 — `src/` ≥1,000 lines, split first)**:
-    - [ ] **(P2)** `src/gather.py` (`1,185` lines) → `src/gather/` package (feeds/HTTP, trends, clustering/ranking, dedup, CLI)
+    - [x] **(P2)** `src/gather.py` (`1,185` lines) → `src/gather/` package (`fetching.py`, `trends.py`, `clustering.py`, `dedup.py`, `cli.py`, `__init__.py`, `__main__.py`)
     - [ ] **(P2)** `src/social_export.py` (`1,028` lines) → `src/social_export/` package (cards/carousel, shorts render, CLI)
     - [ ] **(P2)** `src/qa.py` (`1,007` lines) → `src/qa/` package (media/audio checks, citations/numeric consistency, report/CLI)
   - [ ] **12.6b (P2 — `src/` 600–999 lines, split next)**:

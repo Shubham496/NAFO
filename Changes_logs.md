@@ -5,6 +5,23 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 120] - 2026-12-31 (Phase 11 Task 11.14: Scriptwriter Batching Integrity — `F27`, `F28`)
+- **Feature Added / Modified**:
+  - Updated [`src/scriptwriter/generation.py`](src/scriptwriter/generation.py):
+    - Extracted `_call_gemini_schema()` (preserving `_call_gemini_structured()` signature and model-chain fallback behavior).
+    - **`F27`**: Added `_LlmEpisodeMetaSummary` and `_synthesize_episode_metadata()` so `_generate_batched_production_draft()` synthesizes `episode_title` and `youtube_description` across all *covered* headlines after merging batches, with a warning + Batch 1 fallback if that call fails.
+    - **`F28`**: Added `_retry_single_story_draft()` so any story still omitted after batch retry is retried individually; logs a clear warning and skips it if it still fails to return.
+  - Updated `test_cold_open_non_numeric_stat_downgrade_and_batching` and added `test_batched_draft_f27_and_f28_retry_omitted_and_synthesize_metadata` and `test_batched_draft_f27_falls_back_when_meta_synthesis_fails` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py).
+  - Checked off **Task 11.14** (and noted Pexels API unavailability under **Task 12.1**) in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 105]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/scriptwriter/generation.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New internal helpers `_call_gemini_schema()`, `_LlmEpisodeMetaSummary`, `_synthesize_episode_metadata()`, and `_retry_single_story_draft()` in `src/scriptwriter/generation.py`; batched production runs make 1 extra lightweight metadata synthesis call.
+- **Bugs Fixed**:
+  - `F27`: Merged batched production drafts previously copied `episode_title` and `youtube_description` from Batch 1 only, omitting later batches' top stories.
+  - `F28`: Stories still omitted after a single batch retry were silently dropped with no individual retry and no warning.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 119] - 2026-12-31 (Phase 12 Task 12.1 Code Fix: Fail Fast on Stock HTTP 401 & Preserve Fallbacks on Download 429)
 - **Feature Added / Modified**:
   - Updated [`src/visuals/providers.py`](src/visuals/providers.py): added `_STOCK_SKIP_CODES = frozenset({401, 429})`, `_PD_SKIP_CODES = frozenset({403, 429})`, and `_record_skipped_provider()` so HTTP `401 Unauthorized` (e.g., invalid/expired `PEXELS_API_KEY`) and `403`/`429` add the provider to `skip_providers` and log a warning once per skip instead of retrying silently across queries and beats.
@@ -241,25 +258,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - `F14`: Rerunning `schedule` with a new start time previously re-uploaded media to R2 and silently skipped updating the existing queued IG entry.
   - `F15`: Reordering or inserting stories changed `seq_num` inside `item_id`, bypassing deduplication.
 - **Breaking Changes**: None (legacy `YYYY-MM-DD-NN-{media_type}-{story_id}` records remain matched via `(run_date, media_type, story_id)`).
-
----
-
-## [Entry 105] - 2026-12-29 (Phase 11 P0 Fixes: `F1`, `F2`, `F5` & `F11`)
-- **Feature Added / Modified**:
-  - **Task 11.1 (`F1`, `F2`, `F5`)** in [`src/meta_uploader.py`](src/meta_uploader.py):
-    - Added optional `failed_at_utc: Optional[str] = None` to `SocialQueueItem`, recorded it on publish failure, cleared it on success, and updated `prune_queue_and_r2()` to age `failed` items from `failed_at_utc` (legacy fallback to `scheduled_at_utc`). **Rollout note**: merge to `main` before writers emit `failed_at_utc` because `SocialQueueItem` sets `extra="forbid"`.
-    - Split `publish_instagram_item()` into `try / except / else` inside `publish_due_items()` so post-publish `r2.save_queue()` and `r2.delete_object()` errors log redacted `[WARN]` messages without flipping `ig_status` to `"failed"` or double-counting `failed_count`.
-    - Added `test_publish_due_items_f1_retention_counts_from_failure_time`, `test_publish_due_items_f2_isolated_post_publish_errors`, and `test_publish_due_items_f5_cleanup_deletes_and_saves_queue` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
-  - **Task 11.2 (`F11`)** in [`src/uploader.py`](src/uploader.py):
-    - Updated `resolve_publish_at()` to reject non-future (`parsed <= now_dt`) `--publish-at` overrides, matching the `--schedule` guard, and added regression assertions in [`tests/test_uploader.py`](tests/test_uploader.py).
-  - Recorded durable queue/scheduler gotchas in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), checked off Tasks 11.1 & 11.2 in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 90]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader.py`, `src/uploader.py`, `tests/test_meta_uploader.py`, `tests/test_uploader.py`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `SocialQueueItem` gains optional `failed_at_utc: Optional[str] = None`; `resolve_publish_at()` now raises `ValueError` for non-future `--publish-at` timestamps.
-- **Bugs Fixed**:
-  - `F1`: Overdue failed IG items previously aged from `scheduled_at_utc`, deleting media and history prematurely on the same run they failed.
-  - `F2`: Exceptions in post-publish `r2.save_queue()` or `r2.delete_object()` previously fell into the publish `except` block and overwrote `published` with `failed`.
-  - `F11`: `--publish-at` previously checked timezone offset only and allowed past timestamps to reach YouTube.
-- **Breaking Changes**: None (merge `main` before writing `failed_at_utc` into shared R2 queues; callers passing past `--publish-at` timestamps now fail loudly as intended).
 
 ---
 

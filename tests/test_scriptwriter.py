@@ -694,6 +694,19 @@ def test_cold_open_non_numeric_stat_downgrade_and_batching(tmp_path: Path) -> No
 
     def _batch_client(**kwargs: object) -> object:
         nonlocal call_count
+        from src.scriptwriter.generation import _LlmEpisodeMetaSummary
+
+        schema = kwargs["config"].response_schema  # type: ignore[attr-defined]
+        if schema is _LlmEpisodeMetaSummary:
+            call_count += 1
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "episode_title": "Full 6-Story Briefing",
+                        "youtube_description": "Covers Stories 0 through 5.",
+                    }
+                )
+            )
         prompt = str(kwargs["contents"])
         start = call_count * 3
         call_count += 1
@@ -711,7 +724,8 @@ def test_cold_open_non_numeric_stat_downgrade_and_batching(tmp_path: Path) -> No
     merged = _generate_batched_production_draft(
         six_stories, cfg, client=mock_client  # type: ignore[arg-type]
     )
-    assert call_count == 2
+    assert call_count == 3
+    assert merged.episode_title == "Full 6-Story Briefing"
     assert [s.story_id for s in merged.stories] == [f"story_{i:02d}" for i in range(6)]
 
 
@@ -935,3 +949,214 @@ def test_interactive_review_f36_and_f37_hinglish_and_unsaved_quit(
     assert disk_script.beats[0].narration != (
         "India aur EU ne trade pact par baat ki hai."
     )
+
+
+def _batch_story_draft(story: StoryItem) -> _LlmStoryScriptDraft:
+    return _LlmStoryScriptDraft(
+        story_id=story.id,
+        chapter_title=story.title,
+        category=story.category.upper(),
+        beats=[
+            _LlmBeatDraft(
+                section="story",
+                narration=f"{story.title} ke baare mein aaj badi khabar hai.",
+                on_screen_text=story.title[:40],
+                visual_type="stock_photo",
+                visual_query=story.title[:40],
+                on_screen_source=f"Source: {story.source_name}",
+            ),
+            _LlmBeatDraft(
+                section="context",
+                narration="Is update ka seedha asar aane wale dinon mein dikhega.",
+                on_screen_text="Key context update",
+                visual_type="stock_photo",
+                visual_query="news studio briefing desk",
+                on_screen_source=f"Source: {story.source_name}",
+            ),
+        ],
+    )
+
+
+def _batch_draft_json(
+    title: str,
+    desc: str,
+    story_drafts: list[_LlmStoryScriptDraft],
+    extra_tag: str = "nafo",
+) -> str:
+    return _LlmEpisodeDraft(
+        episode_title=title,
+        youtube_description=desc,
+        intro_narration="Aaj ki badi khabrein.",
+        intro_on_screen="Daily Briefing",
+        outro_narration="Aaj ke liye itna hi.",
+        outro_on_screen="Follow NAFO",
+        stories=story_drafts,
+        tags=[extra_tag, "daily news", "india briefing"],
+    ).model_dump_json()
+
+
+def test_batched_draft_f27_and_f28_retry_omitted_and_synthesize_metadata(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 11.14: single-story retry recovers drops, warns on loss, merges meta."""
+    from src.scriptwriter.generation import (
+        _LlmEpisodeMetaSummary,
+        _generate_batched_production_draft,
+    )
+
+    cfg = _make_app_config(tmp_path)
+    now = datetime(2026, 12, 31, 6, 0, tzinfo=timezone.utc)
+    stories = [
+        *_sample_stories(),
+        StoryItem(
+            id="st_econ_04",
+            title="New port freight record announced",
+            source_name="Livemint",
+            url="https://example.com/port-record",
+            published_at=now,
+            category="economy",
+            trust_tier=1,
+            summary_text="Cargo volume rose 12% year over year.",
+        ),
+    ]
+    by_id = {s.id: s for s in stories}
+    seen_meta_prompts: list[str] = []
+
+    def _fake_generate(**kwargs: object) -> object:
+        prompt = str(kwargs["contents"])
+        schema = kwargs["config"].response_schema  # type: ignore[attr-defined]
+        if schema is _LlmEpisodeMetaSummary:
+            seen_meta_prompts.append(prompt)
+            return SimpleNamespace(
+                text=json.dumps(
+                    {
+                        "episode_title": "Full Briefing: EU Pact, RBI & AI",
+                        "youtube_description": (
+                            "Covers India-EU FTA, RBI UPI rules, and AI lawsuits."
+                        ),
+                    }
+                )
+            )
+        # Batch 1 (st_india_01, st_india_02): omit st_india_02 on batch & batch retry.
+        if "Return ALL 2 stories" in prompt and "st_india_01" in prompt:
+            return SimpleNamespace(
+                text=_batch_draft_json(
+                    "Batch 1 Only Title",
+                    "Only batch 1 description.",
+                    [_batch_story_draft(by_id["st_india_01"])],
+                    "india",
+                )
+            )
+        # Single-story retry for st_india_02 succeeds.
+        if "Return ONLY story_id `st_india_02`" in prompt:
+            return SimpleNamespace(
+                text=_batch_draft_json(
+                    "Single",
+                    "Single",
+                    [_batch_story_draft(by_id["st_india_02"])],
+                    "rbi",
+                )
+            )
+        # Batch 2 (st_tech_01, st_econ_04): omit st_econ_04 on batch & retry.
+        if "Return ALL 2 stories" in prompt and "st_tech_01" in prompt:
+            return SimpleNamespace(
+                text=_batch_draft_json(
+                    "Batch 2 Title",
+                    "Batch 2 desc.",
+                    [_batch_story_draft(by_id["st_tech_01"])],
+                    "tech",
+                )
+            )
+        # Single-story retry for st_econ_04 still omits it (returns unrelated id).
+        return SimpleNamespace(
+            text=_batch_draft_json(
+                "Missing",
+                "Missing",
+                [_batch_story_draft(by_id["st_india_01"])],
+                "misc",
+            )
+        )
+
+    fake_client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=_fake_generate)
+    )
+    with caplog.at_level("WARNING", logger="src.scriptwriter.generation"):
+        merged = _generate_batched_production_draft(
+            stories,
+            cfg,
+            client=fake_client,  # type: ignore[arg-type]
+            batch_size=2,
+        )
+
+    # F28: st_india_02 recovered in exact position; st_econ_04 warned & skipped.
+    assert [s.story_id for s in merged.stories] == [
+        "st_india_01",
+        "st_india_02",
+        "st_tech_01",
+    ]
+    assert any("st_econ_04" in r.message for r in caplog.records)
+    # F27: synthesized metadata covers Batch 1 & Batch 2 stories, NOT dropped story.
+    assert len(seen_meta_prompts) == 1
+    meta_prompt = seen_meta_prompts[0]
+    assert stories[0].title in meta_prompt
+    assert stories[1].title in meta_prompt
+    assert stories[2].title in meta_prompt
+    assert stories[3].title not in meta_prompt
+    assert merged.episode_title == "Full Briefing: EU Pact, RBI & AI"
+    assert "India-EU FTA" in merged.youtube_description
+    assert "rbi" in merged.tags
+
+
+def test_batched_draft_f27_falls_back_when_meta_synthesis_fails(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 11.14: failed cross-batch metadata call falls back to Batch 1 copy."""
+    from src.scriptwriter.generation import (
+        _LlmEpisodeMetaSummary,
+        _generate_batched_production_draft,
+    )
+
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+
+    def _fake_generate(**kwargs: object) -> object:
+        schema = kwargs["config"].response_schema  # type: ignore[attr-defined]
+        if schema is _LlmEpisodeMetaSummary:
+            raise RuntimeError("metadata summary boom")
+        prompt = str(kwargs["contents"])
+        if "st_india_01" in prompt:
+            return SimpleNamespace(
+                text=_batch_draft_json(
+                    "Batch 1 Fallback Title",
+                    "Batch 1 fallback description.",
+                    [
+                        _batch_story_draft(stories[0]),
+                        _batch_story_draft(stories[1]),
+                    ],
+                    "india",
+                )
+            )
+        return SimpleNamespace(
+            text=_batch_draft_json(
+                "Batch 2 Title",
+                "Batch 2 description.",
+                [_batch_story_draft(stories[2])],
+                "tech",
+            )
+        )
+
+    fake_client = SimpleNamespace(
+        models=SimpleNamespace(generate_content=_fake_generate)
+    )
+    with caplog.at_level("WARNING", logger="src.scriptwriter.generation"):
+        merged = _generate_batched_production_draft(
+            stories,
+            cfg,
+            client=fake_client,  # type: ignore[arg-type]
+            batch_size=2,
+        )
+
+    assert len(merged.stories) == 3
+    assert merged.episode_title == "Batch 1 Fallback Title"
+    assert merged.youtube_description == "Batch 1 fallback description."
+    assert any("metadata synthesis failed" in r.message for r in caplog.records)

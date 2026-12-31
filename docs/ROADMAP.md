@@ -119,9 +119,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - **`F24` (Medium, Fixed)**: Match `blocked_keywords` on whole-word/phrase boundaries (allowing simple plurals & `-y`/`-ies`) via `_blocked_keyword_match()` and log dropped items in `_is_blocked()`.
   - **`F25` (Medium, Fixed)**: Log failed feed fetches in `_fetch_url_text()` / `gather_news()`, and refuse to overwrite an existing `stories.json` when zero stories are gathered.
   - **`F26` (Low, Fixed)**: Reject timestamps > 5 minutes in the future and map `IST` explicitly to `+05:30` in `parse_entry_timestamp()`.
-- [ ] **Task 11.14 (P1 — Scriptwriter Batching Integrity: `F27`, `F28`)** (`src/scriptwriter/generation.py`):
-  - **`F27` (Medium)**: After merging batches in `_generate_batched_production_draft()`, make one lightweight call to synthesize `episode_title` and `youtube_description` across *all* selected headlines instead of copying Batch 1 only.
-  - **`F28` (Medium)**: Retry any still-omitted story individually and emit a clear warning if it still fails to return.
+- [x] **Task 11.14 (P1 — Scriptwriter Batching Integrity: `F27`, `F28`)** (`src/scriptwriter/generation.py`):
+  - **`F27` (Medium, Fixed)**: After merging batches in `_generate_batched_production_draft()`, `_synthesize_episode_metadata()` runs one lightweight Gemini call to synthesize `episode_title` and `youtube_description` across all covered headlines (falling back to Batch 1 with a warning on failure).
+  - **`F28` (Medium, Fixed)**: `_retry_single_story_draft()` retries any still-omitted story individually and logs a clear warning if it still fails to return.
 - [ ] **Task 11.15 (P1 — Validation & Metadata Safety: `F29`, `F30`, `F31`)** (`src/scriptwriter/validation.py`):
   - **`F29` (Medium)**: Add deterministic fallbacks for blank `outro_on_screen` (fixed outro text) and blank `visual_query` (chapter title) instead of failing the whole script run.
   - **`F30` (Medium)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()`.
@@ -146,7 +146,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 > Benchmark basis (`output/india-image-benchmark/`, 10 Indian news topics × 2 landscape photos each): `unsplash` **16/20** (`8/10`), `openverse_flickr` **16/20** (`8/10`, hit anonymous `429` on topic #10), `pib` **8/8** latest same-day `GODL-India` RSS photos, `wikimedia_pd` **6/20** (`3/10`, strong on landmarks like New Parliament), `pixabay` **4/20** (download HTTP `429` + weak relevance), `pexels` **0/20** (HTTP `401 Unauthorized`).
 
 - [ ] **Task 12.1 (P0 — Fix Broken/Rate-Limited Existing Providers)** (`src/visuals/providers.py`, `src/visuals/resolver.py`, `.env`):
-  - [ ] Owner action: regenerate/fix `PEXELS_API_KEY` in `.env` (currently returns HTTP `401 Unauthorized` across all queries, leaving `0` `pexels` assets in `assets/stock/catalog.db`).
+  - [ ] Owner action (blocked — Pexels APIs currently unavailable): regenerate/fix `PEXELS_API_KEY` in `.env` (currently returns HTTP `401 Unauthorized` across all queries, leaving `0` `pexels` assets in `assets/stock/catalog.db`).
   - [x] Code fix complete: fail fast and log a clear warning on HTTP `401` (add to per-run `skip_providers` and propagate across pooled prefetch beats), generalize single-provider fallback slot reservation, and run a bounded second download pass when HTTP `429` throttling skips a provider.
 - [ ] **Task 12.2 (P1 — Keep `unsplash` Primary & Localize India Visual Queries)** (`config/channel.yaml`, `src/scriptwriter/prompts.py`):
   - Keep `unsplash` as `primary_provider` for general B-roll (do **not** make `public_domain` global P1 — both `2026-12-31` PD-as-P1 tests degraded visual accuracy vs `unsplash`).

@@ -62,6 +62,7 @@ audio:
   gap_between_stories_sec: 0.45
 
 visuals:
+  # Keep Unsplash as global P1 for general B-roll (do not switch global P1 to public_domain).
   primary_provider: "unsplash"
   fallback_provider: "pixabay"
   # Sample Pexels strictly last while its API is unavailable/unconfigured.

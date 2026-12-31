@@ -1207,11 +1207,11 @@ def test_prefers_same_story_verified_photo_over_text_cards_keeps_stat_and_outro(
     )
     by_id = {a.beat_id: a for a in assets}
     assert by_id["beat_01"].provider == "pixabay"
-    # quote_card and headline_card in story s1 reuse s1's verified metro photo.
+    # Task 12.3: cap same-story reuse at MAX_SAME_STORY_ASSET_USES (2 total uses),
+    # so beat_02 reuses s1's verified photo and beat_03 fails closed to local_card.
     assert by_id["beat_02"].provider == "pixabay"
     assert by_id["beat_02"].catalog_asset_id == by_id["beat_01"].catalog_asset_id
-    assert by_id["beat_03"].provider == "pixabay"
-    assert by_id["beat_03"].catalog_asset_id == by_id["beat_01"].catalog_asset_id
+    assert by_id["beat_03"].provider == "local_card"
     # stat_card and outro stay full-screen branded cards.
     assert by_id["beat_04"].provider == "local_card"
     assert by_id["beat_06"].provider == "local_card"
@@ -2012,3 +2012,199 @@ def test_low_priority_provider_sampled_last_even_with_higher_score(
     )
     assert [a.provider for a in assets] == ["unsplash"]
     assert assets[0].source_url == "https://unsplash.com/p/u_ok"
+
+
+def test_task_12_3_pd_guards_white_house_rep_india_civic_and_scoping() -> None:
+    """Task 12.3: enforce exact White House, Rep., India civic & landmark scoping."""
+    from src.config_loader import load_config
+    from src.visuals.relevance import should_try_public_domain
+
+    # Task 12.2: repo config keeps Unsplash as primary_provider.
+    repo_cfg = load_config()
+    assert repo_cfg.channel.visuals.primary_provider == "unsplash"
+
+    # (a) Exact "white house" phrase stops Longfellow House matching house+facade.
+    res_longfellow = evaluate_candidate_relevance(
+        "white house exterior facade",
+        "house facade exterior",
+        title="Longfellow House, Cambridge, MA, 1920.jpg",
+        is_public_domain=True,
+    )
+    assert not res_longfellow.eligible
+    assert "white house" in res_longfellow.reason
+
+    res_white_house = evaluate_candidate_relevance(
+        "white house exterior facade",
+        "white house facade exterior washington",
+        title="The White House south facade.jpg",
+        is_public_domain=True,
+    )
+    assert res_white_house.eligible
+
+    # (b) Rep. / Rep official names rejected when absent from beat context.
+    for title in (
+        "Rep. Hixson speaking at press conference.jpg",
+        "Rep John Hixson addressing reporters.jpg",
+    ):
+        res_rep = evaluate_candidate_relevance(
+            "press conference podium",
+            "press conference podium",
+            title=title,
+            story_context="Finance Ministry Briefing on Tax Rules",
+            is_public_domain=True,
+        )
+        assert not res_rep.eligible
+        assert "official/person mismatch" in res_rep.reason
+
+    # (c) Indian civic/parliament queries require India/Indian marker in PD hits.
+    res_canberra = evaluate_candidate_relevance(
+        "parliament building exterior",
+        "parliament building exterior",
+        title="Parliament House, Canberra, Australia.jpg",
+        story_context="India Parliament Winter Session Begins",
+        is_public_domain=True,
+    )
+    assert not res_canberra.eligible
+    assert "civic/parliament mismatch" in res_canberra.reason
+
+    res_new_delhi_parl = evaluate_candidate_relevance(
+        "parliament building exterior",
+        "parliament building exterior",
+        title="Glimpse of the new Parliament Building, in New Delhi.jpg",
+        story_context="India Parliament Winter Session Begins",
+        is_public_domain=True,
+    )
+    assert res_new_delhi_parl.eligible
+
+    # Landmark scoping: generic non-landmark headlines return None.
+    generic_beat = ScriptBeat(
+        beat_id="b_gen",
+        story_id="s_gen",
+        section="story",
+        chapter_title="RBI Warns of Rising Bank Risks",
+        category="ECONOMY",
+        narration="RBI ne bank risks par warning di hai.",
+        on_screen_text="Bank Risks Rise",
+        visual_type="stock_photo",
+        stock_query="modern bank building exterior",
+        on_screen_source="Source: Mint",
+        source_url="https://example.com/rbi",
+    )
+    assert should_try_public_domain(generic_beat) is None
+
+    landmark_beat = generic_beat.model_copy(
+        update={
+            "chapter_title": "Supreme Court of India Hearing",
+            "stock_query": "Supreme Court of India building",
+        }
+    )
+    pd_query = should_try_public_domain(landmark_beat)
+    assert pd_query is not None and "court" in pd_query.lower()
+
+
+def test_task_12_3_step_3_5_reuse_alternates_and_caps_at_two(tmp_path: Path) -> None:
+    """Task 12.3: Step 3.5 alternates verified assets and caps each at 2 uses."""
+    cfg = _isolated_cfg(tmp_path)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+
+    with StockCatalog(stock_root) as cat:
+        p1 = cat.target_path("infra", "metro viaduct", 1920, 1080, "unsplash", "u1")
+        p1.write_bytes(_jpeg_bytes(1920, 1080, (30, 90, 150)))
+        cat.register_asset(
+            provider="unsplash",
+            provider_asset_id="u1",
+            category="infra",
+            rel_path=p1.relative_to(stock_root).as_posix(),
+            width=1920,
+            height=1080,
+            tags="metro rail viaduct concrete",
+            description="Elevated concrete metro rail viaduct.",
+            query="metro rail viaduct concrete",
+            license_name="Unsplash License",
+            source_url="https://unsplash.com/u1",
+        )
+        p2 = cat.target_path("infra", "delhi metro train", 1920, 1080, "unsplash", "u2")
+        p2.write_bytes(_jpeg_bytes(1920, 1080, (50, 120, 80)))
+        cat.register_asset(
+            provider="unsplash",
+            provider_asset_id="u2",
+            category="infra",
+            rel_path=p2.relative_to(stock_root).as_posix(),
+            width=1920,
+            height=1080,
+            tags="delhi metro train station",
+            description="Indian metro train at station platform.",
+            query="delhi metro train station",
+            license_name="Unsplash License",
+            source_url="https://unsplash.com/u2",
+        )
+
+    beats = [
+        ScriptBeat(
+            beat_id="b1",
+            story_id="s1",
+            section="story",
+            chapter_title="Metro Expansion",
+            category="INFRA",
+            narration="Metro viaduct ban gaya hai.",
+            on_screen_text="Metro Viaduct Ready",
+            visual_type="stock_photo",
+            visual_query="metro rail viaduct concrete",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/m",
+        ),
+        ScriptBeat(
+            beat_id="b2",
+            story_id="s1",
+            section="context",
+            chapter_title="Metro Expansion",
+            category="INFRA",
+            narration="Delhi metro train station par khadi hai.",
+            on_screen_text="Metro Station Trials",
+            visual_type="stock_photo",
+            visual_query="delhi metro train station",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/m",
+        ),
+        *[
+            ScriptBeat(
+                beat_id=f"b{i}",
+                story_id="s1",
+                section="context",
+                chapter_title="Metro Expansion",
+                category="INFRA",
+                narration=f"Safety check {i} chal raha hai.",
+                on_screen_text=f"Safety Update {i}",
+                visual_type="headline_card",
+                on_screen_source="Source: PIB",
+                source_url="https://example.com/m",
+            )
+            for i in (3, 4, 5)
+        ],
+    ]
+    script_path = ep_dir / "script.json"
+    script_path.write_text(
+        _make_script(approved=True, beats=beats).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+    client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(200, json={"hits": [], "results": []})
+        )
+    )
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+    )
+    by_id = {a.beat_id: a for a in assets}
+    assert by_id["b1"].catalog_asset_id != by_id["b2"].catalog_asset_id
+    # b3 alternates back to b1 (not b2), b4 uses b2, b5 hits cap -> local_card.
+    assert by_id["b3"].catalog_asset_id == by_id["b1"].catalog_asset_id
+    assert by_id["b4"].catalog_asset_id == by_id["b2"].catalog_asset_id
+    assert by_id["b5"].provider == "local_card"

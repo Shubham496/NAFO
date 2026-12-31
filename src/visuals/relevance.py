@@ -12,11 +12,56 @@ from src.schemas import ScriptBeat
 _TOKEN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _PROPER_NOUN_RE = re.compile(r"\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})+\b")
 _PD_OFFICIAL_NAME_RE = re.compile(
-    r"\b(?:Shri|Smt|Dr|Minister|Administrator|Senator|Governor|Mayor|"
+    r"\b(?:Shri|Smt|Dr|Rep\.?|Minister|Administrator|Senator|Governor|Mayor|"
     r"President|Chancellor|Ambassador)\s+"
     r"(?:[A-Z][a-z]{2,}\s+){0,2}([A-Z][a-z]{2,})\b"
 )
+_WHITE_HOUSE_RE = re.compile(r"\bwhite[\s-]+house\b", re.IGNORECASE)
 _PD_MUSEUM_TERMS: tuple[str, ...] = ("museum", "sangrahalaya")
+_PD_INDIA_CONTEXT_TERMS: frozenset[str] = frozenset(
+    {
+        "india",
+        "indian",
+        "delhi",
+        "mumbai",
+        "bengaluru",
+        "kolkata",
+        "chennai",
+        "rbi",
+        "sebi",
+        "lok sabha",
+        "rajya sabha",
+        "sansad",
+        "modi",
+        "supreme court of india",
+    }
+)
+_PD_INDIA_CIVIC_TERMS: frozenset[str] = frozenset(
+    {
+        "parliament",
+        "government",
+        "govt",
+        "ministry",
+        "minister",
+        "court",
+        "assembly",
+        "secretariat",
+        "civic",
+        "capitol",
+        "senate",
+    }
+)
+_PD_INDIA_CANDIDATE_MARKERS: frozenset[str] = frozenset(
+    {
+        "india",
+        "indian",
+        "new delhi",
+        "sansad",
+        "lok sabha",
+        "rajya sabha",
+        "rashtrapati bhavan",
+    }
+)
 
 _DISALLOWED_VISUAL_TERMS: tuple[str, ...] = (
     "green screen",
@@ -360,6 +405,7 @@ _NAMED_INFRA_HINTS: frozenset[str] = frozenset(
         "temple",
         "monument",
         "parliament",
+        "court",
     }
 )
 _CATEGORY_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -454,6 +500,13 @@ def evaluate_candidate_relevance(
     q_tokens = _tokenize(q_lower)
     c_tokens = _tokenize(candidate_text)
 
+    if _WHITE_HOUSE_RE.search(query) and not _WHITE_HOUSE_RE.search(candidate_text):
+        return RelevanceResult(
+            eligible=False,
+            score=-50.0,
+            reason="exact phrase mismatch: query requires 'white house'",
+        )
+
     for triggers, anchors, conflicts, reason in _SUBTYPE_CONFLICT_RULES:
         has_trigger = any(
             (term in q_lower if " " in term or "-" in term else term in q_tokens)
@@ -525,6 +578,25 @@ def evaluate_candidate_relevance(
                     reason=(
                         "public_domain official/person mismatch: "
                         f"candidate names {match.group(1)!r}"
+                    ),
+                )
+        is_india_ctx = any(
+            (term in q_lower if " " in term else term in q_tokens)
+            for term in _PD_INDIA_CONTEXT_TERMS
+        )
+        is_civic_query = bool(q_tokens & _PD_INDIA_CIVIC_TERMS)
+        if is_india_ctx and is_civic_query:
+            has_india_marker = any(
+                (term in candidate_text if " " in term else term in c_tokens)
+                for term in _PD_INDIA_CANDIDATE_MARKERS
+            )
+            if not has_india_marker:
+                return RelevanceResult(
+                    eligible=False,
+                    score=-50.0,
+                    reason=(
+                        "public_domain civic/parliament mismatch: "
+                        "Indian context requires India/Indian marker in candidate"
                     ),
                 )
 
@@ -606,24 +678,25 @@ def infer_stock_category(beat: ScriptBeat) -> str:
 
 
 def should_try_public_domain(beat: ScriptBeat) -> Optional[str]:
-    """Return a clean Wikimedia Commons search query for named/official subjects."""
+    """Return a Wikimedia Commons query strictly for named landmark/entity beats."""
     fields = (beat.chapter_title or "", beat.on_screen_text or "", beat.visual_query)
     combined = " ".join(p for p in fields if p)
-    proper = _PROPER_NOUN_RE.findall(combined)
     tokens = _tokenize(combined)
-    if proper and (tokens & _NAMED_INFRA_HINTS):
-        return f"{proper[0]} {next(iter(tokens & _NAMED_INFRA_HINTS))}"
+    landmark_hints = tokens & _NAMED_INFRA_HINTS
+    if not landmark_hints:
+        return None
+    proper = _PROPER_NOUN_RE.findall(combined)
+    hint = next(iter(sorted(landmark_hints)))
     if proper:
-        return proper[0]
+        return f"{proper[0]} {hint}"
     matched_entities = [
         w for w in _TOKEN_RE.findall(combined.lower()) if w in _ENTITY_TERMS
     ]
     if matched_entities:
-        q_words = [w for w in beat.visual_query.split() if len(w) > 2]
-        hint = next(iter(tokens & _NAMED_INFRA_HINTS), q_words[-1] if q_words else "")
-        if hint and hint.lower() != matched_entities[0]:
-            return f"{matched_entities[0]} {hint}".strip()
-        return matched_entities[0]
+        entity = matched_entities[0]
+        if hint != entity:
+            return f"{entity} {hint}".strip()
+        return entity
     return None
 
 

@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 124] - 2026-12-31 (Deprioritize Unavailable Pexels Provider & Demote Task 12.1 to `P2`)
+- **Feature Added / Modified**:
+  - Added `low_priority_providers: list[Literal["pixabay", "unsplash", "pexels"]] = Field(default_factory=list)` to `VisualsConfig` in [`src/config_loader.py`](src/config_loader.py) and set `low_priority_providers: ["pexels"]` in [`config/channel.yaml`](config/channel.yaml).
+  - Updated `_provider_order()` in [`src/visuals/providers.py`](src/visuals/providers.py) so `low_priority_providers` are always ordered last (even if referenced as `primary_provider`/`fallback_provider`).
+  - Updated `resolve_beat_visual()` in [`src/visuals/resolver.py`](src/visuals/resolver.py) so both `local_pool` and `scored_remote` rank `low_priority_providers` strictly behind normal providers (ensuring `pexels` is sampled last even on higher relevance scores).
+  - Demoted **Task 12.1** (and its sub-items) from **`P0`** to **`P2`** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (clearing the sole pending `P0` task until Pexels APIs are configured) and noted the config rule in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md).
+  - Added regression assertions in [`tests/test_config_loader.py`](tests/test_config_loader.py) and `test_low_priority_provider_sampled_last_even_with_higher_score` in [`tests/test_visuals.py`](tests/test_visuals.py).
+  - Archived `[Entry 109]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/visuals/providers.py`, `src/visuals/resolver.py`, `tests/test_config_loader.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `VisualsConfig` gains optional `low_priority_providers` (defaults to `[]`; `config/channel.yaml` sets `["pexels"]`).
+- **Bugs Fixed**: None (operational priority change while Pexels APIs are unavailable).
+- **Breaking Changes**: None (remove `"pexels"` from `config/channel.yaml` `visuals.low_priority_providers` once `PEXELS_API_KEY` is configured).
+
+---
+
 ## [Entry 123] - 2026-12-31 (Roadmap Priority Tags `P0`–`P3` Rule & Normalization)
 - **Feature Added / Modified**:
   - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) with a **Priority Legend** (`P0`–`P3`) and added explicit priority tags (`P0`, `P1`, `P2`, `P3`) to every task and subtask across Phases 11 and 12 (including upgrading **Task 11.17** from `P2` to `P3` to match its low-priority items `F21`–`F23`).
@@ -231,21 +246,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 109] - 2026-12-30 (Cross-Validate Code Review Findings `F1`–`F37` & Expand Phase 11 Roadmap)
-- **Feature Added / Modified**:
-  - Cross-validated all 37 findings (`F1`–`F37`) from `NAFO code review findings – Findings.md` against `dev` (`3160c8a`) and `main` (`3bc581a`, merged during `2026-12-30` social rollout):
-    - Confirmed `F1`, `F5`, `F6`, `F11`–`F15` are fixed and merged into `main`.
-    - Confirmed `F2` is **partly fixed** in `src/meta_uploader/queue.py`: post-publish failures no longer flip `ig_status` back to `"failed"`, but if `r2.save_queue()` keeps failing, the item stays `"queued"` (repost risk with `--no-cleanup`) and `cleanup_r2` still deletes its R2 media.
-    - Confirmed all 17 newly reported findings (`F21`–`F37`) verbatim across `src/config_loader.py` (all 9 listed keys unused; weak timezone/beat-range validation), `src/schemas.py` (duplicate `beat_id` accepted), `src/gather.py` (substring keyword blocking, silent feed failures/empty overwrite, future/`IST` timestamp handling), `src/scriptwriter/generation.py` (Batch-1-only title/summary, silent omitted stories), `src/scriptwriter/validation.py` (blank field crashes, raw `<`/`>` in YouTube metadata, single-marker Hinglish check & missing on-screen Devanagari check), `src/scriptwriter/prompts.py` & `config/pronunciation.json` (contradictory prompt word targets, digit-adjacent units & missing `"Rs."`, unused `check_reel_hook_words`), and `src/scriptwriter/review.py` (stale `english_text`/stat fields after narration edit, unchecked edits, unsaved edits dropped on quit).
-    - Confirmed `F19` (`src/visual_qa.py:455–456`) still returns pixel heuristic silently when `GEMINI_API_KEY` is missing.
-  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) Phase 11 header/Task 11.1 (`F2` partial status + `main` merge `3bc581a`), updated deleted `src/meta_uploader.py` refs to `src/meta_uploader/`, and added **Tasks 11.11–11.17** (`F2` residual + `F21`–`F37`) plus **Task 11.18** (separate `2026-12-30` live-run follow-ups for Tier-2 trend displacement, ET Tech scraper noise, and repeated Devanagari retry).
-  - Archived `[Entry 94]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (documentation/roadmap audit update only).
-- **Bugs Fixed**: None (findings logged and prioritized for upcoming bounded slices).
-- **Breaking Changes**: None.
 
----
 
 
 

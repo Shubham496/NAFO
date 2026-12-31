@@ -5,6 +5,22 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 109] - 2026-12-30 (Cross-Validate Code Review Findings `F1`–`F37` & Expand Phase 11 Roadmap)
+- **Feature Added / Modified**:
+  - Cross-validated all 37 findings (`F1`–`F37`) from `NAFO code review findings – Findings.md` against `dev` (`3160c8a`) and `main` (`3bc581a`, merged during `2026-12-30` social rollout):
+    - Confirmed `F1`, `F5`, `F6`, `F11`–`F15` are fixed and merged into `main`.
+    - Confirmed `F2` is **partly fixed** in `src/meta_uploader/queue.py`: post-publish failures no longer flip `ig_status` back to `"failed"`, but if `r2.save_queue()` keeps failing, the item stays `"queued"` (repost risk with `--no-cleanup`) and `cleanup_r2` still deletes its R2 media.
+    - Confirmed all 17 newly reported findings (`F21`–`F37`) verbatim across `src/config_loader.py` (all 9 listed keys unused; weak timezone/beat-range validation), `src/schemas.py` (duplicate `beat_id` accepted), `src/gather.py` (substring keyword blocking, silent feed failures/empty overwrite, future/`IST` timestamp handling), `src/scriptwriter/generation.py` (Batch-1-only title/summary, silent omitted stories), `src/scriptwriter/validation.py` (blank field crashes, raw `<`/`>` in YouTube metadata, single-marker Hinglish check & missing on-screen Devanagari check), `src/scriptwriter/prompts.py` & `config/pronunciation.json` (contradictory prompt word targets, digit-adjacent units & missing `"Rs."`, unused `check_reel_hook_words`), and `src/scriptwriter/review.py` (stale `english_text`/stat fields after narration edit, unchecked edits, unsaved edits dropped on quit).
+    - Confirmed `F19` (`src/visual_qa.py:455–456`) still returns pixel heuristic silently when `GEMINI_API_KEY` is missing.
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) Phase 11 header/Task 11.1 (`F2` partial status + `main` merge `3bc581a`), updated deleted `src/meta_uploader.py` refs to `src/meta_uploader/`, and added **Tasks 11.11–11.17** (`F2` residual + `F21`–`F37`) plus **Task 11.18** (separate `2026-12-30` live-run follow-ups for Tier-2 trend displacement, ET Tech scraper noise, and repeated Devanagari retry).
+  - Archived `[Entry 94]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation/roadmap audit update only).
+- **Bugs Fixed**: None (findings logged and prioritized for upcoming bounded slices).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 108] - 2026-12-29 (Phase 11 Task 11.10: Split `src/meta_uploader.py` into Package)
 - **Feature Added / Modified**:
   - Split monolithic `src/meta_uploader.py` (`1,147` lines) into a cohesive [`src/meta_uploader/`](src/meta_uploader/__init__.py) package per `AGENTS.md` Rule 23 (zero behavioral changes):

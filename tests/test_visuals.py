@@ -1891,3 +1891,124 @@ def test_pixabay_download_429_preserves_fallback_slots_and_retries_next_provider
     assert assets[0].source_url == "https://unsplash.com/p/hwy_ok"
     assert pixabay_search_calls == 1
     assert any("pixabay" in r.message and "429" in r.message for r in caplog.records)
+
+
+def test_low_priority_provider_sampled_last_even_with_higher_score(
+    tmp_path: Path,
+) -> None:
+    """Task 12.1: low_priority_providers (pexels) are ordered and sampled last."""
+    from src.visuals.providers import _provider_order
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "GEMINI_API_KEY=test-key\n"
+        "PIXABAY_API_KEY=pix-test-key\n"
+        "UNSPLASH_ACCESS_KEY=uns-test-key\n"
+        "PEXELS_API_KEY=pex-test-key\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(env_file=env_file)
+    cfg = cfg.model_copy(
+        update={
+            "channel": cfg.channel.model_copy(
+                update={
+                    "visuals": cfg.channel.visuals.model_copy(
+                        update={
+                            "primary_provider": "pexels",
+                            "fallback_provider": "unsplash",
+                            "low_priority_providers": ["pexels"],
+                        }
+                    )
+                }
+            )
+        }
+    )
+    assert _provider_order(cfg)[-1] == "pexels"
+
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+    beat = ScriptBeat(
+        beat_id="beat_01",
+        story_id="s1",
+        section="story",
+        chapter_title="Solar Grid",
+        category="ENERGY",
+        narration="Solar grid capacity is saal badh gayi hai.",
+        visual_type="stock_photo",
+        visual_query="solar power plant",
+        on_screen_text="Solar capacity rises",
+        on_screen_source="Source: Example News",
+        source_url="https://example.com/s1",
+    )
+    script = EpisodeScript(
+        run_date=date(2026, 12, 31),
+        approved=True,
+        style_preset="briefing_16x9",
+        episode_title="Solar Grid",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Solar Grid",
+                source_name="Example News",
+                url="https://example.com/s1",
+            )
+        ],
+        beats=[beat],
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+    img_bytes = _jpeg_bytes(1920, 1080, (40, 120, 80))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "pixabay.com/api/" in url:
+            return httpx.Response(200, json={"hits": []})
+        if "api.unsplash.com/search/photos" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": "u_solar_ok",
+                            "width": 1920,
+                            "height": 1080,
+                            "urls": {"full": "https://cdn.example.com/u_ok.jpg"},
+                            "links": {"html": "https://unsplash.com/p/u_ok"},
+                            "alt_description": "solar power panels",
+                        }
+                    ]
+                },
+            )
+        if "api.pexels.com/v1/search" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "photos": [
+                        {
+                            "id": 77,
+                            "width": 1920,
+                            "height": 1080,
+                            "src": {"large2x": "https://cdn.example.com/p_ok.jpg"},
+                            "url": "https://pexels.com/photo/77",
+                            "alt": "solar power plant panels array aerial grid",
+                        }
+                    ]
+                },
+            )
+        if url.endswith(("/u_ok.jpg", "/p_ok.jpg")):
+            return httpx.Response(200, content=img_bytes)
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+        max_workers=1,
+    )
+    assert [a.provider for a in assets] == ["unsplash"]
+    assert assets[0].source_url == "https://unsplash.com/p/u_ok"

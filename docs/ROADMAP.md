@@ -138,3 +138,27 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - Prevent Tier-2 trend items (celebrity/movie buzz, empty sports box scores, headline-only Google News redirects) from displacing Tier-1 full-text stories (`src/gather.py`, `config/sources.yaml`).
   - Fix *Economic Times - Tech* full-text extraction pulling sidebar/related-article links instead of article body copy.
   - Tighten/log single-beat Hinglish retry when Gemini emits Devanagari twice (observed on Story `516243c77e76` beat 3).
+
+---
+
+## Phase 12: India Visual Sourcing Reliability & Provider Expansion *(from `2026-12-31` PD & 6-source benchmark)*
+
+> Benchmark basis (`output/india-image-benchmark/`, 10 Indian news topics × 2 landscape photos each): `unsplash` **16/20** (`8/10`), `openverse_flickr` **16/20** (`8/10`, hit anonymous `429` on topic #10), `pib` **8/8** latest same-day `GODL-India` RSS photos, `wikimedia_pd` **6/20** (`3/10`, strong on landmarks like New Parliament), `pixabay` **4/20** (download HTTP `429` + weak relevance), `pexels` **0/20** (HTTP `401 Unauthorized`).
+
+- [ ] **Task 12.1 (P0 — Fix Broken/Rate-Limited Existing Providers)** (`src/visuals/providers.py`, `src/visuals/resolver.py`, `.env`):
+  - Owner action: regenerate/fix `PEXELS_API_KEY` in `.env` (currently returns HTTP `401 Unauthorized` across all queries, leaving `0` `pexels` assets in `assets/stock/catalog.db`).
+  - Fail fast and log a clear warning when Pexels returns `401` (add to per-run `skip_providers`), and handle Pixabay `largeImageURL` HTTP `429` download throttling cleanly without wasting fallback slots.
+- [ ] **Task 12.2 (P1 — Keep `unsplash` Primary & Localize India Visual Queries)** (`config/channel.yaml`, `src/scriptwriter/prompts.py`):
+  - Keep `unsplash` as `primary_provider` for general B-roll (do **not** make `public_domain` global P1 — both `2026-12-31` PD-as-P1 tests degraded visual accuracy vs `unsplash`).
+  - Localize `stock_query` generation for Indian stories (e.g., `"New Delhi Parliament"`, `"Mumbai skyline"`, `"Indian metro"`, `"Supreme Court of India"`) instead of generic prompts like `"government office building"` or `"voting ballot box"`.
+- [ ] **Task 12.3 (P1 — Harden `public_domain` Guards & Reuse Cap)** (`src/visuals/relevance.py`, `src/visuals/resolver.py`):
+  - Fix the 3 gaps caught in `2026-12-31-pd-test-2`: (a) require exact `"white house"` phrase match (stops 1920 B&W *Longfellow House* matching via `house`+`facade`+`exterior`), (b) add `Rep.`/`Rep` to `_PD_OFFICIAL_NAME_RE` (stops US *Rep. Hixson* press-conference mismatch), and (c) require `india`/`indian` country match on `public_domain` civic/parliament queries when story context is Indian (stops Canberra Parliament House mismatch).
+  - Cap Step 3.5 same-story reuse so one mismatched asset is not repeated across 3+ beats (e.g., Canberra ×3, Longfellow House ×2).
+  - Keep `wikimedia_pd` scoped to verified landmark/entity queries (e.g., New Parliament Building).
+- [ ] **Task 12.4 (P1 — Add Openverse API Provider for Flickr CC India Photos)** (`src/visuals/providers.py`, `src/config_loader.py`, `config/channel.yaml`, `tests/test_visuals.py`):
+  - Add **Openverse** (`https://api.openverse.org/v1/images/`) restricted strictly to `source=flickr`, `license_type=commercial`, `license=cc0,by,by-sa`, and `aspect_ratio=wide`, with optional `OPENVERSE_API_TOKEN` in `.env` to avoid anonymous `429` limits.
+  - Keep Vision QA mandatory on Openverse hits (benchmark included strong India hits like *Sansad Bhavan*, *Mumbai/Dharavi*, *Central Secretariat Delhi Metro*, *Muthanga Wildlife Sanctuary*, and Indian farmer, alongside occasional off-topic Flickr hits like *Taj Mahal* for court).
+  - Preserve full CC license & attribution metadata (`license`, `source_url`) in `assets/stock/catalog.db` and `visuals.json`.
+- [ ] **Task 12.5 (P2 — Add Official PIB `GODL-India` Same-Day Photo Source)** (`src/visuals/`, `tests/test_visuals.py`):
+  - Add an opt-in **PIB India** photo fetcher (`pib.gov.in` RSS `ModId=6&Lang=1&Regid=3` using a `TubeProject/0.1` `User-Agent`; note `WIKIMEDIA_USER_AGENT` hit HTTP `403` from `www.pib.gov.in`) strictly for **same-day Indian government/minister** beats under **GODL-India** attribution.
+  - Filter out infographics, stamps, embedded third-party/non-GODL images, portrait crops, and low-res files (`< 600px` wide); match strictly by press-release topic/named minister (benchmark returned real same-day *Ashwini Vaishnaw* portrait + snowy military rescue photo).

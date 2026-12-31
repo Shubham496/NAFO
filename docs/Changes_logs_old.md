@@ -5,6 +5,24 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 110] - 2026-12-30 (Phase 11 Task 11.11 P0 Fixes: `F2` Residual & `F35`)
+- **Feature Added / Modified**:
+  - **`F2` residual** in [`src/meta_uploader/queue.py`](src/meta_uploader/queue.py):
+    - Added `_POST_PUBLISH_SAVE_ATTEMPTS = 3`, `_POST_PUBLISH_SAVE_RETRY_SEC = 0.5`, `_save_queue_with_retry()`, and optional `save_retry_delay_sec` kwarg on `publish_due_items()`.
+    - When post-publish `r2.save_queue()` still fails after all 3 attempts, `publish_due_items()` keeps `ig_status = "published"`, logs the redacted `[WARN]`, skips deleting that item's R2 media, breaks out of the publish loop, and skips end-of-run `prune_queue_and_r2()` so no further items publish or lose media during an R2 outage.
+  - **`F35`** in [`src/scriptwriter/review.py`](src/scriptwriter/review.py):
+    - Added `_edit_english_and_stat_fields()` called from `_apply_beat_edit()`: when `english_text` is present, prompts to update it and clears it to `None` if narration changed and the reviewer presses Enter; when editing a `stat_card` or any beat with stat fields, prompts for `stat_value`, `stat_label`, and `stat_note` (`-` clears) and updates both `target.<field>` and mirrored `target.card.<field>`.
+  - Added regression tests `test_publish_due_items_f2_retries_save_and_halts_on_persistent_failure` ([`tests/test_meta_uploader.py`](tests/test_meta_uploader.py)) and `test_interactive_review_f35_clears_stale_english_and_updates_stats` ([`tests/test_scriptwriter.py`](tests/test_scriptwriter.py)); updated `test_interactive_review_edits_beat_and_renormalizes_tts` for the 3 stat prompts on cold-open `beat_01` (`stat_card`).
+  - Checked off **Task 11.11** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated durable gotchas in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 95]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader/queue.py`, `src/scriptwriter/review.py`, `tests/test_meta_uploader.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `publish_due_items()` adds optional `save_retry_delay_sec: float = 0.5`; `_apply_beat_edit()` now prompts for `english_text` (when set) and `stat_value`/`stat_label`/`stat_note` (on `stat_card` or stat-bearing beats).
+- **Bugs Fixed**:
+  - `F2` (residual): Previously, if post-publish `r2.save_queue()` failed, `publish_due_items()` still deleted the item's R2 media, continued publishing further items, and ran `prune_queue_and_r2()`, risking missing media or reposts under `--no-cleanup`.
+  - `F35`: Previously, editing narration in `_apply_beat_edit()` left stale `english_text` and stale `stat_value`/`stat_label`/`stat_note` (including mirrored `beat.card` fields) on screen.
+- **Breaking Changes**: None (interactive reviewers editing `stat_card` or `english_text`-bearing beats see the new prompts; Enter keeps stats and clears stale `english_text` when narration changed).
+
+---
+
 ## [Entry 109] - 2026-12-30 (Cross-Validate Code Review Findings `F1`–`F37` & Expand Phase 11 Roadmap)
 - **Feature Added / Modified**:
   - Cross-validated all 37 findings (`F1`–`F37`) from `NAFO code review findings – Findings.md` against `dev` (`3160c8a`) and `main` (`3bc581a`, merged during `2026-12-30` social rollout):

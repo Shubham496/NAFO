@@ -6,7 +6,6 @@ import argparse
 from typing import Optional
 
 from src.config_loader import load_config
-from src.video_review import require_video_review_signoff
 
 from .models import (
     DEFAULT_FAILED_MEDIA_RETENTION_DAYS,
@@ -106,6 +105,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     cfg = load_config()
     episode_dir = cfg.project_root / "output" / args.date
     if not args.allow_unreviewed:
+        from src.video_review import require_video_review_signoff
+
         require_video_review_signoff(episode_dir, require_qa_report=True)
     export_path = episode_dir / "social" / "social_export.json"
     from src.social_export import SocialExportReport

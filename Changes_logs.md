@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 128] - 2026-12-31 (Fix CI `publish-due` Crash: Lazy-Import `src.video_review` in `src/meta_uploader/cli.py`)
+- **Feature Added / Modified**:
+  - Moved `from src.video_review import require_video_review_signoff` from module top level into the `schedule` branch of [`src/meta_uploader/cli.py`](src/meta_uploader/cli.py) (matching the existing lazy `from src.social_export import SocialExportReport`).
+  - Added regression test `test_meta_uploader_import_stays_within_minimal_ci_deps()` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) verifying in a fresh subprocess that importing `src.meta_uploader` and parsing `publish-due --dry-run` never imports `feedparser`, `bs4`, `google.genai`, `imageio_ffmpeg`, `src.gather`, `src.qa`, `src.video_review`, or `src.social_export`.
+  - Recorded the durable minimal-CI-dependency constraint in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and archived `[Entry 113]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader/cli.py`, `tests/test_meta_uploader.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (`publish-due` now stays strictly within `.github/workflows/social_publish.yml`'s 6 minimal packages; `schedule` still enforces Gate #2 unchanged).
+- **Bugs Fixed**:
+  - GitHub Actions **Instagram Scheduled Publisher** (`publish-due`) crashed with `ModuleNotFoundError: No module named 'feedparser'` because `src/meta_uploader/cli.py` eagerly imported `src.video_review` -> `src.gather` (`feedparser`, `bs4`, `google-genai`) and `src.qa` (`imageio-ffmpeg`) at module load time, even though `publish-due` never calls `require_video_review_signoff()`.
+- **Breaking Changes**: None (note: GitHub Actions runs from `main`, so `dev` must be merged to `main` for scheduled runs to pick up the fix).
+
+---
+
 ## [Entry 127] - 2026-12-31 (Phase 12 Task 12.6a: Split `src/gather.py` into `src/gather/` Package)
 - **Feature Added / Modified**:
   - Split [`src/gather.py`](src/gather/) (`1,185` lines) into a cohesive sibling package following `AGENTS.md` Rule 23 (all submodules `<360` lines):
@@ -221,24 +234,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - `F36`: Inline narration edits previously bypassed `check_hinglish_narration()`, allowing Devanagari or pure-English text into `script.json` during manual review.
   - `F37`: Entering `[q]uit` in `approve_script()` silently discarded pending inline edits without warning.
 - **Breaking Changes**: None.
-
----
-
-## [Entry 113] - 2026-12-30 (Phase 11 Task 11.7: Human Gate #2 Video-Review Gate — `F9`)
-- **Feature Added / Modified**:
-  - Added [`src/video_review.py`](src/video_review.py) (`VideoReviewSignOff` Pydantic model, `compute_file_sha256()`, `require_passing_qa_report()`, `require_video_review_signoff()`, `record_video_review()`, and CLI `python -m src.video_review --approve|--reject|--check`) to persist and verify Human Gate #2 sign-off at `output/YYYY-MM-DD/video_review.json` bound to `final.mp4` SHA-256.
-  - Enforced the gate across all three downstream publishers (with `--allow-unreviewed` / `allow_unreviewed=True` dev-testing overrides):
-    - [`src/meta_uploader/cli.py`](src/meta_uploader/cli.py): requires passing `qa_report.json` + approved `video_review.json` before `schedule` (both live and `--dry-run`).
-    - [`src/social_export.py`](src/social_export.py): tightens `export_episode_social()` beyond script approval to require passing `qa_report.json` + approved `video_review.json` (unless `allow_unapproved` or `allow_unreviewed` is set).
-    - [`src/uploader.py`](src/uploader.py): requires approved `video_review.json` after `run_prepublish_qa()` passes (unless `allow_unapproved` or `allow_unreviewed` is set; appends a warning when `allow_unreviewed=True`).
-  - Updated [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md) with the `python -m src.video_review --date YYYY-MM-DD --approve` Gate #2 step.
-  - Added [`tests/test_video_review.py`](tests/test_video_review.py) and updated [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) (`test_f9_schedule_requires_qa_and_video_review_signoff`), [`tests/test_social_export.py`](tests/test_social_export.py), and [`tests/test_uploader.py`](tests/test_uploader.py) to cover missing/invalid/failed QA, missing/unapproved sign-off, and post-approval `final.mp4` hash mismatch.
-  - Updated [`GUIDE.md`](GUIDE.md), checked off **Task 11.7** in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 98]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/video_review.py`, `src/meta_uploader/cli.py`, `src/social_export.py`, `src/uploader.py`, `.agents/skills/daily-news-runbook/SKILL.md`, `tests/test_video_review.py`, `tests/test_meta_uploader.py`, `tests/test_social_export.py`, `tests/test_uploader.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Added `output/YYYY-MM-DD/video_review.json` (`VideoReviewSignOff`, `extra="forbid"`) and `--allow-unreviewed` CLI override on `social_export`, `uploader`, and `meta_uploader schedule`.
-- **Bugs Fixed**:
-  - `F9`: Previously, `meta_uploader schedule` did not verify QA/video review, `social_export.py` checked only `script.approved`, and YouTube `uploader.py` lacked a recorded human Gate #2 sign-off (so re-rendered `final.mp4` could publish without fresh human review).
-- **Breaking Changes**: Live `social_export`, `uploader`, and `meta_uploader schedule` runs now require passing `qa_report.json` (uploader runs QA live) and `video_review.json` sign-off recorded via `python -m src.video_review --date YYYY-MM-DD --approve`.
 
 ---
 

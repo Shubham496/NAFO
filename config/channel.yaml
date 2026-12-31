@@ -64,6 +64,9 @@ audio:
 visuals:
   primary_provider: "unsplash"
   fallback_provider: "pixabay"
+  # Sample Pexels strictly last while its API is unavailable/unconfigured.
+  low_priority_providers:
+    - "pexels"
   allow_scraped_news_images: false # MUST stay false (copyright invariant)
   min_stock_width: 1080
   min_stock_height: 1080

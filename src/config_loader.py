@@ -290,6 +290,10 @@ class VisualsConfig(BaseModel):
 
     primary_provider: Literal["pixabay", "unsplash", "pexels"]
     fallback_provider: Literal["pixabay", "unsplash", "pexels"]
+    # Providers listed here are always queried/sampled strictly last.
+    low_priority_providers: list[Literal["pixabay", "unsplash", "pexels"]] = Field(
+        default_factory=list
+    )
     # Typed as Literal[False] so config validation hard-blocks news image scraping.
     allow_scraped_news_images: Literal[False] = False
     min_stock_width: int = Field(ge=320)

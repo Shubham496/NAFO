@@ -317,8 +317,9 @@ def _search_pexels(
 
 
 def _provider_order(cfg: AppConfig) -> list[str]:
-    """Return deduplicated stock API priority order from primary/fallback config."""
+    """Return deduplicated stock API priority order, low-priority providers last."""
     vis = cfg.channel.visuals
+    low_priority = set(getattr(vis, "low_priority_providers", ()) or ())
     ordered: list[str] = []
     candidates = (
         vis.primary_provider,
@@ -327,6 +328,9 @@ def _provider_order(cfg: AppConfig) -> list[str]:
         "unsplash",
         "pexels",
     )
+    for p in candidates:
+        if p not in ordered and p not in low_priority:
+            ordered.append(p)
     for p in candidates:
         if p not in ordered:
             ordered.append(p)

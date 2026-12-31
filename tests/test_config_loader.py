@@ -56,6 +56,7 @@ def test_load_repo_configs_with_isolated_env(
     assert cfg.channel.audio.language_mode == "hinglish_audio_en_text"
     assert cfg.channel.audio.active_voice == "Puck"
     assert cfg.channel.visuals.allow_scraped_news_images is False
+    assert cfg.channel.visuals.low_priority_providers == ["pexels"]
     assert len(cfg.sources.enabled_sources) >= 1
     assert cfg.pronunciation.exact_replacements["RBI"] == "R B I"
     assert cfg.env.require_gemini_key() == "test-gemini-key"

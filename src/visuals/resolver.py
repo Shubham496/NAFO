@@ -302,9 +302,14 @@ def resolve_stock_image_for_beat(
         limit=25,
     )
     story_ctx = f"{beat.chapter_title or ''} {beat.on_screen_text or ''}".strip()
+    low_priority = set(getattr(vis_cfg, "low_priority_providers", ()) or ())
     local_pool = _filter_local_records(
         local_raw, effective_query, catalog.stock_root, story_context=story_ctx
     )
+    if low_priority:
+        local_pool.sort(
+            key=lambda item: (1 if item[0].provider in low_priority else 0, -item[1])
+        )
 
     vision_unavailable = False
 
@@ -395,7 +400,13 @@ def resolve_stock_image_for_beat(
             pd_bonus = 4.0 if cand.provider == "public_domain" else 0.0
             scored_remote.append((cand, rel.score + pd_bonus, existing is None))
 
-        scored_remote.sort(key=lambda item: (-item[1], 0 if item[2] else 1))
+        scored_remote.sort(
+            key=lambda item: (
+                1 if item[0].provider in low_priority else 0,
+                -item[1],
+                0 if item[2] else 1,
+            )
+        )
 
         eligible_remote = [
             cand for cand, _, _ in scored_remote if cand.provider not in limited

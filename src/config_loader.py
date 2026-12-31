@@ -98,6 +98,7 @@ class EnvSettings(BaseSettings):
     PEXELS_API_KEY: Optional[SecretStr] = None
     PIXABAY_API_KEY: Optional[SecretStr] = None
     UNSPLASH_ACCESS_KEY: Optional[SecretStr] = None
+    OPENVERSE_API_TOKEN: Optional[SecretStr] = None
     CHANNEL_TIMEZONE: str = "Asia/Kolkata"
     GATHER_TIME_LOCAL: str = "18:00"
     PUBLISH_TIME_LOCAL: str = "19:00"
@@ -118,6 +119,7 @@ class EnvSettings(BaseSettings):
         "PEXELS_API_KEY",
         "PIXABAY_API_KEY",
         "UNSPLASH_ACCESS_KEY",
+        "OPENVERSE_API_TOKEN",
         "YOUTUBE_CLIENT_SECRETS_PATH",
         "META_FB_PAGE_ID",
         "META_IG_USER_ID",
@@ -288,12 +290,12 @@ class VisualsConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    primary_provider: Literal["pixabay", "unsplash", "pexels"]
-    fallback_provider: Literal["pixabay", "unsplash", "pexels"]
+    primary_provider: Literal["pixabay", "unsplash", "pexels", "openverse"]
+    fallback_provider: Literal["pixabay", "unsplash", "pexels", "openverse"]
     # Providers listed here are always queried/sampled strictly last.
-    low_priority_providers: list[Literal["pixabay", "unsplash", "pexels"]] = Field(
-        default_factory=list
-    )
+    low_priority_providers: list[
+        Literal["pixabay", "unsplash", "pexels", "openverse"]
+    ] = Field(default_factory=list)
     # Typed as Literal[False] so config validation hard-blocks news image scraping.
     allow_scraped_news_images: Literal[False] = False
     min_stock_width: int = Field(ge=320)
@@ -301,6 +303,7 @@ class VisualsConfig(BaseModel):
     min_local_pool_size: int = Field(default=3, ge=1, le=50)
     reuse_cooldown_days: int = Field(default=0, ge=0, le=365)
     enable_public_domain_search: bool = True
+    enable_openverse_search: bool = True
 
 
 class ChannelConfig(BaseModel):

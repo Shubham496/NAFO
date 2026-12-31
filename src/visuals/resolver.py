@@ -95,6 +95,21 @@ def _filter_local_records(
     return scored
 
 
+def _can_run_vision_qa(
+    cfg: AppConfig,
+    *,
+    enable_qa: bool,
+    enable_vision_qa: bool,
+    vision_checker: Optional[VisionQaFn],
+) -> bool:
+    """Return True only when Gemini Vision QA is enabled and callable."""
+    return bool(
+        enable_qa
+        and enable_vision_qa
+        and (vision_checker is not None or cfg.env.get_secret("GEMINI_API_KEY"))
+    )
+
+
 def _passes_visual_qa(
     image_path: Path,
     beat: ScriptBeat,
@@ -107,8 +122,16 @@ def _passes_visual_qa(
     enable_vision_qa: bool,
     vision_checker: Optional[VisionQaFn],
     query_override: Optional[str] = None,
+    require_vision: bool = False,
 ) -> Optional[bool]:
     """Run Task 4.3 QA; return ``None`` when Vision QA is unavailable."""
+    if require_vision and not _can_run_vision_qa(
+        cfg,
+        enable_qa=enable_qa,
+        enable_vision_qa=enable_vision_qa,
+        vision_checker=vision_checker,
+    ):
+        return None
     if not enable_qa:
         return True
     verdict = run_visual_qa(
@@ -123,6 +146,9 @@ def _passes_visual_qa(
     )
     if verdict.source == "vision_unavailable":
         # Unverified is not defective: never ban or mark used in this episode.
+        return None
+    if require_vision and verdict.source != "gemini_vision":
+        # Openverse Flickr hits require confirmed Gemini Vision QA approval.
         return None
     if verdict.description:
         catalog.update_description(record_id, verdict.description)
@@ -233,6 +259,7 @@ def _run_beat_remote_search(
     http_client: httpx.Client,
     shared_skip: Optional[set[str]] = None,
     skip_lock: Optional[threading.Lock] = None,
+    allow_openverse: bool = True,
 ) -> tuple[list[StockCandidate], set[str]]:
     """Run one beat's remote search with thread-safe skip propagation."""
     query_beat = (
@@ -260,6 +287,7 @@ def _run_beat_remote_search(
         skip_providers=local_skip,
         query_override=effective_query,
         max_workers=1,
+        allow_openverse=allow_openverse,
     )
     if shared_skip is not None and skip_lock is not None:
         with skip_lock:
@@ -315,10 +343,17 @@ def resolve_stock_image_for_beat(
         )
 
     vision_unavailable = False
+    can_vision = _can_run_vision_qa(
+        cfg,
+        enable_qa=enable_qa,
+        enable_vision_qa=enable_vision_qa,
+        vision_checker=vision_checker,
+    )
 
     # Reuse locally whenever enough relevant matches exist (ignoring prior use_count).
     if len(local_pool) >= vis_cfg.min_local_pool_size:
         for chosen_rec, _ in local_pool:
+            is_openverse = chosen_rec.provider == "openverse"
             src_file = catalog.stock_root / chosen_rec.rel_path
             qa_ok = _passes_visual_qa(
                 src_file,
@@ -331,8 +366,11 @@ def resolve_stock_image_for_beat(
                 enable_vision_qa=enable_vision_qa,
                 vision_checker=vision_checker,
                 query_override=effective_query,
+                require_vision=is_openverse,
             )
             if qa_ok is None:
+                if is_openverse and not can_vision:
+                    continue
                 vision_unavailable = True
                 break
             if not qa_ok:
@@ -379,6 +417,7 @@ def resolve_stock_image_for_beat(
                 skip_providers=limited,
                 query_override=effective_query,
                 max_workers=max_workers,
+                allow_openverse=can_vision,
             )
         scored_remote: list[tuple[StockCandidate, float, bool]] = []
         for cand in remote_raw:
@@ -487,8 +526,11 @@ def resolve_stock_image_for_beat(
                         enable_vision_qa=enable_vision_qa,
                         vision_checker=vision_checker,
                         query_override=effective_query,
+                        require_vision=(cand.provider == "openverse"),
                     )
                     if qa_ok is None:
+                        if cand.provider == "openverse" and not can_vision:
+                            continue
                         vision_unavailable = True
                         break
                     if not qa_ok:
@@ -541,6 +583,7 @@ def resolve_stock_image_for_beat(
             )
 
         for chosen_rec, _ in fallback_pool:
+            is_openverse = chosen_rec.provider == "openverse"
             src_file = catalog.stock_root / chosen_rec.rel_path
             qa_ok = _passes_visual_qa(
                 src_file,
@@ -553,8 +596,11 @@ def resolve_stock_image_for_beat(
                 enable_vision_qa=enable_vision_qa,
                 vision_checker=vision_checker,
                 query_override=effective_query,
+                require_vision=is_openverse,
             )
             if qa_ok is None:
+                if is_openverse and not can_vision:
+                    continue
                 break
             if not qa_ok:
                 continue
@@ -697,6 +743,12 @@ def resolve_visuals_for_episode(
                 if pool is not None:
                     shared_skip: set[str] = set()
                     skip_lock = threading.Lock()
+                    allow_ov = _can_run_vision_qa(
+                        cfg,
+                        enable_qa=enable_qa,
+                        enable_vision_qa=enable_vision_qa,
+                        vision_checker=active_checker,
+                    )
                     for miss_beat, eff_q in miss_beats:
                         prefetch_futures[miss_beat.beat_id] = pool.submit(
                             _run_beat_remote_search,
@@ -709,6 +761,7 @@ def resolve_visuals_for_episode(
                             client,
                             shared_skip,
                             skip_lock,
+                            allow_ov,
                         )
                 for beat in script.beats:
                     if _beat_wants_photo(beat):

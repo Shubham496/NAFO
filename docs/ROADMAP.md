@@ -146,8 +146,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 > Benchmark basis (`output/india-image-benchmark/`, 10 Indian news topics × 2 landscape photos each): `unsplash` **16/20** (`8/10`), `openverse_flickr` **16/20** (`8/10`, hit anonymous `429` on topic #10), `pib` **8/8** latest same-day `GODL-India` RSS photos, `wikimedia_pd` **6/20** (`3/10`, strong on landmarks like New Parliament), `pixabay` **4/20** (download HTTP `429` + weak relevance), `pexels` **0/20** (HTTP `401 Unauthorized`).
 
 - [ ] **Task 12.1 (P0 — Fix Broken/Rate-Limited Existing Providers)** (`src/visuals/providers.py`, `src/visuals/resolver.py`, `.env`):
-  - Owner action: regenerate/fix `PEXELS_API_KEY` in `.env` (currently returns HTTP `401 Unauthorized` across all queries, leaving `0` `pexels` assets in `assets/stock/catalog.db`).
-  - Fail fast and log a clear warning when Pexels returns `401` (add to per-run `skip_providers`), and handle Pixabay `largeImageURL` HTTP `429` download throttling cleanly without wasting fallback slots.
+  - [ ] Owner action: regenerate/fix `PEXELS_API_KEY` in `.env` (currently returns HTTP `401 Unauthorized` across all queries, leaving `0` `pexels` assets in `assets/stock/catalog.db`).
+  - [x] Code fix complete: fail fast and log a clear warning on HTTP `401` (add to per-run `skip_providers` and propagate across pooled prefetch beats), generalize single-provider fallback slot reservation, and run a bounded second download pass when HTTP `429` throttling skips a provider.
 - [ ] **Task 12.2 (P1 — Keep `unsplash` Primary & Localize India Visual Queries)** (`config/channel.yaml`, `src/scriptwriter/prompts.py`):
   - Keep `unsplash` as `primary_provider` for general B-roll (do **not** make `public_domain` global P1 — both `2026-12-31` PD-as-P1 tests degraded visual accuracy vs `unsplash`).
   - Localize `stock_query` generation for Indian stories (e.g., `"New Delhi Parliament"`, `"Mumbai skyline"`, `"Indian metro"`, `"Supreme Court of India"`) instead of generic prompts like `"government office building"` or `"voting ballot box"`.

@@ -1571,3 +1571,27 @@ def test_r2_get_bytes_requests_identity_and_normalizes_weak_etag() -> None:
     r2.save_queue(loaded)
     assert seen_accept_encoding == ["identity"]
     assert seen_if_match == ['"abc123"']
+
+
+def test_meta_uploader_import_stays_within_minimal_ci_deps() -> None:
+    """CI publish-due installs minimal deps; avoid gather/qa/video_review imports."""
+    import subprocess
+    import sys
+
+    probe = (
+        "import sys; "
+        "import src.meta_uploader; "
+        "from src.meta_uploader import cli; "
+        "cli._build_parser().parse_args(['publish-due', '--dry-run']); "
+        "forbidden = ('feedparser', 'bs4', 'google.genai', 'imageio_ffmpeg', "
+        "'src.gather', 'src.qa', 'src.video_review', 'src.social_export'); "
+        "loaded = [m for m in forbidden if m in sys.modules]; "
+        "assert not loaded, f'Unexpected heavy imports: {loaded}'"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr or proc.stdout

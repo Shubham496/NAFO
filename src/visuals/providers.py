@@ -21,6 +21,10 @@ from src.visuals.relevance import (
 )
 
 DEFAULT_STOCK_FETCH_WORKERS = 4
+WIKIMEDIA_USER_AGENT = (
+    "TubeProject/1.0 (https://github.com/nafo-news/TubeProject; "
+    "copyright-safe news visuals)"
+)
 
 
 class StockCandidate(BaseModel):
@@ -90,7 +94,7 @@ def _search_wikimedia_commons(
             "iiurlwidth": "1920",
             "format": "json",
         },
-        headers={"User-Agent": "TubeProject/1.0 (copyright-safe news visuals)"},
+        headers={"User-Agent": WIKIMEDIA_USER_AGENT},
     )
     resp.raise_for_status()
     pages = (resp.json().get("query") or {}).get("pages") or {}
@@ -114,6 +118,10 @@ def _search_wikimedia_commons(
         min_pd_w = min(min_width, 800) if aspect == "16x9" else min_width
         min_pd_h = min(min_height, 600) if aspect == "16x9" else min_height
         if not img_url or width < min_pd_w or height < min_pd_h:
+            continue
+        if aspect == "16x9" and width <= height:
+            continue
+        if aspect == "9x16" and height < width:
             continue
 
         raw_title = str(page.get("title") or "").removeprefix("File:")

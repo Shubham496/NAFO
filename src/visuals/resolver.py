@@ -21,6 +21,7 @@ from src.stock_catalog import AspectLabel, StockCatalog, StockRecord
 from src.visual_qa import VisionGate, VisionQaFn, run_visual_qa
 from src.visuals.providers import (
     DEFAULT_STOCK_FETCH_WORKERS,
+    WIKIMEDIA_USER_AGENT,
     StockCandidate,
     _verify_and_save_image,
     fetch_remote_candidates,
@@ -122,7 +123,12 @@ def _download_candidate_bytes(
 ) -> tuple[StockCandidate, Optional[bytes], bool]:
     """Download raw image bytes without touching SQLite or filesystem state."""
     try:
-        dl = http_client.get(cand.image_url)
+        headers = (
+            {"User-Agent": WIKIMEDIA_USER_AGENT}
+            if cand.provider == "public_domain"
+            else {}
+        )
+        dl = http_client.get(cand.image_url, headers=headers)
         if dl.status_code == 429 or b"rate limit" in dl.content[:128].lower():
             # Some providers return HTTP 200/403 text bodies when rate-limited.
             return cand, None, True
@@ -344,6 +350,7 @@ def resolve_stock_image_for_beat(
                 title=cand.title,
                 description=cand.description,
                 story_context=story_ctx,
+                is_public_domain=(cand.provider == "public_domain"),
             )
             if not rel.eligible:
                 continue
@@ -360,10 +367,18 @@ def resolve_stock_image_for_beat(
 
         scored_remote.sort(key=lambda item: (-item[1], 0 if item[2] else 1))
 
-        max_remote_attempts = 5
-        candidates_to_try = [
+        eligible_remote = [
             cand for cand, _, _ in scored_remote if cand.provider not in limited
-        ][:max_remote_attempts]
+        ]
+        candidates_to_try = eligible_remote[:5]
+        if candidates_to_try and all(
+            c.provider == "public_domain" for c in candidates_to_try
+        ):
+            # Ensure stock fallbacks remain reachable if all top PD downloads fail.
+            fallbacks = [
+                c for c in eligible_remote[5:] if c.provider != "public_domain"
+            ][:3]
+            candidates_to_try = candidates_to_try + fallbacks
         # Download bytes concurrently; keep disk writes and catalog.db on main thread.
         prefetched = _prefetch_candidates(candidates_to_try, http_client, max_workers)
 

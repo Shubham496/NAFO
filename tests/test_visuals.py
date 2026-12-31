@@ -1413,3 +1413,181 @@ def test_cross_beat_remote_prefetch_is_concurrent_skips_local_hits_and_determini
         ("beat_miss_a", "unsplash", "https://unsplash.com/p/a"),
         ("beat_miss_b", "unsplash", "https://unsplash.com/p/b"),
     ]
+
+
+def test_wikimedia_download_sends_user_agent_and_falls_back_when_pd_fails(
+    tmp_path: Path,
+) -> None:
+    """Wikimedia downloads send User-Agent and failed PD slots keep stock fallbacks."""
+    from src.visuals.providers import WIKIMEDIA_USER_AGENT
+
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "ep"
+    ep_dir.mkdir(parents=True)
+    stock_root = tmp_path / "stock"
+    beat = ScriptBeat(
+        beat_id="beat_pd",
+        story_id="s_pd",
+        section="story",
+        chapter_title="Parliament Building Update",
+        category="INDIA",
+        narration="New Delhi mein parliament session shuru hua.",
+        on_screen_text="Parliament Session Begins",
+        visual_type="stock_photo",
+        stock_query="parliament building india",
+        on_screen_source="Source: The Hindu",
+        source_url="https://example.com/parl",
+        motion="zoom_in",
+    )
+    script = EpisodeScript(
+        run_date=date(2026, 12, 31),
+        style_preset="briefing_16x9",
+        language_mode="hinglish_audio_en_text",
+        episode_title="Parliament Update",
+        approved=True,
+        stories_used=[
+            StorySourceRef(
+                story_id="s_pd",
+                title="Parliament Building Update",
+                source_name="The Hindu",
+                url="https://example.com/parl",
+            )
+        ],
+        beats=[beat],
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    pd_ua_headers: list[str] = []
+    fallback_bytes = _jpeg_bytes(1920, 1080)
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "commons.wikimedia.org/w/api.php" in url:
+            pages = {}
+            for i in range(6):
+                pages[str(900 + i)] = {
+                    "pageid": 900 + i,
+                    "title": f"File:Parliament Building New Delhi {i}.jpg",
+                    "imageinfo": [
+                        {
+                            "width": 1920,
+                            "height": 1280,
+                            "mime": "image/jpeg",
+                            "url": f"https://upload.wikimedia.org/test_{i}.jpg",
+                            "descriptionurl": (
+                                f"https://commons.wikimedia.org/wiki/File:P{i}.jpg"
+                            ),
+                            "extmetadata": {
+                                "LicenseShortName": {"value": "GODL-India"},
+                                "ImageDescription": {
+                                    "value": "Parliament Building in New Delhi"
+                                },
+                            },
+                        }
+                    ],
+                }
+            return httpx.Response(200, json={"query": {"pages": pages}})
+        if "upload.wikimedia.org" in url:
+            pd_ua_headers.append(request.headers.get("user-agent", ""))
+            return httpx.Response(403, text="blocked")
+        if "api.unsplash.com/search/photos" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": "u_parl_ok",
+                            "width": 1920,
+                            "height": 1080,
+                            "urls": {"full": "https://cdn.example.com/parl.jpg"},
+                            "links": {"html": "https://unsplash.com/p/parl"},
+                            "alt_description": "parliament building india",
+                        }
+                    ]
+                },
+            )
+        if url.endswith("/parl.jpg"):
+            return httpx.Response(200, content=fallback_bytes)
+        if "pixabay.com/api" in url:
+            return httpx.Response(200, json={"hits": []})
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+        max_workers=1,
+    )
+    assert pd_ua_headers and all(ua == WIKIMEDIA_USER_AGENT for ua in pd_ua_headers)
+    assert assets[0].provider == "unsplash"
+
+
+def test_public_domain_guards_reject_wrong_official_museum_and_foreign_bank() -> None:
+    """PD guards block wrong officials, museums, and foreign banks."""
+    res_minister = evaluate_candidate_relevance(
+        "minister speaking at press conference podium",
+        "press conference minister new delhi",
+        title=(
+            "The Union Home Minister Shri Shivraj Patil speaking at a "
+            "Press Conference in New Delhi, 2004.jpg"
+        ),
+        story_context="Ashwini Vaishnaw Presents New AI Platform",
+        is_public_domain=True,
+    )
+    assert not res_minister.eligible
+    assert "official/person mismatch" in res_minister.reason
+
+    res_us_official = evaluate_candidate_relevance(
+        "business people meeting office",
+        "meeting office business",
+        title=(
+            "Small Business Administrator Isabel Guzman participates in a meeting "
+            "at the White House.jpg"
+        ),
+        story_context="RBI Warns of Rising Bank Risks",
+        is_public_domain=True,
+    )
+    assert not res_us_official.eligible
+
+    res_foreign_bank = evaluate_candidate_relevance(
+        "modern bank building exterior",
+        "bank building exterior",
+        title="WesBanco Bank Building, Main Street, Frankfort, KY.jpg",
+        story_context="RBI Warns of Rising Bank Risks",
+        is_public_domain=True,
+    )
+    assert not res_foreign_bank.eligible
+
+    res_museum_vault = evaluate_candidate_relevance(
+        "vault door inside bank",
+        "bank vault door",
+        title="Jendela Brankas Museum De Javasche Bank.jpg",
+        story_context="RBI Bank Capital",
+        is_public_domain=True,
+    )
+    assert not res_museum_vault.eligible
+    assert "museum" in res_museum_vault.reason
+
+    res_museum_govt = evaluate_candidate_relevance(
+        "indian government building exterior facade",
+        "facade government building",
+        title="Facade - Government Museum - Mathura.JPG",
+        story_context="Appeal for Immediate Government Intervention",
+        is_public_domain=True,
+    )
+    assert not res_museum_govt.eligible
+    assert "museum" in res_museum_govt.reason
+
+    res_parliament = evaluate_candidate_relevance(
+        "parliament building india new delhi",
+        "parliament building new delhi india",
+        title="Glimpse of the new Parliament Building, in New Delhi.jpg",
+        story_context="PM Modi Asks Ministers To Explain Trade Deals",
+        is_public_domain=True,
+    )
+    assert res_parliament.eligible

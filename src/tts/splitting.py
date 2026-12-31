@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import shutil
+import statistics
 import subprocess
 import wave
 from array import array
@@ -13,7 +14,7 @@ from typing import Optional
 import imageio_ffmpeg
 
 from src.schemas import ScriptBeat, TtsStrategy
-from src.tts.models import SpeechWindow, _FFMPEG_DUR_RE
+from src.tts.models import _BATCH_PAUSE_MARKER, SpeechWindow, _FFMPEG_DUR_RE
 from src.tts.synthesis import _downmix_to_mono
 
 
@@ -382,14 +383,59 @@ def _slice_pcm_at_indices(samples: array, cut_indices: list[int]) -> list[array]
     return segments
 
 
+def detect_batch_split_anomalies(
+    segment_texts: list[str],
+    durations_sec: list[float],
+    *,
+    min_chars: int = 25,
+    min_cps_ratio: float = 0.66,
+    max_cps_ratio: float = 1.65,
+    reference_cps: Optional[float] = None,
+) -> list[tuple[int, str]]:
+    """Flag beats with speaking rates suggesting merged, shifted, or repeated audio."""
+    if len(segment_texts) != len(durations_sec) or len(segment_texts) <= 1:
+        return []
+
+    samples: list[tuple[int, int, float, float]] = []
+    for idx, (text, dur) in enumerate(zip(segment_texts, durations_sec)):
+        clean_len = len(" ".join(text.split()))
+        if clean_len < min_chars or dur <= 0.0:
+            continue
+        samples.append((idx, clean_len, dur, clean_len / dur))
+
+    if len(samples) >= 4:
+        ref_cps = statistics.median(item[3] for item in samples)
+    elif reference_cps is not None and reference_cps > 0.0:
+        ref_cps = reference_cps
+    else:
+        return []
+
+    if ref_cps <= 0.0:
+        return []
+
+    anomalies: list[tuple[int, str]] = []
+    for idx, clean_len, dur, cps in samples:
+        ratio = cps / ref_cps
+        if ratio < min_cps_ratio or ratio > max_cps_ratio:
+            anomalies.append(
+                (
+                    idx,
+                    f"dur={dur:.2f}s chars={clean_len} cps={cps:.1f} "
+                    f"(ratio={ratio:.2f} vs ref={ref_cps:.1f})",
+                )
+            )
+    return anomalies
+
+
 def group_beats_into_batches(
     beats: list[ScriptBeat],
     *,
     strategy: TtsStrategy = "single_batch",
     max_chars_per_batch: int = 1800,
-    max_beats_per_batch: int = 18,
+    max_beats_per_batch: int = 16,
+    marker_len: int = len(_BATCH_PAUSE_MARKER),
 ) -> list[list[ScriptBeat]]:
-    """Group script beats into TTS API call batches."""
+    """Group script beats into TTS API call batches, counting pause-marker chars."""
     if not beats:
         return []
     if strategy == "per_segment":
@@ -401,16 +447,18 @@ def group_beats_into_batches(
 
     for beat in beats:
         text_len = len((beat.tts_text or beat.narration).strip())
+        added_chars = text_len + (marker_len if current else 0)
         would_exceed = current and (
-            current_chars + text_len > max_chars_per_batch
+            current_chars + added_chars > max_chars_per_batch
             or len(current) >= max_beats_per_batch
         )
         if would_exceed:
             batches.append(current)
             current = []
             current_chars = 0
+            added_chars = text_len
         current.append(beat)
-        current_chars += text_len
+        current_chars += added_chars
 
     if current:
         batches.append(current)

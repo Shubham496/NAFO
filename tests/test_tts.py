@@ -21,11 +21,14 @@ from src.schemas import (
     VisualsManifest,
 )
 from src.tts import (
+    _BATCH_PAUSE_MARKER,
     DEFAULT_HINGLISH_STYLE_PROMPT,
     _pcm_to_wav_bytes,
+    detect_batch_split_anomalies,
     detect_speech_windows,
     ensure_wav_bytes,
     generate_tts_for_episode,
+    group_beats_into_batches,
     measure_wav_duration,
     resolve_tts_style_prompt,
     resolve_tts_voice,
@@ -499,3 +502,160 @@ def test_tts_style_prompt_metadata_and_legacy_fallback(tmp_path: Path) -> None:
     assert isinstance(last_contents, str)
     assert last_contents.startswith("Read in a Natural Indian English-Hindi")
     assert last_contents.endswith("Aaj RBI ne repo rate stable rakha hai.")
+
+
+def test_group_beats_into_batches_counts_pause_marker_overhead() -> None:
+    beats = [
+        ScriptBeat(
+            beat_id=f"beat_{i:02d}",
+            story_id="s1",
+            section="story",
+            chapter_title="Test",
+            narration="A" * 80,
+            tts_text="A" * 80,
+            on_screen_text="Headline",
+            visual_type="headline_card",
+            visual_query="news",
+            on_screen_source="Source: Test",
+            source_url="https://example.com/s1",
+            motion="static",
+        )
+        for i in range(18)
+    ]
+    batches = group_beats_into_batches(
+        beats,
+        strategy="single_batch",
+        max_chars_per_batch=1000,
+        max_beats_per_batch=16,
+    )
+    assert len(batches) >= 2
+    for batch in batches:
+        joined = _BATCH_PAUSE_MARKER.join(b.tts_text or b.narration for b in batch)
+        assert len(joined) <= 1000
+        assert len(batch) <= 16
+
+
+def test_detect_batch_split_anomalies_flags_merged_and_allows_normal() -> None:
+    texts = [
+        "Is commission ko 850 Lok Sabha aur 6100 seats delimit karni hain ok.",
+        "Commission ko women ke liye reserved seats ki pehchan karni hogi.",
+        "Congress ne purane commissions ke samay ka hawala dete hue sawal uthaye.",
+        "Jairam Ramesh ne kaha ki commission faislon par mohar lagane wala hai.",
+        "Centre ne Maharashtra aur Karnataka ke liye drought relief approve kiya.",
+    ]
+    # Healthy durations (~20 cps) with one slower numeric beat (~0.71x median) pass.
+    ok_durs = [3.4, 3.2, 3.6, 3.5, 5.0]
+    assert detect_batch_split_anomalies(texts, ok_durs) == []
+
+    # Merged beat (8.12s -> ~0.41x median, reproducing 2026-12-31 beat_15) is flagged.
+    bad_durs = [8.12, 3.39, 3.42, 3.57, 3.45]
+    anomalies = detect_batch_split_anomalies(texts, bad_durs)
+    assert [idx for idx, _ in anomalies] == [0]
+    assert "ratio=" in anomalies[0][1]
+
+    # Too-fast truncated beat (>1.65x median) is also flagged.
+    fast_durs = [1.5, 3.3, 3.6, 3.5, 3.5]
+    assert [idx for idx, _ in detect_batch_split_anomalies(texts, fast_durs)] == [0]
+
+
+def test_generate_tts_auto_recovers_corrupted_batch_split_via_bisection(
+    tmp_path: Path,
+) -> None:
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+    beat_texts = [
+        "Is commission ko 850 Lok Sabha aur 6100 seats delimit karni hain ok.",
+        "Commission ko women ke liye reserved seats ki pehchan karni hogi.",
+        "Congress ne purane commissions ke samay ka hawala dete hue sawal uthaye.",
+        "Jairam Ramesh ne kaha ki commission faislon par mohar lagane wala hai.",
+        "Centre ne Maharashtra aur Karnataka ke liye drought relief approve kiya.",
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 31),
+        approved=True,
+        style_preset="briefing_16x9",
+        language_mode="hinglish_audio_en_text",
+        voice="Puck",
+        episode_title="TTS Bisection Recovery Test",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Test Story",
+                source_name="The Hindu",
+                url="https://example.com/s1",
+            )
+        ],
+        beats=[
+            ScriptBeat(
+                beat_id=f"beat_{i:02d}",
+                story_id="s1",
+                section="story",
+                chapter_title="Test",
+                narration=text,
+                tts_text=text,
+                on_screen_text=f"Beat {i}",
+                visual_type="headline_card",
+                visual_query="parliament",
+                on_screen_source="Source: The Hindu",
+                source_url="https://example.com/s1",
+                motion="static",
+            )
+            for i, text in enumerate(beat_texts)
+        ],
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    rate = 24000
+
+    def _make_batch_wav(durs: list[float]) -> bytes:
+        pcm = array("h")
+        for idx, dur in enumerate(durs):
+            if idx > 0:
+                pcm.extend(_silence_samples(0.4, rate=rate))
+            pcm.extend(_tone_samples(dur, rate=rate))
+        return _pcm_to_wav_bytes(pcm, rate)
+
+    calls: list[int] = []
+
+    def _flaky_synth(
+        text: str, _voice_id: str, _is_custom: bool, _cfg: AppConfig
+    ) -> tuple[bytes, str]:
+        parts = [p.strip() for p in text.split(_BATCH_PAUSE_MARKER.strip())]
+        calls.append(len(parts))
+        if len(parts) == 5:
+            # First full batch mimics 2026-12-31: beat_00 absorbs beat_01 (8.0s).
+            return _make_batch_wav([8.0, 3.2, 3.2, 3.2, 3.2]), "gemini-3.8-flash-tts"
+        return _make_batch_wav([3.4] * len(parts)), "gemini-3.8-flash-tts"
+
+    report, _ = generate_tts_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        synthesizer=_flaky_synth,
+    )
+    # Full 5-beat batch failed -> bisected into 2 + 3 beats.
+    assert calls == [5, 2, 3]
+    assert all(b.duration_sec < 4.5 for b in report.beats)
+    cache_data = (ep_dir / "audio" / "tts_cache.json").read_text(encoding="utf-8")
+    assert all(f'"beat_{i:02d}"' in cache_data for i in range(5))
+
+    # When recovery budget is 0, anomalous beats are NOT poisoned into tts_cache.json.
+    ep_dir_nobudget = tmp_path / "output" / "2026-12-30"
+    ep_dir_nobudget.mkdir(parents=True)
+    script_path_nb = ep_dir_nobudget / "script.json"
+    script_path_nb.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+    calls.clear()
+    generate_tts_for_episode(
+        script_path_nb,
+        cfg,
+        output_dir=ep_dir_nobudget,
+        max_split_recovery_calls=0,
+        synthesizer=_flaky_synth,
+    )
+    assert calls == [5]
+    cache_nb = (ep_dir_nobudget / "audio" / "tts_cache.json").read_text(
+        encoding="utf-8"
+    )
+    assert cache_nb.strip() == "{}"

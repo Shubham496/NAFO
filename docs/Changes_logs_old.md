@@ -5,6 +5,23 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 107] - 2026-12-29 (Phase 11 Task 11.6: YouTube Upload Safety — `F12`, `F13` & Task 11.10 Roadmap)
+- **Feature Added / Modified**:
+  - Updated [`src/uploader.py`](src/uploader.py):
+    - **`F12`**: Added `_read_existing_video_id()` and `force: bool = False` / `--force` CLI flag; `upload_episode_to_youtube()` now aborts before QA/OAuth/upload if `upload_result.json` already contains a real `video_id` (or fails to parse), while allowing legacy `DRY_RUN` receipts to be replaced and recording a warning when `force=True` overrides an existing receipt.
+    - **`F13`**: Added `_DRY_RUN_RECEIPT_FILENAME = "upload_result.dry_run.json"` so `--dry-run` no longer overwrites a real `upload_result.json`.
+  - Added `test_upload_episode_f12_and_f13_guard_existing_receipt` and `test_upload_episode_f12_allows_legacy_dry_run_receipt_and_blocks_corrupt` (plus dry-run filename assertions) in [`tests/test_uploader.py`](tests/test_uploader.py).
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md): checked off **Task 11.6** and added **Task 11.10 (P2 — Modularity & Hygiene)** tracking `src/meta_uploader.py` touch-to-split, guarded failure-path `save_queue()`, `social_queue.dry_run.json` dry-run parity, and deprecated `hi_audio_en_text` fixture cleanup in `tests/test_uploader.py`.
+  - Archived `[Entry 92]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/uploader.py`, `tests/test_uploader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `upload_episode_to_youtube()` adds `force: bool = False` (CLI `--force`); `--dry-run` writes `upload_result.dry_run.json` instead of `upload_result.json`.
+- **Bugs Fixed**:
+  - `F12`: Re-running YouTube upload on an already-uploaded episode previously uploaded a duplicate video without warning.
+  - `F13`: Running `--dry-run` previously overwrote a real `upload_result.json` receipt with `video_id="DRY_RUN"`.
+- **Breaking Changes**: None (legacy `DRY_RUN` receipts remain replaceable; re-uploading over a real `video_id` now requires explicit `--force`).
+
+---
+
 ## [Entry 106] - 2026-12-29 (Phase 11 Task 11.3: Idempotent Scheduling — `F6`, `F14`, `F15`)
 - **Feature Added / Modified**:
   - Updated [`src/meta_uploader.py`](src/meta_uploader.py):

@@ -62,3 +62,17 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [ ] **Task 12.5 (P2 — Add Official PIB `GODL-India` Same-Day Photo Source)** (`src/visuals/`, `tests/test_visuals.py`):
   - Add an opt-in **PIB India** photo fetcher (`pib.gov.in` RSS `ModId=6&Lang=1&Regid=3` using a `TubeProject/0.1` `User-Agent`; note `WIKIMEDIA_USER_AGENT` hit HTTP `403` from `www.pib.gov.in`) strictly for **same-day Indian government/minister** beats under **GODL-India** attribution.
   - Filter out infographics, stamps, embedded third-party/non-GODL images, portrait crops, and low-res files (`< 600px` wide); match strictly by press-release topic/named minister (benchmark returned real same-day *Ashwini Vaishnaw* portrait + snowy military rescue photo).
+- [ ] **Task 12.6 (P2 — Modularize Files >500 Lines, Rule 23 Touch-to-Split)** *(17 `src/` + 9 `tests/` files; split one module per slice on a dedicated branch, preserving `__init__.py` re-exports & `__main__.py`)*:
+  - [ ] **12.6a (`src/` ≥1,000 lines — split first)**:
+    - [ ] `src/gather.py` (`1,185` lines) → `src/gather/` package (feeds/HTTP, trends, clustering/ranking, dedup, CLI)
+    - [ ] `src/social_export.py` (`1,028` lines) → `src/social_export/` package (cards/carousel, shorts render, CLI)
+    - [ ] `src/qa.py` (`1,007` lines) → `src/qa/` package (media/audio checks, citations/numeric consistency, report/CLI)
+  - [ ] **12.6b (`src/` 600–999 lines — split next)**:
+    - [ ] `src/cards.py` (`942` lines)
+    - [ ] `src/visuals/resolver.py` (`753` lines) *(split ahead of/with Tasks 12.3–12.4)*
+    - [ ] `src/visuals/relevance.py` (`637` lines) *(split ahead of/with Task 12.3)*
+    - [ ] `src/thumbnail.py` (`630` lines)
+  - [ ] **12.6c (`src/` 501–599 lines — trim/split on touch)**:
+    - [ ] `src/assembler/overlays.py` (`567`), `src/visual_qa.py` (`566`), `src/visuals/providers.py` (`553`), `src/assembler/render.py` (`551`), `src/stock_catalog.py` (`536`), `src/pipeline/__init__.py` (`528`), `src/meta_uploader/queue.py` (`521`), `src/uploader.py` (`516`), `src/schemas.py` (`514`), `src/tts/splitting.py` (`505`)
+  - [ ] **12.6d (`tests/` >1,000 lines — split on touch)**:
+    - [ ] `tests/test_visuals.py` (`1,893`), `tests/test_meta_uploader.py` (`1,573`), `tests/test_scriptwriter.py` (`1,162`), `tests/test_assembler.py` (`1,022`) *(550–976 range: `test_gather.py` `976`, `test_pipeline.py` `921`, `test_tts.py` `661`, `test_social_export.py` `599`, `test_qa.py` `550`)*

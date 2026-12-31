@@ -29,7 +29,7 @@
 3. **Do not read `docs/Changes_logs_old.md` unless historical context is required**: Only consult the archive when debugging legacy decisions or tracing older implementations.
 4. **Inspect actual files before assuming**: Verify existing function signatures, config keys, and schema definitions directly; never guess from memory.
 5. **Check Git status before modifying anything**: Run `git status` at the start of a coding session (once git is initialized) to verify a clean working tree.
-6. **Execute work in bounded, incremental slices (Max 1–2 subtasks per turn)**: When working through `docs/ROADMAP.md`, implement only **1 or 2 cohesive subtasks**, verify them, update tracking/changelogs, and stop for review.
+6. **Execute work in bounded, incremental slices (Max 1–2 subtasks per turn)**: When working through `docs/ROADMAP.md`, implement only **1 or 2 cohesive subtasks**, verify them, update tracking/changelogs, and stop for review. **Every task and subtask added to `docs/ROADMAP.md` must include a priority indicator (`P0`, `P1`, `P2`, `P3`, etc.).**
 7. **Keep pipeline stages decoupled**: Respect stage boundaries (`gather` -> `script` -> `tts` -> `visuals` -> `render` -> `qa/upload`) via explicit JSON manifests in `output/YYYY-MM-DD/`.
 8. **Avoid unnecessary refactoring**: Do not rename working modules or alter stable manifest schemas unless explicitly requested.
 9. **Never delete working functionality without approval**: Preserve working stages, configs, and test coverage.

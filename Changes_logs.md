@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 123] - 2026-12-31 (Roadmap Priority Tags `P0`–`P3` Rule & Normalization)
+- **Feature Added / Modified**:
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) with a **Priority Legend** (`P0`–`P3`) and added explicit priority tags (`P0`, `P1`, `P2`, `P3`) to every task and subtask across Phases 11 and 12 (including upgrading **Task 11.17** from `P2` to `P3` to match its low-priority items `F21`–`F23`).
+  - Updated [`AGENTS.md`](AGENTS.md) Golden Rule 6 to require a priority indicator (`P0`, `P1`, `P2`, `P3`, etc.) on every task and subtask in `docs/ROADMAP.md`.
+  - Archived `[Entry 108]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `AGENTS.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Documentation/governance update only (no code or schema changes).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 122] - 2026-12-31 (Phase 12 Task 12.6: Roadmap Subtasks for Files >500 Lines)
 - **Feature Added / Modified**:
   - Audited all Python files in `src/` and `tests/` exceeding the 500-line soft cap (`AGENTS.md` Rule 23): found **17 `src/` files** (`3` ≥1,000 lines: `gather.py`, `social_export.py`, `qa.py`; `4` in 600–999; `10` in 501–599) and **9 `tests/` files** (`4` ≥1,000 lines: `test_visuals.py`, `test_meta_uploader.py`, `test_scriptwriter.py`, `test_assembler.py`).
@@ -235,23 +247,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 108] - 2026-12-29 (Phase 11 Task 11.10: Split `src/meta_uploader.py` into Package)
-- **Feature Added / Modified**:
-  - Split monolithic `src/meta_uploader.py` (`1,147` lines) into a cohesive [`src/meta_uploader/`](src/meta_uploader/__init__.py) package per `AGENTS.md` Rule 23 (zero behavioral changes):
-    - `models.py` (`211` lines): Pydantic schemas, constants, timezone/redaction helpers, and env config loaders.
-    - `r2.py` (`181` lines): AWS SigV4 signer, `R2Client`, and `stage_ig_media_to_r2()`.
-    - `graph.py` (`215` lines): Facebook carousel/Reel scheduling and Instagram container polling/publishing.
-    - `queue.py` (`454` lines): `build_social_queue()`, `prune_queue_and_r2()`, `publish_due_items()`, and `schedule_social_items()`.
-    - `cli.py` (`145` lines): CLI parser and `main()`.
-    - `__init__.py` (`87` lines) re-exporting all public/helper symbols and `__main__.py` (`8` lines) keeping `python -m src.meta_uploader` compatible (including `.github/workflows/social_publish.yml`).
-  - Updated [`GUIDE.md`](GUIDE.md), [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md) (Task 11.10 split sub-item `[x]`; noted `tests/test_uploader.py` now emits 6 deprecation warnings).
-  - Archived `[Entry 93]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader.py` (deleted), `src/meta_uploader/{__init__,__main__,models,r2,graph,queue,cli}.py`, `GUIDE.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Module layout refactored from single file to package; all imports and CLI entrypoints remain backwards-compatible.
-- **Bugs Fixed**: None (pure modularity refactor ahead of Tasks 11.4 and 11.5).
-- **Breaking Changes**: None.
 
----
 
 
 

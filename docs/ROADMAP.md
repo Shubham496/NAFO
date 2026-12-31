@@ -4,6 +4,8 @@ Execute **1–2 subtasks per turn** following [`AGENTS.md`](../AGENTS.md) and `.
 Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs.md`](../Changes_logs.md).
 
 > Completed **Phases 0–10**, **Structure Fixes (Phases A–G)**, and completed **Phase 11** tasks (`11.1`–`11.7`, `11.11`–`11.14`, plus the `src/meta_uploader/` split in `11.10`) were removed to keep this file compact; full history lives in git log and [`docs/Changes_logs_old.md`](Changes_logs_old.md).
+>
+> **Priority Legend** *(required on every task and subtask)*: **`P0`** = Critical / merge blocker (`dev` cannot merge to `main` while any `P0` is `[ ]`) · **`P1`** = High / reliability & safety · **`P2`** = Medium / quality, speed & modularity · **`P3`** = Low / hygiene, polish & touch-to-split.
 
 ---
 
@@ -12,32 +14,32 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 > Source: verified against `dev` (`NAFO code review findings – Findings.md`, updated `2026-12-30`). Completed items (`11.1`–`11.7`, `11.11`–`11.14`) were cleared above.
 
 - [ ] **Task 11.8 (P2 — Credits Truncation & Resume: `F16`, `F17`)**:
-  - **`F17` (Medium)**: Ensure `description[:5000]` truncation in `build_video_insert_body()` (`src/uploader.py`) cannot drop source credits (check length in `src/qa.py` and/or trim summary instead of sources).
-  - **`F16` (Low)**: Emit `--stage upload` in `format_failure_next_step()` (`src/run_state.py`) for upload failures, and make `resume_from == "auto"` (`src/pipeline/__init__.py`) rerun every stage after the earliest stale stage (including `tts`/`visuals` after `script`).
+  - **`F17` (P2 — Medium)**: Ensure `description[:5000]` truncation in `build_video_insert_body()` (`src/uploader.py`) cannot drop source credits (check length in `src/qa.py` and/or trim summary instead of sources).
+  - **`F16` (P3 — Low)**: Emit `--stage upload` in `format_failure_next_step()` (`src/run_state.py`) for upload failures, and make `resume_from == "auto"` (`src/pipeline/__init__.py`) rerun every stage after the earliest stale stage (including `tts`/`visuals` after `script`).
 - [ ] **Task 11.9 (P2 — Fact, Vision & Licence QA: `F18`, `F19`, `F20`)**:
-  - **`F18` (Medium)**: Flag numbers in narration/stat cards missing from the source article text in `verify_script_grounding()` (`src/scriptwriter/review.py`) / `src/qa.py` and surface them at script approval.
-  - **`F19` (Low)**: Treat missing `GEMINI_API_KEY` as Vision QA unavailable (`vision_qa_unavailable_count` + warning / fail-closed policy) instead of silently passing pixel heuristics (`src/visual_qa.py`, `src/visuals/resolver.py`).
-  - **`F20` (Low)**: Enforce allowed `va.provider` and non-empty `va.license` checks in `check_source_citations()` (`src/qa.py`).
+  - **`F18` (P2 — Medium)**: Flag numbers in narration/stat cards missing from the source article text in `verify_script_grounding()` (`src/scriptwriter/review.py`) / `src/qa.py` and surface them at script approval.
+  - **`F19` (P3 — Low)**: Treat missing `GEMINI_API_KEY` as Vision QA unavailable (`vision_qa_unavailable_count` + warning / fail-closed policy) instead of silently passing pixel heuristics (`src/visual_qa.py`, `src/visuals/resolver.py`).
+  - **`F20` (P3 — Low)**: Enforce allowed `va.provider` and non-empty `va.license` checks in `check_source_citations()` (`src/qa.py`).
 - [ ] **Task 11.10 (P2 — Modularity & Hygiene)**: Follow-ups discovered during Phase 11 slices.
-  - [ ] Guard `r2.save_queue()` in `publish_due_items()`'s failure `except` branch so an R2 outage does not abort remaining items or cleanup.
-  - [ ] Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
-  - [ ] Replace deprecated `hi_audio_en_text` fixture strings in `tests/test_uploader.py` with `hinglish_audio_en_text` (removes 6 deprecation warnings).
+  - [ ] **(P2)** Guard `r2.save_queue()` in `publish_due_items()`'s failure `except` branch so an R2 outage does not abort remaining items or cleanup.
+  - [ ] **(P2)** Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
+  - [ ] **(P3)** Replace deprecated `hi_audio_en_text` fixture strings in `tests/test_uploader.py` with `hinglish_audio_en_text` (removes 6 deprecation warnings).
 - [ ] **Task 11.15 (P1 — Validation & Metadata Safety: `F29`, `F30`, `F31`)** (`src/scriptwriter/validation.py`):
-  - **`F29` (Medium)**: Add deterministic fallbacks for blank `outro_on_screen` (fixed outro text) and blank `visual_query` (chapter title) instead of failing the whole script run.
-  - **`F30` (Medium)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()`.
-  - **`F31` (Low)**: Require ≥2 distinct Hinglish function-word markers (preventing false passes on a single word like `par`) and reject Devanagari characters in on-screen text fields.
+  - **`F29` (P1 — Medium)**: Add deterministic fallbacks for blank `outro_on_screen` (fixed outro text) and blank `visual_query` (chapter title) instead of failing the whole script run.
+  - **`F30` (P2 — Medium)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()`.
+  - **`F31` (P3 — Low)**: Require ≥2 distinct Hinglish function-word markers (preventing false passes on a single word like `par`) and reject Devanagari characters in on-screen text fields.
 - [ ] **Task 11.16 (P2 — Pacing, Pronunciation & Hook Check: `F32`, `F33`, `F34`)** (`src/scriptwriter/prompts.py`, `src/scriptwriter/validation.py`, `config/pronunciation.json`):
-  - **`F32` (Medium)**: Derive prompt word targets from the actual story/chunk count and `min/max_beats_per_story × beat word bounds` so single-batch, 3-story chunk, and 10-story prompts do not contradict each other.
-  - **`F33` (Low)**: Allow digit-adjacent units/currency (`500MW`, `100km`, `Rs500`) in `normalize_pronunciation()` and add `"Rs."` to `config/pronunciation.json` so `"Rs. 500"` no longer becomes `"rupees. 500"`.
-  - **`F34` (Low)**: Call `check_reel_hook_words()` during `assemble_episode_script()` and warn or shorten opening headlines exceeding 10 words.
-- [ ] **Task 11.17 (P2 — Config & Schema Hardening: `F21`, `F22`, `F23`)** (`src/config_loader.py`, `src/schemas.py`):
-  - **`F21` (Low)**: Wire in or remove the 9 unused config/env settings (`tts_retry_max`, `tts_retry_backoff_sec`, `caption_style`, `max_beats_per_short`, `reuse_cooldown_days`, `gather_time`, `CHANNEL_TIMEZONE`, `GATHER_TIME_LOCAL`, `PUBLISH_TIME_LOCAL`).
-  - **`F22` (Low)**: Resolve timezone during config load (rejecting typos like `Asia/Kolkatta`) and enforce `min_beats_per_story <= max_beats_per_story` and `test_min_beats_per_story <= test_max_beats_per_story`.
-  - **`F23` (Low)**: Reject duplicate `beat_id` values in `EpisodeScript`'s model validator.
+  - **`F32` (P2 — Medium)**: Derive prompt word targets from the actual story/chunk count and `min/max_beats_per_story × beat word bounds` so single-batch, 3-story chunk, and 10-story prompts do not contradict each other.
+  - **`F33` (P3 — Low)**: Allow digit-adjacent units/currency (`500MW`, `100km`, `Rs500`) in `normalize_pronunciation()` and add `"Rs."` to `config/pronunciation.json` so `"Rs. 500"` no longer becomes `"rupees. 500"`.
+  - **`F34` (P3 — Low)**: Call `check_reel_hook_words()` during `assemble_episode_script()` and warn or shorten opening headlines exceeding 10 words.
+- [ ] **Task 11.17 (P3 — Config & Schema Hardening: `F21`, `F22`, `F23`)** (`src/config_loader.py`, `src/schemas.py`):
+  - **`F21` (P3 — Low)**: Wire in or remove the 9 unused config/env settings (`tts_retry_max`, `tts_retry_backoff_sec`, `caption_style`, `max_beats_per_short`, `reuse_cooldown_days`, `gather_time`, `CHANNEL_TIMEZONE`, `GATHER_TIME_LOCAL`, `PUBLISH_TIME_LOCAL`).
+  - **`F22` (P3 — Low)**: Resolve timezone during config load (rejecting typos like `Asia/Kolkatta`) and enforce `min_beats_per_story <= max_beats_per_story` and `test_min_beats_per_story <= test_max_beats_per_story`.
+  - **`F23` (P3 — Low)**: Reject duplicate `beat_id` values in `EpisodeScript`'s model validator.
 - [ ] **Task 11.18 (P2 — `2026-12-30` Live-Run Follow-Up)** *(separate from `F1`–`F37`)*:
-  - Prevent Tier-2 trend items (celebrity/movie buzz, empty sports box scores, headline-only Google News redirects) from displacing Tier-1 full-text stories (`src/gather.py`, `config/sources.yaml`).
-  - Fix *Economic Times - Tech* full-text extraction pulling sidebar/related-article links instead of article body copy.
-  - Tighten/log single-beat Hinglish retry when Gemini emits Devanagari twice (observed on Story `516243c77e76` beat 3).
+  - **(P2)** Prevent Tier-2 trend items (celebrity/movie buzz, empty sports box scores, headline-only Google News redirects) from displacing Tier-1 full-text stories (`src/gather.py`, `config/sources.yaml`).
+  - **(P2)** Fix *Economic Times - Tech* full-text extraction pulling sidebar/related-article links instead of article body copy.
+  - **(P3)** Tighten/log single-beat Hinglish retry when Gemini emits Devanagari twice (observed on Story `516243c77e76` beat 3).
 
 ---
 
@@ -46,8 +48,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 > Benchmark basis (`output/india-image-benchmark/`, 10 Indian news topics × 2 landscape photos each): `unsplash` **16/20** (`8/10`), `openverse_flickr` **16/20** (`8/10`, hit anonymous `429` on topic #10), `pib` **8/8** latest same-day `GODL-India` RSS photos, `wikimedia_pd` **6/20** (`3/10`, strong on landmarks like New Parliament), `pixabay` **4/20** (download HTTP `429` + weak relevance), `pexels` **0/20** (HTTP `401 Unauthorized`).
 
 - [ ] **Task 12.1 (P0 — Fix Broken/Rate-Limited Existing Providers)** (`src/visuals/providers.py`, `src/visuals/resolver.py`, `.env`):
-  - [ ] Owner action (blocked — Pexels APIs currently unavailable): regenerate/fix `PEXELS_API_KEY` in `.env` (currently returns HTTP `401 Unauthorized` across all queries, leaving `0` `pexels` assets in `assets/stock/catalog.db`).
-  - [x] Code fix complete: fail fast and log a clear warning on HTTP `401` (add to per-run `skip_providers` and propagate across pooled prefetch beats), generalize single-provider fallback slot reservation, and run a bounded second download pass when HTTP `429` throttling skips a provider.
+  - [ ] **(P0)** Owner action (blocked — Pexels APIs currently unavailable): regenerate/fix `PEXELS_API_KEY` in `.env` (currently returns HTTP `401 Unauthorized` across all queries, leaving `0` `pexels` assets in `assets/stock/catalog.db`).
+  - [x] **(P0)** Code fix complete: fail fast and log a clear warning on HTTP `401` (add to per-run `skip_providers` and propagate across pooled prefetch beats), generalize single-provider fallback slot reservation, and run a bounded second download pass when HTTP `429` throttling skips a provider.
 - [ ] **Task 12.2 (P1 — Keep `unsplash` Primary & Localize India Visual Queries)** (`config/channel.yaml`, `src/scriptwriter/prompts.py`):
   - Keep `unsplash` as `primary_provider` for general B-roll (do **not** make `public_domain` global P1 — both `2026-12-31` PD-as-P1 tests degraded visual accuracy vs `unsplash`).
   - Localize `stock_query` generation for Indian stories (e.g., `"New Delhi Parliament"`, `"Mumbai skyline"`, `"Indian metro"`, `"Supreme Court of India"`) instead of generic prompts like `"government office building"` or `"voting ballot box"`.
@@ -63,16 +65,16 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - Add an opt-in **PIB India** photo fetcher (`pib.gov.in` RSS `ModId=6&Lang=1&Regid=3` using a `TubeProject/0.1` `User-Agent`; note `WIKIMEDIA_USER_AGENT` hit HTTP `403` from `www.pib.gov.in`) strictly for **same-day Indian government/minister** beats under **GODL-India** attribution.
   - Filter out infographics, stamps, embedded third-party/non-GODL images, portrait crops, and low-res files (`< 600px` wide); match strictly by press-release topic/named minister (benchmark returned real same-day *Ashwini Vaishnaw* portrait + snowy military rescue photo).
 - [ ] **Task 12.6 (P2 — Modularize Files >500 Lines, Rule 23 Touch-to-Split)** *(17 `src/` + 9 `tests/` files; split one module per slice on a dedicated branch, preserving `__init__.py` re-exports & `__main__.py`)*:
-  - [ ] **12.6a (`src/` ≥1,000 lines — split first)**:
-    - [ ] `src/gather.py` (`1,185` lines) → `src/gather/` package (feeds/HTTP, trends, clustering/ranking, dedup, CLI)
-    - [ ] `src/social_export.py` (`1,028` lines) → `src/social_export/` package (cards/carousel, shorts render, CLI)
-    - [ ] `src/qa.py` (`1,007` lines) → `src/qa/` package (media/audio checks, citations/numeric consistency, report/CLI)
-  - [ ] **12.6b (`src/` 600–999 lines — split next)**:
-    - [ ] `src/cards.py` (`942` lines)
-    - [ ] `src/visuals/resolver.py` (`753` lines) *(split ahead of/with Tasks 12.3–12.4)*
-    - [ ] `src/visuals/relevance.py` (`637` lines) *(split ahead of/with Task 12.3)*
-    - [ ] `src/thumbnail.py` (`630` lines)
-  - [ ] **12.6c (`src/` 501–599 lines — trim/split on touch)**:
-    - [ ] `src/assembler/overlays.py` (`567`), `src/visual_qa.py` (`566`), `src/visuals/providers.py` (`553`), `src/assembler/render.py` (`551`), `src/stock_catalog.py` (`536`), `src/pipeline/__init__.py` (`528`), `src/meta_uploader/queue.py` (`521`), `src/uploader.py` (`516`), `src/schemas.py` (`514`), `src/tts/splitting.py` (`505`)
-  - [ ] **12.6d (`tests/` >1,000 lines — split on touch)**:
-    - [ ] `tests/test_visuals.py` (`1,893`), `tests/test_meta_uploader.py` (`1,573`), `tests/test_scriptwriter.py` (`1,162`), `tests/test_assembler.py` (`1,022`) *(550–976 range: `test_gather.py` `976`, `test_pipeline.py` `921`, `test_tts.py` `661`, `test_social_export.py` `599`, `test_qa.py` `550`)*
+  - [ ] **12.6a (P2 — `src/` ≥1,000 lines, split first)**:
+    - [ ] **(P2)** `src/gather.py` (`1,185` lines) → `src/gather/` package (feeds/HTTP, trends, clustering/ranking, dedup, CLI)
+    - [ ] **(P2)** `src/social_export.py` (`1,028` lines) → `src/social_export/` package (cards/carousel, shorts render, CLI)
+    - [ ] **(P2)** `src/qa.py` (`1,007` lines) → `src/qa/` package (media/audio checks, citations/numeric consistency, report/CLI)
+  - [ ] **12.6b (P2 — `src/` 600–999 lines, split next)**:
+    - [ ] **(P2)** `src/cards.py` (`942` lines)
+    - [ ] **(P2)** `src/visuals/resolver.py` (`753` lines) *(split ahead of/with Tasks 12.3–12.4)*
+    - [ ] **(P2)** `src/visuals/relevance.py` (`637` lines) *(split ahead of/with Task 12.3)*
+    - [ ] **(P2)** `src/thumbnail.py` (`630` lines)
+  - [ ] **12.6c (P3 — `src/` 501–599 lines, trim/split on touch)**:
+    - [ ] **(P3)** `src/assembler/overlays.py` (`567`), `src/visual_qa.py` (`566`), `src/visuals/providers.py` (`553`), `src/assembler/render.py` (`551`), `src/stock_catalog.py` (`536`), `src/pipeline/__init__.py` (`528`), `src/meta_uploader/queue.py` (`521`), `src/uploader.py` (`516`), `src/schemas.py` (`514`), `src/tts/splitting.py` (`505`)
+  - [ ] **12.6d (P3 — `tests/` >1,000 lines, split on touch)**:
+    - [ ] **(P3)** `tests/test_visuals.py` (`1,893`), `tests/test_meta_uploader.py` (`1,573`), `tests/test_scriptwriter.py` (`1,162`), `tests/test_assembler.py` (`1,022`) *(550–976 range: `test_gather.py` `976`, `test_pipeline.py` `921`, `test_tts.py` `661`, `test_social_export.py` `599`, `test_qa.py` `550`)*

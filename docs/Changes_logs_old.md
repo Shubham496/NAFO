@@ -5,6 +5,22 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 114] - 2026-12-30 (Phase 11 Task 11.12: Interactive Review Safety — `F36`, `F37`)
+- **Feature Added / Modified**:
+  - Updated [`src/scriptwriter/review.py`](src/scriptwriter/review.py):
+    - **`F36`**: Validated inline narration edits with `check_hinglish_narration()` inside `_apply_beat_edit()` (re-prompting on Devanagari/pure-English/empty input in `hinglish_audio_en_text` mode) and re-checked all beats before saving `approved=True` on interactive `[a]pprove` in `approve_script()`.
+    - **`F37`**: Returned `bool` change flags from `_apply_beat_edit()` and `_edit_english_and_stat_fields()`, tracked `has_unsaved_edits` in `approve_script()`, and prompted `You have unsaved edits. Discard and quit? [y/N]:` before discarding on `[q]uit`.
+  - Added `test_interactive_review_f36_and_f37_hinglish_and_unsaved_quit` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py).
+  - Checked off **Task 11.12** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 99]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/scriptwriter/review.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `_apply_beat_edit()` and `_edit_english_and_stat_fields()` now return `bool` indicating whether fields changed; interactive review validates Hinglish on edits/approval and confirms discard on `[q]uit`.
+- **Bugs Fixed**:
+  - `F36`: Inline narration edits previously bypassed `check_hinglish_narration()`, allowing Devanagari or pure-English text into `script.json` during manual review.
+  - `F37`: Entering `[q]uit` in `approve_script()` silently discarded pending inline edits without warning.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 113] - 2026-12-30 (Phase 11 Task 11.7: Human Gate #2 Video-Review Gate — `F9`)
 - **Feature Added / Modified**:
   - Added [`src/video_review.py`](src/video_review.py) (`VideoReviewSignOff` Pydantic model, `compute_file_sha256()`, `require_passing_qa_report()`, `require_video_review_signoff()`, `record_video_review()`, and CLI `python -m src.video_review --approve|--reject|--check`) to persist and verify Human Gate #2 sign-off at `output/YYYY-MM-DD/video_review.json` bound to `final.mp4` SHA-256.

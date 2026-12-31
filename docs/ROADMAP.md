@@ -79,3 +79,13 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
     - [ ] **(P3)** `src/assembler/overlays.py` (`567`), `src/visual_qa.py` (`566`), `src/visuals/providers.py` (`553`), `src/assembler/render.py` (`551`), `src/stock_catalog.py` (`536`), `src/pipeline/__init__.py` (`528`), `src/meta_uploader/queue.py` (`521`), `src/uploader.py` (`516`), `src/schemas.py` (`514`), `src/tts/splitting.py` (`505`)
   - [ ] **12.6d (P3 — `tests/` >1,000 lines, split on touch)**:
     - [ ] **(P3)** `tests/test_visuals.py` (`1,893`), `tests/test_meta_uploader.py` (`1,573`), `tests/test_scriptwriter.py` (`1,162`), `tests/test_assembler.py` (`1,022`) *(550–976 range: `test_gather.py` `976`, `test_pipeline.py` `921`, `test_tts.py` `661`, `test_social_export.py` `599`, `test_qa.py` `550`)*
+
+---
+
+## Phase 13: Social Publisher Auth & Error Observability
+
+- [ ] **Task 13.1 (P0 — Fix Instagram Scheduled Publisher `OAuthException` Code `190` & Log Graph API Error Bodies)** (`src/meta_uploader/graph.py`, `src/meta_uploader/queue.py`, `tests/test_meta_uploader.py`, `.env`, GitHub Actions secret):
+  - *Incident (`2026-12-31`)*: `Instagram Scheduled Publisher` failed on `graph.facebook.com/v22.0/***/media` with HTTP `400` (`OAuthException` code `190`: missing `pages_read_engagement` / `pages_manage_metadata` / `pages_read_user_content` / `pages_manage_ads` / `pages_show_list` / `pages_messaging` permission to impersonate the Page). R2 media returned HTTP `200` and only `13` posts were published in the last 24h; all failures since `12:30 UTC` stem from this token/permission issue.
+  - [ ] **(P0)** Owner action: regenerate `META_PAGE_ACCESS_TOKEN` with required Page & Instagram permissions (`pages_show_list`, `pages_read_engagement`, `instagram_basic`, `instagram_content_publish`) and update both local `.env` and GitHub Actions secret `META_PAGE_ACCESS_TOKEN` on `Shubham496/NAFO`.
+  - [ ] **(P0)** Code fix: include redacted Meta Graph API JSON error response body (`exc.response.text`) when raising/logging `httpx.HTTPStatusError` in `src/meta_uploader/graph.py` / `src/meta_uploader/queue.py` (with regression test in `tests/test_meta_uploader.py`) so future failures never hide behind generic `400 Bad Request`.
+  - [ ] **(P0)** Recovery: once the refreshed token is verified read-only (`GET /content_publishing_limit`), reset the 7 failed `2026-12-31` items on R2 (`carousel-6ab29b8ffef4`, `reel-d4ee86c138c6`, `carousel-d4ee86c138c6`, `reel-4cde75a1bd59`, `carousel-4cde75a1bd59`, `reel-b8248b618db0`, `carousel-b8248b618db0`) back to `queued` and verify GitHub Actions publishes cleanly.

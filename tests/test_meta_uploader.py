@@ -1536,3 +1536,38 @@ def test_f9_schedule_requires_qa_and_video_review_signoff(
         ]
     )
     assert rc == 0
+
+
+def test_r2_get_bytes_requests_identity_and_normalizes_weak_etag() -> None:
+    """R2 gzip responses emit weak W/ ETags that always 412 on conditional PUT."""
+    seen_accept_encoding: list[str] = []
+    seen_if_match: list[str] = []
+    queue = SocialQueue(updated_at_utc="2026-12-31T00:00:00+00:00", items=[])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            seen_accept_encoding.append(request.headers.get("Accept-Encoding", ""))
+            return httpx.Response(
+                200,
+                content=queue.model_dump_json().encode("utf-8"),
+                headers={"ETag": 'W/"abc123"'},
+            )
+        if request.method == "PUT":
+            seen_if_match.append(request.headers.get("If-Match", ""))
+            return httpx.Response(200, headers={"ETag": '"def456"'})
+        return httpx.Response(405)
+
+    r2 = R2Client(
+        R2Config(
+            endpoint_url="https://acct.r2.cloudflarestorage.com",
+            access_key_id="AK",
+            secret_access_key="SK",
+            bucket_name="my-bucket",
+            public_base_url="https://cdn.example.com",
+        ),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    loaded = r2.load_queue()
+    r2.save_queue(loaded)
+    assert seen_accept_encoding == ["identity"]
+    assert seen_if_match == ['"abc123"']

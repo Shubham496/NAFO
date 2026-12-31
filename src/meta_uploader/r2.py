@@ -222,11 +222,16 @@ class R2Client:
             secret_access_key=self.config.secret_access_key,
             region=self.config.region,
         )
+        # Request uncompressed body so Cloudflare R2 returns a strong ETag
+        # (gzip responses return weak W/"..." ETags that always 412 on If-Match).
+        headers["Accept-Encoding"] = "identity"
         resp = self._client.get(url, headers=headers)
         if resp.status_code == 404:
             return None, None
         resp.raise_for_status()
         etag = resp.headers.get("ETag") or resp.headers.get("etag")
+        if etag and etag.startswith("W/"):
+            etag = etag[2:].strip()
         return resp.content, etag
 
     def get_bytes(self, key: str) -> Optional[bytes]:

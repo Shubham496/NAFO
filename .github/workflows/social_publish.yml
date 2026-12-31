@@ -45,7 +45,7 @@ jobs:
           R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            python -m src.meta_uploader publish-due --dry-run
+            python -m src.meta_uploader publish-due --max-per-run 2 --dry-run
           else
-            python -m src.meta_uploader publish-due
+            python -m src.meta_uploader publish-due --max-per-run 2
           fi

@@ -6,6 +6,7 @@ import argparse
 from typing import Optional
 
 from src.config_loader import load_config
+from src.video_review import require_video_review_signoff
 
 from .models import (
     DEFAULT_FAILED_MEDIA_RETENTION_DAYS,
@@ -47,6 +48,11 @@ def _build_parser() -> argparse.ArgumentParser:
     sched.add_argument("--fb-only", action="store_true")
     sched.add_argument("--ig-only", action="store_true")
     sched.add_argument("--dry-run", action="store_true")
+    sched.add_argument(
+        "--allow-unreviewed",
+        action="store_true",
+        help="Skip qa_report.json and video_review.json gate (dev testing only).",
+    )
 
     pub = sub.add_parser(
         "publish-due",
@@ -98,9 +104,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 1 if failed else 0
 
     cfg = load_config()
-    export_path = (
-        cfg.project_root / "output" / args.date / "social" / "social_export.json"
-    )
+    episode_dir = cfg.project_root / "output" / args.date
+    if not args.allow_unreviewed:
+        require_video_review_signoff(episode_dir, require_qa_report=True)
+    export_path = episode_dir / "social" / "social_export.json"
     from src.social_export import SocialExportReport
 
     export = SocialExportReport.model_validate_json(
@@ -141,5 +148,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         do_fb=do_fb,
         do_ig=do_ig,
     )
-    print(f"Processed {len(queue.items)} items. Saved queue to {local_queue_path}")
-    return 0
+    fb_failed = sum(1 for it in queue.items if it.fb_status == "failed")
+    ig_failed = sum(1 for it in queue.items if it.ig_status == "failed")
+    print(
+        f"Processed {len(queue.items)} items "
+        f"(fb_failed={fb_failed}, ig_failed={ig_failed}). "
+        f"Saved queue to {local_queue_path}"
+    )
+    return 1 if (fb_failed or ig_failed) else 0

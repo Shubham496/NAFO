@@ -360,6 +360,24 @@ def test_export_episode_social_carousels_and_shorts_end_to_end(
     script.approved = True
     script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
 
+    # F9: approved script alone must be blocked without passing QA + video review.
+    with pytest.raises(PermissionError, match="qa_report.json"):
+        export_episode_social(script_path, cfg, output_dir=ep_dir)
+
+    from src.qa import PrePublishQaReport
+    from src.video_review import record_video_review
+
+    (ep_dir / "qa_report.json").write_text(
+        PrePublishQaReport(
+            run_date=date(2026, 12, 19), episode_dir=str(ep_dir), passed=True
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    with pytest.raises(PermissionError, match="video-review sign-off"):
+        export_episode_social(script_path, cfg, output_dir=ep_dir)
+
+    record_video_review(ep_dir, approve=True)
+
     report, report_path = export_episode_social(
         script_path,
         cfg,
@@ -538,6 +556,17 @@ def test_export_episode_social_story_ids_partial_and_merge(tmp_path: Path) -> No
         mp4.write_bytes(b"fake")
         srt.write_text("", encoding="utf-8")
         return m, mp4, srt
+
+    from src.qa import PrePublishQaReport
+    from src.video_review import record_video_review
+
+    (ep_dir / "qa_report.json").write_text(
+        PrePublishQaReport(
+            run_date=date(2026, 12, 27), episode_dir=str(ep_dir), passed=True
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    record_video_review(ep_dir, approve=True)
 
     full_report, _ = export_episode_social(
         script_path, cfg, output_dir=ep_dir, assemble_fn=_fake_assemble

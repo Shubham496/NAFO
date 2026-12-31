@@ -8,10 +8,12 @@ from typing import Callable, Optional
 from src.config_loader import PronunciationConfig
 from src.schemas import (
     EpisodeScript,
+    ScriptBeat,
     StoriesBundle,
 )
 from src.scriptwriter.models import _META_EXCLUSION_RE
 from src.scriptwriter.prompts import normalize_pronunciation
+from src.scriptwriter.validation import check_hinglish_narration
 
 
 def verify_script_grounding(
@@ -100,16 +102,29 @@ def _apply_beat_edit(
     pronunciation: Optional[PronunciationConfig],
     input_fn: Callable[[str], str],
     output_fn: Callable[[str], None],
-) -> None:
-    """Interactively edit one beat's narration/headline and re-run pronunciation."""
+) -> bool:
+    """Interactively edit one beat and return whether any field changed."""
     target = next((b for b in script.beats if b.beat_id == beat_id), None)
     if target is None:
         output_fn(f"Beat {beat_id!r} not found.")
-        return
+        return False
 
+    changed = False
     output_fn(f"Current narration: {target.narration}")
-    new_narration = input_fn("New narration (Enter to keep): ").strip()
+    while True:
+        new_narration = input_fn("New narration (Enter to keep): ").strip()
+        if not new_narration:
+            break
+        if script.language_mode == "hinglish_audio_en_text":
+            err = check_hinglish_narration(new_narration)
+            if err is not None:
+                output_fn(f"Invalid Hinglish narration: {err}. Please try again.")
+                continue
+        break
+    narration_changed = bool(new_narration) and new_narration != target.narration
     if new_narration:
+        if narration_changed:
+            changed = True
         target.narration = new_narration
         target.caption_text = new_narration
         if pronunciation is not None:
@@ -120,7 +135,70 @@ def _apply_beat_edit(
     output_fn(f"Current on-screen text: {target.on_screen_text or ''}")
     new_screen = input_fn("New on-screen text (Enter to keep): ").strip()
     if new_screen:
+        if new_screen != (target.on_screen_text or ""):
+            changed = True
         target.on_screen_text = new_screen
+
+    extra_changed = _edit_english_and_stat_fields(
+        target,
+        narration_changed=narration_changed,
+        input_fn=input_fn,
+        output_fn=output_fn,
+    )
+    return changed or extra_changed
+
+
+def _edit_english_and_stat_fields(
+    target: ScriptBeat,
+    *,
+    narration_changed: bool,
+    input_fn: Callable[[str], str],
+    output_fn: Callable[[str], None],
+) -> bool:
+    """Prompt for ``english_text`` and stat fields; return whether any changed."""
+    changed = False
+    if target.english_text and target.english_text.strip():
+        output_fn(f"Current english_text: {target.english_text}")
+        prompt = (
+            "New english_text (Enter to clear stale value): "
+            if narration_changed
+            else "New english_text (Enter to keep): "
+        )
+        new_english = input_fn(prompt).strip()
+        if new_english:
+            if new_english != target.english_text:
+                changed = True
+            target.english_text = new_english
+        elif narration_changed:
+            target.english_text = None
+            changed = True
+            output_fn("Cleared stale english_text because narration changed.")
+    elif narration_changed and target.english_text is not None:
+        target.english_text = None
+        changed = True
+
+    has_stats = target.visual_type == "stat_card" or any(
+        getattr(target, field) or (target.card and getattr(target.card, field))
+        for field in ("stat_value", "stat_label", "stat_note")
+    )
+    if not has_stats:
+        return changed
+
+    for field in ("stat_value", "stat_label", "stat_note"):
+        current_val = getattr(target, field)
+        if current_val is None and target.card is not None:
+            current_val = getattr(target.card, field)
+        output_fn(f"Current {field}: {current_val or ''}")
+        raw = input_fn(f"New {field} (Enter to keep, '-' to clear): ").strip()
+        if not raw:
+            continue
+        updated: Optional[str] = None if raw == "-" else raw
+        if updated != current_val:
+            changed = True
+        setattr(target, field, updated)
+        if target.card is not None:
+            setattr(target.card, field, updated)
+    return changed
 
 
 def approve_script(
@@ -164,6 +242,7 @@ def approve_script(
         return script
 
     output_fn(format_script_review_summary(script))
+    has_unsaved_edits = False
     while True:
         choice = input_fn(
             "\nAction: [a]pprove / [r]eject / [e <beat_id>] edit / [q]uit: "
@@ -175,6 +254,18 @@ def approve_script(
                 raise ValueError(
                     "Script failed fact-grounding check:\n- " + "\n- ".join(post_errors)
                 )
+            if script.language_mode == "hinglish_audio_en_text":
+                hinglish_errors = [
+                    f"Beat {b.beat_id!r}: {err}"
+                    for b in script.beats
+                    if (err := check_hinglish_narration(b.narration)) is not None
+                ]
+                if hinglish_errors:
+                    output_fn(
+                        "Cannot approve — Hinglish check failed:\n- "
+                        + "\n- ".join(hinglish_errors)
+                    )
+                    continue
             script.approved = True
             script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
             output_fn(f"Approved script saved -> {script_path}")
@@ -185,11 +276,21 @@ def approve_script(
             output_fn(f"Rejected script (approved=False) saved -> {script_path}")
             return script
         if lower in {"q", "quit"}:
+            if has_unsaved_edits:
+                confirm = (
+                    input_fn("You have unsaved edits. Discard and quit? [y/N]: ")
+                    .strip()
+                    .lower()
+                )
+                if confirm not in {"y", "yes"}:
+                    output_fn("Quit cancelled; edits kept in session.")
+                    continue
             output_fn("Exited review without changing approval status.")
             return script
         if lower.startswith("e "):
             beat_id = choice[2:].strip()
-            _apply_beat_edit(script, beat_id, pronunciation, input_fn, output_fn)
+            if _apply_beat_edit(script, beat_id, pronunciation, input_fn, output_fn):
+                has_unsaved_edits = True
             continue
         output_fn("Invalid choice. Enter a, r, e <beat_id>, or q.")
 

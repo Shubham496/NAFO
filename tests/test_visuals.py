@@ -1413,3 +1413,602 @@ def test_cross_beat_remote_prefetch_is_concurrent_skips_local_hits_and_determini
         ("beat_miss_a", "unsplash", "https://unsplash.com/p/a"),
         ("beat_miss_b", "unsplash", "https://unsplash.com/p/b"),
     ]
+
+
+def test_wikimedia_download_sends_user_agent_and_falls_back_when_pd_fails(
+    tmp_path: Path,
+) -> None:
+    """Wikimedia downloads send User-Agent and failed PD slots keep stock fallbacks."""
+    from src.visuals.providers import WIKIMEDIA_USER_AGENT
+
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "ep"
+    ep_dir.mkdir(parents=True)
+    stock_root = tmp_path / "stock"
+    beat = ScriptBeat(
+        beat_id="beat_pd",
+        story_id="s_pd",
+        section="story",
+        chapter_title="Parliament Building Update",
+        category="INDIA",
+        narration="New Delhi mein parliament session shuru hua.",
+        on_screen_text="Parliament Session Begins",
+        visual_type="stock_photo",
+        stock_query="parliament building india",
+        on_screen_source="Source: The Hindu",
+        source_url="https://example.com/parl",
+        motion="zoom_in",
+    )
+    script = EpisodeScript(
+        run_date=date(2026, 12, 31),
+        style_preset="briefing_16x9",
+        language_mode="hinglish_audio_en_text",
+        episode_title="Parliament Update",
+        approved=True,
+        stories_used=[
+            StorySourceRef(
+                story_id="s_pd",
+                title="Parliament Building Update",
+                source_name="The Hindu",
+                url="https://example.com/parl",
+            )
+        ],
+        beats=[beat],
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    pd_ua_headers: list[str] = []
+    fallback_bytes = _jpeg_bytes(1920, 1080)
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "commons.wikimedia.org/w/api.php" in url:
+            pages = {}
+            for i in range(6):
+                pages[str(900 + i)] = {
+                    "pageid": 900 + i,
+                    "title": f"File:Parliament Building New Delhi {i}.jpg",
+                    "imageinfo": [
+                        {
+                            "width": 1920,
+                            "height": 1280,
+                            "mime": "image/jpeg",
+                            "url": f"https://upload.wikimedia.org/test_{i}.jpg",
+                            "descriptionurl": (
+                                f"https://commons.wikimedia.org/wiki/File:P{i}.jpg"
+                            ),
+                            "extmetadata": {
+                                "LicenseShortName": {"value": "GODL-India"},
+                                "ImageDescription": {
+                                    "value": "Parliament Building in New Delhi"
+                                },
+                            },
+                        }
+                    ],
+                }
+            return httpx.Response(200, json={"query": {"pages": pages}})
+        if "upload.wikimedia.org" in url:
+            pd_ua_headers.append(request.headers.get("user-agent", ""))
+            return httpx.Response(403, text="blocked")
+        if "api.unsplash.com/search/photos" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": "u_parl_ok",
+                            "width": 1920,
+                            "height": 1080,
+                            "urls": {"full": "https://cdn.example.com/parl.jpg"},
+                            "links": {"html": "https://unsplash.com/p/parl"},
+                            "alt_description": "parliament building india",
+                        }
+                    ]
+                },
+            )
+        if url.endswith("/parl.jpg"):
+            return httpx.Response(200, content=fallback_bytes)
+        if "pixabay.com/api" in url:
+            return httpx.Response(200, json={"hits": []})
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+        max_workers=1,
+    )
+    assert pd_ua_headers and all(ua == WIKIMEDIA_USER_AGENT for ua in pd_ua_headers)
+    assert assets[0].provider == "unsplash"
+
+
+def test_public_domain_guards_reject_wrong_official_museum_and_foreign_bank() -> None:
+    """PD guards block wrong officials, museums, and foreign banks."""
+    res_minister = evaluate_candidate_relevance(
+        "minister speaking at press conference podium",
+        "press conference minister new delhi",
+        title=(
+            "The Union Home Minister Shri Shivraj Patil speaking at a "
+            "Press Conference in New Delhi, 2004.jpg"
+        ),
+        story_context="Ashwini Vaishnaw Presents New AI Platform",
+        is_public_domain=True,
+    )
+    assert not res_minister.eligible
+    assert "official/person mismatch" in res_minister.reason
+
+    res_us_official = evaluate_candidate_relevance(
+        "business people meeting office",
+        "meeting office business",
+        title=(
+            "Small Business Administrator Isabel Guzman participates in a meeting "
+            "at the White House.jpg"
+        ),
+        story_context="RBI Warns of Rising Bank Risks",
+        is_public_domain=True,
+    )
+    assert not res_us_official.eligible
+
+    res_foreign_bank = evaluate_candidate_relevance(
+        "modern bank building exterior",
+        "bank building exterior",
+        title="WesBanco Bank Building, Main Street, Frankfort, KY.jpg",
+        story_context="RBI Warns of Rising Bank Risks",
+        is_public_domain=True,
+    )
+    assert not res_foreign_bank.eligible
+
+    res_museum_vault = evaluate_candidate_relevance(
+        "vault door inside bank",
+        "bank vault door",
+        title="Jendela Brankas Museum De Javasche Bank.jpg",
+        story_context="RBI Bank Capital",
+        is_public_domain=True,
+    )
+    assert not res_museum_vault.eligible
+    assert "museum" in res_museum_vault.reason
+
+    res_museum_govt = evaluate_candidate_relevance(
+        "indian government building exterior facade",
+        "facade government building",
+        title="Facade - Government Museum - Mathura.JPG",
+        story_context="Appeal for Immediate Government Intervention",
+        is_public_domain=True,
+    )
+    assert not res_museum_govt.eligible
+    assert "museum" in res_museum_govt.reason
+
+    res_parliament = evaluate_candidate_relevance(
+        "parliament building india new delhi",
+        "parliament building new delhi india",
+        title="Glimpse of the new Parliament Building, in New Delhi.jpg",
+        story_context="PM Modi Asks Ministers To Explain Trade Deals",
+        is_public_domain=True,
+    )
+    assert res_parliament.eligible
+
+
+def test_pexels_401_fails_fast_warns_and_skips_for_rest_of_run(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 12.1: HTTP 401 from Pexels warns once and skips Pexels for the run."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "GEMINI_API_KEY=test-key\n"
+        "PIXABAY_API_KEY=pix-test-key\n"
+        "UNSPLASH_ACCESS_KEY=uns-test-key\n"
+        "PEXELS_API_KEY=bad-pexels-key\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(env_file=env_file)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="Metro Rail Launch",
+            category="INFRA",
+            narration="Nayi metro line aaj shuru hui hai yatriyon ke liye.",
+            on_screen_text="New Metro Line Opens",
+            visual_type="stock_photo",
+            visual_query="modern metro train station platform city",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/metro",
+        ),
+        ScriptBeat(
+            beat_id="beat_02",
+            story_id="s2",
+            section="story",
+            chapter_title="Solar Grid Upgrade",
+            category="ENERGY",
+            narration="Solar grid ki capacity aaj aur badh gayi hai.",
+            on_screen_text="Solar Grid Capacity Expands",
+            visual_type="stock_photo",
+            visual_query="solar panel farm power plant daylight",
+            on_screen_source="Source: Livemint",
+            source_url="https://example.com/solar",
+        ),
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 31),
+        approved=True,
+        style_preset="briefing_16x9",
+        episode_title="Infra Update",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Metro Launch",
+                source_name="The Hindu",
+                url="https://example.com/metro",
+            ),
+            StorySourceRef(
+                story_id="s2",
+                title="Solar Grid",
+                source_name="Livemint",
+                url="https://example.com/solar",
+            ),
+        ],
+        beats=beats,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    pexels_calls = 0
+    img_bytes = _jpeg_bytes(1920, 1080, (30, 110, 160))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        nonlocal pexels_calls
+        url = str(request.url)
+        if "api.pexels.com/v1/search" in url:
+            pexels_calls += 1
+            return httpx.Response(401, json={"error": "Unauthorized"})
+        if "pixabay.com/api" in url:
+            return httpx.Response(200, json={"hits": []})
+        if "api.unsplash.com/search/photos" in url:
+            if "metro" in url:
+                return httpx.Response(
+                    200,
+                    json={
+                        "results": [
+                            {
+                                "id": "u_metro_1",
+                                "width": 1920,
+                                "height": 1080,
+                                "urls": {"full": "https://cdn.example.com/metro.jpg"},
+                                "links": {"html": "https://unsplash.com/p/metro"},
+                                "alt_description": (
+                                    "modern metro train station platform"
+                                ),
+                            }
+                        ]
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": "u_solar_1",
+                            "width": 1920,
+                            "height": 1080,
+                            "urls": {"full": "https://cdn.example.com/solar.jpg"},
+                            "links": {"html": "https://unsplash.com/p/solar"},
+                            "alt_description": "solar panel farm power plant",
+                        }
+                    ]
+                },
+            )
+        if url.endswith(("/metro.jpg", "/solar.jpg")):
+            return httpx.Response(200, content=img_bytes)
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    with caplog.at_level("WARNING", logger="src.visuals.providers"):
+        assets, _, _ = resolve_visuals_for_episode(
+            script_path,
+            cfg,
+            output_dir=ep_dir,
+            stock_root=stock_root,
+            http_client=client,
+            enable_vision_qa=False,
+            max_workers=1,
+        )
+
+    assert pexels_calls == 1
+    assert [a.provider for a in assets] == ["unsplash", "unsplash"]
+    assert any("pexels" in r.message and "401" in r.message for r in caplog.records)
+
+
+def test_pixabay_download_429_preserves_fallback_slots_and_retries_next_provider(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 12.1: Pixabay 429 download throttling never strands fallback providers."""
+    cfg = _isolated_cfg(tmp_path)
+    cfg = cfg.model_copy(
+        update={
+            "channel": cfg.channel.model_copy(
+                update={
+                    "visuals": cfg.channel.visuals.model_copy(
+                        update={
+                            "primary_provider": "pixabay",
+                            "fallback_provider": "unsplash",
+                        }
+                    )
+                }
+            )
+        }
+    )
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="story",
+            chapter_title="Highway Expansion",
+            category="INFRA",
+            narration="Naya highway corridor aaj shuru hua hai.",
+            on_screen_text="Highway Corridor Opens",
+            visual_type="stock_photo",
+            visual_query="highway road bridge traffic",
+            on_screen_source="Source: The Hindu",
+            source_url="https://example.com/hwy",
+        ),
+        ScriptBeat(
+            beat_id="beat_02",
+            story_id="s2",
+            section="story",
+            chapter_title="Port Freight Surge",
+            category="ECONOMY",
+            narration="Port freight volume is mahine record par raha.",
+            on_screen_text="Port Freight Hits Record",
+            visual_type="stock_photo",
+            visual_query="cargo port container ship cranes",
+            on_screen_source="Source: Livemint",
+            source_url="https://example.com/port",
+        ),
+    ]
+    script = EpisodeScript(
+        run_date=date(2026, 12, 31),
+        approved=True,
+        style_preset="briefing_16x9",
+        episode_title="Infra & Ports",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Highway Corridor",
+                source_name="The Hindu",
+                url="https://example.com/hwy",
+            ),
+            StorySourceRef(
+                story_id="s2",
+                title="Port Freight",
+                source_name="Livemint",
+                url="https://example.com/port",
+            ),
+        ],
+        beats=beats,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    pixabay_search_calls = 0
+    img_bytes = _jpeg_bytes(1920, 1080, (40, 120, 80))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        nonlocal pixabay_search_calls
+        url = str(request.url)
+        if "pixabay.com/api" in url:
+            pixabay_search_calls += 1
+            return httpx.Response(
+                200,
+                json={
+                    "hits": [
+                        {
+                            "id": 700 + i,
+                            "imageWidth": 1920,
+                            "imageHeight": 1080,
+                            "largeImageURL": f"https://cdn.pixabay.com/px_{i}.jpg",
+                            "pageURL": f"https://pixabay.com/photos/{700 + i}/",
+                            "tags": "highway road bridge traffic",
+                        }
+                        for i in range(4)
+                    ]
+                },
+            )
+        if "cdn.pixabay.com/px_" in url:
+            return httpx.Response(429, text="Too Many Requests")
+        if "api.unsplash.com/search/photos" in url:
+            if "highway" in url:
+                return httpx.Response(
+                    200,
+                    json={
+                        "results": [
+                            {
+                                "id": "u_bad_404",
+                                "width": 1920,
+                                "height": 1080,
+                                "urls": {"full": "https://cdn.example.com/hwy_404.jpg"},
+                                "links": {"html": "https://unsplash.com/p/hwy_bad"},
+                                "alt_description": "highway road bridge traffic",
+                            },
+                            {
+                                "id": "u_good_hwy",
+                                "width": 1920,
+                                "height": 1080,
+                                "urls": {"full": "https://cdn.example.com/hwy_ok.jpg"},
+                                "links": {"html": "https://unsplash.com/p/hwy_ok"},
+                                "alt_description": "highway road bridge",
+                            },
+                        ]
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": "u_good_port",
+                            "width": 1920,
+                            "height": 1080,
+                            "urls": {"full": "https://cdn.example.com/port_ok.jpg"},
+                            "links": {"html": "https://unsplash.com/p/port_ok"},
+                            "alt_description": "cargo port container ship cranes",
+                        }
+                    ]
+                },
+            )
+        if url.endswith("/hwy_404.jpg"):
+            return httpx.Response(404)
+        if url.endswith(("/hwy_ok.jpg", "/port_ok.jpg")):
+            return httpx.Response(200, content=img_bytes)
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    with caplog.at_level("WARNING", logger="src.visuals.resolver"):
+        assets, _, _ = resolve_visuals_for_episode(
+            script_path,
+            cfg,
+            output_dir=ep_dir,
+            stock_root=stock_root,
+            http_client=client,
+            enable_vision_qa=False,
+            max_workers=1,
+        )
+
+    assert [a.provider for a in assets] == ["unsplash", "unsplash"]
+    assert assets[0].source_url == "https://unsplash.com/p/hwy_ok"
+    assert pixabay_search_calls == 1
+    assert any("pixabay" in r.message and "429" in r.message for r in caplog.records)
+
+
+def test_low_priority_provider_sampled_last_even_with_higher_score(
+    tmp_path: Path,
+) -> None:
+    """Task 12.1: low_priority_providers (pexels) are ordered and sampled last."""
+    from src.visuals.providers import _provider_order
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "GEMINI_API_KEY=test-key\n"
+        "PIXABAY_API_KEY=pix-test-key\n"
+        "UNSPLASH_ACCESS_KEY=uns-test-key\n"
+        "PEXELS_API_KEY=pex-test-key\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(env_file=env_file)
+    cfg = cfg.model_copy(
+        update={
+            "channel": cfg.channel.model_copy(
+                update={
+                    "visuals": cfg.channel.visuals.model_copy(
+                        update={
+                            "primary_provider": "pexels",
+                            "fallback_provider": "unsplash",
+                            "low_priority_providers": ["pexels"],
+                        }
+                    )
+                }
+            )
+        }
+    )
+    assert _provider_order(cfg)[-1] == "pexels"
+
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+    beat = ScriptBeat(
+        beat_id="beat_01",
+        story_id="s1",
+        section="story",
+        chapter_title="Solar Grid",
+        category="ENERGY",
+        narration="Solar grid capacity is saal badh gayi hai.",
+        visual_type="stock_photo",
+        visual_query="solar power plant",
+        on_screen_text="Solar capacity rises",
+        on_screen_source="Source: Example News",
+        source_url="https://example.com/s1",
+    )
+    script = EpisodeScript(
+        run_date=date(2026, 12, 31),
+        approved=True,
+        style_preset="briefing_16x9",
+        episode_title="Solar Grid",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Solar Grid",
+                source_name="Example News",
+                url="https://example.com/s1",
+            )
+        ],
+        beats=[beat],
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+    img_bytes = _jpeg_bytes(1920, 1080, (40, 120, 80))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "pixabay.com/api/" in url:
+            return httpx.Response(200, json={"hits": []})
+        if "api.unsplash.com/search/photos" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {
+                            "id": "u_solar_ok",
+                            "width": 1920,
+                            "height": 1080,
+                            "urls": {"full": "https://cdn.example.com/u_ok.jpg"},
+                            "links": {"html": "https://unsplash.com/p/u_ok"},
+                            "alt_description": "solar power panels",
+                        }
+                    ]
+                },
+            )
+        if "api.pexels.com/v1/search" in url:
+            return httpx.Response(
+                200,
+                json={
+                    "photos": [
+                        {
+                            "id": 77,
+                            "width": 1920,
+                            "height": 1080,
+                            "src": {"large2x": "https://cdn.example.com/p_ok.jpg"},
+                            "url": "https://pexels.com/photo/77",
+                            "alt": "solar power plant panels array aerial grid",
+                        }
+                    ]
+                },
+            )
+        if url.endswith(("/u_ok.jpg", "/p_ok.jpg")):
+            return httpx.Response(200, content=img_bytes)
+        return httpx.Response(404)
+
+    client = httpx.Client(transport=httpx.MockTransport(_handler))
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=client,
+        enable_vision_qa=False,
+        max_workers=1,
+    )
+    assert [a.provider for a in assets] == ["unsplash"]
+    assert assets[0].source_url == "https://unsplash.com/p/u_ok"

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
-from typing import Callable, Literal, Optional
+from typing import Callable, Literal, Optional, TypeVar
 
 from google import genai
 from google.genai import types
@@ -31,6 +32,9 @@ from src.scriptwriter.validation import (
     build_episode_metadata,
     check_hinglish_narration,
 )
+
+logger = logging.getLogger(__name__)
+_SchemaT = TypeVar("_SchemaT", bound=BaseModel)
 
 
 def _is_transient_gemini_error(exc: Exception) -> bool:
@@ -62,11 +66,14 @@ def _scripting_model_chain(cfg: AppConfig) -> list[str]:
     return list(dict.fromkeys(m for m in candidates if m))
 
 
-def _call_gemini_structured(
+def _call_gemini_schema(
     prompt: str,
     cfg: AppConfig,
+    schema: type[_SchemaT],
+    *,
+    timeout_ms: int = 60_000,
     client: Optional[genai.Client] = None,
-) -> _LlmEpisodeDraft:
+) -> _SchemaT:
     """Invoke Gemini structured output with timeout and transient model fallback."""
     active_client = client
     if active_client is None:
@@ -74,7 +81,7 @@ def _call_gemini_structured(
         active_client = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(
-                timeout=60_000,
+                timeout=timeout_ms,
                 # Disable SDK internal retries so model_chain fallback triggers quickly.
                 retry_options=types.HttpRetryOptions(attempts=1),
             ),
@@ -91,13 +98,13 @@ def _call_gemini_structured(
                 config=types.GenerateContentConfig(
                     temperature=0.2,
                     response_mime_type="application/json",
-                    response_schema=_LlmEpisodeDraft,
+                    response_schema=schema,
                 ),
             )
             raw_text = (getattr(response, "text", None) or "").strip()
             if not raw_text:
                 raise ValueError("Gemini scriptwriter returned an empty response")
-            return _LlmEpisodeDraft.model_validate_json(raw_text)
+            return schema.model_validate_json(raw_text)
         except Exception as exc:
             last_exc = exc
             if idx + 1 < len(model_chain) and _is_transient_gemini_error(exc):
@@ -106,6 +113,17 @@ def _call_gemini_structured(
 
     assert last_exc is not None
     raise last_exc
+
+
+def _call_gemini_structured(
+    prompt: str,
+    cfg: AppConfig,
+    client: Optional[genai.Client] = None,
+) -> _LlmEpisodeDraft:
+    """Invoke Gemini structured output for an episode draft with model fallback."""
+    return _call_gemini_schema(
+        prompt, cfg, _LlmEpisodeDraft, timeout_ms=60_000, client=client
+    )
 
 
 def _draft_word_count(draft: _LlmEpisodeDraft) -> int:
@@ -126,6 +144,66 @@ def _needs_production_expansion(
     if _draft_word_count(draft) < min_total_words:
         return True
     return any(len(st.beats) < scripting.min_beats_per_story for st in draft.stories)
+
+
+class _LlmEpisodeMetaSummary(BaseModel):
+    """Lightweight title/description synthesis across all merged stories."""
+
+    episode_title: str = Field(
+        description="Concise YouTube briefing title covering the top stories."
+    )
+    youtube_description: str = Field(
+        description="2-3 sentence summary covering the full episode's key stories."
+    )
+
+
+def _synthesize_episode_metadata(
+    stories: list[StoryItem],
+    cfg: AppConfig,
+    *,
+    client: Optional[genai.Client] = None,
+) -> _LlmEpisodeMetaSummary:
+    """Synthesize episode title and description across all covered headlines."""
+    headlines = "\n".join(
+        f"- [{s.category.upper()}] {s.title} ({s.source_name})" for s in stories
+    )
+    prompt = (
+        "Write an English YouTube `episode_title` (<= 85 chars, plain text, no "
+        "angle brackets) and a 2-3 sentence English `youtube_description` covering "
+        "this full daily news briefing. Mention ONLY facts present in the headlines "
+        "below; do not invent numbers, quotes, or claims.\n\n"
+        f"Headlines covered:\n{headlines}"
+    )
+    return _call_gemini_schema(
+        prompt, cfg, _LlmEpisodeMetaSummary, timeout_ms=30_000, client=client
+    )
+
+
+def _retry_single_story_draft(
+    story: StoryItem,
+    cfg: AppConfig,
+    *,
+    words_guide: str,
+    client: Optional[genai.Client] = None,
+) -> Optional[_LlmEpisodeDraft]:
+    """Retry a single omitted story individually; return None if it still fails."""
+    scripting = cfg.channel.scripting
+    single_prompt = (
+        f"{build_scriptwriter_prompt([story], cfg, mode='production')}\n\n"
+        f"IMPORTANT: Return ONLY story_id `{story.id}` with "
+        f"{scripting.min_beats_per_story}-{scripting.max_beats_per_story} "
+        f"beats ({words_guide}). Keep its opening `on_screen_text` <= 10 words."
+    )
+    try:
+        return _call_gemini_structured(single_prompt, cfg, client=client)
+    except Exception as exc:
+        logger.warning(
+            "Single-story retry failed for '%s' (%s): %s",
+            story.id,
+            story.title,
+            exc,
+        )
+        return None
 
 
 def _generate_batched_production_draft(
@@ -166,14 +244,51 @@ def _generate_batched_production_draft(
             first_draft = batch_draft
         last_draft = batch_draft
         by_sid = {s.story_id: s for s in batch_draft.stories}
-        for sid in want_ids:
-            if sid in by_sid:
-                all_story_drafts.append(by_sid[sid])
+        for story in chunk:
+            if story.id in by_sid:
+                all_story_drafts.append(by_sid[story.id])
+                continue
+            single_draft = _retry_single_story_draft(
+                story, cfg, words_guide=words_guide, client=client
+            )
+            single_by_sid = (
+                {s.story_id: s for s in single_draft.stories} if single_draft else {}
+            )
+            if story.id in single_by_sid:
+                all_story_drafts.append(single_by_sid[story.id])
+                if single_draft is not None:
+                    all_tags.extend(single_draft.tags)
+            else:
+                logger.warning(
+                    "Story '%s' (%s) was still omitted after batch and single-story "
+                    "retries; skipping it from episode draft.",
+                    story.id,
+                    story.title,
+                )
         all_tags.extend(batch_draft.tags)
 
     assert first_draft is not None and last_draft is not None
+    episode_title = first_draft.episode_title
+    youtube_description = first_draft.youtube_description
+    covered_ids = {s.story_id for s in all_story_drafts}
+    covered_stories = [s for s in selected if s.id in covered_ids]
+    if covered_stories and len(selected) > batch_size:
+        try:
+            meta = _synthesize_episode_metadata(covered_stories, cfg, client=client)
+            if meta.episode_title.strip():
+                episode_title = meta.episode_title.strip()
+            if meta.youtube_description.strip():
+                youtube_description = meta.youtube_description.strip()
+        except Exception as exc:
+            logger.warning(
+                "Cross-batch metadata synthesis failed (%s); falling back to "
+                "Batch 1 title/description.",
+                exc,
+            )
     return first_draft.model_copy(
         update={
+            "episode_title": episode_title,
+            "youtube_description": youtube_description,
             "stories": all_story_drafts,
             "outro_narration": last_draft.outro_narration,
             "outro_on_screen": last_draft.outro_on_screen,

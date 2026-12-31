@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import statistics
 from datetime import date, datetime
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from google import genai
 
@@ -38,6 +39,7 @@ from src.tts.splitting import (
     _frame_rms_envelope,
     _slice_pcm_at_indices,
     concat_beat_wavs,
+    detect_batch_split_anomalies,
     detect_speech_windows,
     group_beats_into_batches,
     measure_wav_duration,
@@ -82,6 +84,7 @@ __all__ = [
     "build_tts_model_chain",
     "concat_beat_wavs",
     "create_gemini_tts_client",
+    "detect_batch_split_anomalies",
     "detect_speech_windows",
     "ensure_wav_bytes",
     "generate_tts_for_episode",
@@ -99,6 +102,124 @@ __all__ = [
 ]
 
 
+def _synthesize_and_split_batch(
+    batch: list[ScriptBeat],
+    label: str,
+    *,
+    audio_dir: Path,
+    voice_id: str,
+    is_custom_voice_id: bool,
+    cfg: AppConfig,
+    synth_fn: TtsSynthesizer,
+    fingerprints: dict[str, str],
+    resolved: dict[str, tuple[Path, BeatAudioTiming]],
+    cache: dict[str, dict[str, Any]],
+    recovery_budget: list[int],
+    reference_cps: Optional[float] = None,
+) -> list[float]:
+    """Synthesize, split, validate, and recursively bisect anomalous TTS batches."""
+    texts = [(b.tts_text or b.narration).strip() for b in batch]
+    combined_text = _BATCH_PAUSE_MARKER.join(texts)
+    wav_bytes, used_model = synth_fn(combined_text, voice_id, is_custom_voice_id, cfg)
+
+    batch_wav_path = audio_dir / f"batch_{label}.wav"
+    batch_wav_path.write_bytes(wav_bytes)
+    samples, sample_rate, _ = read_wav_pcm(batch_wav_path)
+
+    if len(batch) == 1:
+        segments = [samples]
+    else:
+        segments = split_pcm_by_dp_silences(samples, sample_rate, texts)
+
+    trimmed_list = [trim_pcm_silence(seg, sample_rate) for seg in segments]
+    durations = [len(seg) / float(sample_rate) for seg in trimmed_list]
+    anomalies = detect_batch_split_anomalies(
+        texts, durations, reference_cps=reference_cps
+    )
+
+    if anomalies and len(batch) > 1 and recovery_budget[0] > 0:
+        bad_desc = ", ".join(f"{batch[i].beat_id}: {msg}" for i, msg in anomalies)
+        print(
+            f"[WARN] Stage 3 TTS split anomaly in batch_{label} ({bad_desc}); "
+            "retrying via bisection."
+        )
+        recovery_budget[0] -= 1
+        mid = len(batch) // 2
+        bad_indices = {i for i, _ in anomalies}
+        clean_cpss = [
+            len(" ".join(t.split())) / d
+            for i, (t, d) in enumerate(zip(texts, durations))
+            if i not in bad_indices and d > 0.0 and len(" ".join(t.split())) >= 25
+        ]
+        next_ref = (
+            statistics.median(clean_cpss) if len(clean_cpss) >= 4 else reference_cps
+        )
+        left_cps = _synthesize_and_split_batch(
+            batch[:mid],
+            f"{label}_a",
+            audio_dir=audio_dir,
+            voice_id=voice_id,
+            is_custom_voice_id=is_custom_voice_id,
+            cfg=cfg,
+            synth_fn=synth_fn,
+            fingerprints=fingerprints,
+            resolved=resolved,
+            cache=cache,
+            recovery_budget=recovery_budget,
+            reference_cps=next_ref,
+        )
+        right_cps = _synthesize_and_split_batch(
+            batch[mid:],
+            f"{label}_b",
+            audio_dir=audio_dir,
+            voice_id=voice_id,
+            is_custom_voice_id=is_custom_voice_id,
+            cfg=cfg,
+            synth_fn=synth_fn,
+            fingerprints=fingerprints,
+            resolved=resolved,
+            cache=cache,
+            recovery_budget=recovery_budget,
+            reference_cps=next_ref,
+        )
+        return left_cps + right_cps
+
+    if anomalies:
+        bad_desc = ", ".join(f"{batch[i].beat_id}: {msg}" for i, msg in anomalies)
+        print(
+            f"[WARN] Stage 3 TTS split anomaly remained in batch_{label} ({bad_desc}); "
+            "skipping cache write for this batch."
+        )
+
+    accepted_cpss: list[float] = []
+    for beat, text, trimmed_samples in zip(batch, texts, trimmed_list):
+        beat_wav = audio_dir / f"{beat.beat_id}.wav"
+        write_wav_pcm(beat_wav, trimmed_samples, sample_rate)
+        duration_sec = measure_wav_duration(beat_wav)
+        windows = detect_speech_windows(beat_wav)
+        timing = BeatAudioTiming(
+            beat_id=beat.beat_id,
+            story_id=beat.story_id,
+            audio_path=str(beat_wav),
+            duration_sec=duration_sec,
+            sample_rate=sample_rate,
+            channels=1,
+            tts_model=used_model,
+            speech_windows=windows,
+        )
+        resolved[beat.beat_id] = (beat_wav, timing)
+        if not anomalies:
+            cache[beat.beat_id] = {
+                "cache_version": _TTS_CACHE_VERSION,
+                "fingerprint": fingerprints[beat.beat_id],
+                "tts_model": used_model,
+            }
+            clean_len = len(" ".join(text.split()))
+            if clean_len >= 25 and duration_sec > 0.0:
+                accepted_cpss.append(clean_len / duration_sec)
+    return accepted_cpss
+
+
 def generate_tts_for_episode(
     script_path: Path,
     cfg: AppConfig,
@@ -108,6 +229,7 @@ def generate_tts_for_episode(
     allow_unapproved: bool = False,
     allow_english: bool = False,
     force: bool = False,
+    max_split_recovery_calls: int = 6,
     client: Optional[genai.Client] = None,
     synthesizer: Optional[TtsSynthesizer] = None,
 ) -> tuple[TtsTimingsReport, Path]:
@@ -182,45 +304,26 @@ def generate_tts_for_episode(
             uncached_beats.append(beat)
 
     batches = group_beats_into_batches(uncached_beats, strategy=strategy)
+    recovery_budget = [max(0, max_split_recovery_calls)]
+    episode_cpss: list[float] = []
 
     for batch_idx, batch in enumerate(batches):
-        texts = [(b.tts_text or b.narration).strip() for b in batch]
-        combined_text = _BATCH_PAUSE_MARKER.join(texts)
-        wav_bytes, used_model = synth_fn(
-            combined_text, voice_id, is_custom_voice_id, cfg
+        ref_cps = statistics.median(episode_cpss) if len(episode_cpss) >= 4 else None
+        batch_cpss = _synthesize_and_split_batch(
+            batch,
+            f"{batch_idx:02d}",
+            audio_dir=audio_dir,
+            voice_id=voice_id,
+            is_custom_voice_id=is_custom_voice_id,
+            cfg=cfg,
+            synth_fn=synth_fn,
+            fingerprints=fingerprints,
+            resolved=resolved,
+            cache=cache,
+            recovery_budget=recovery_budget,
+            reference_cps=ref_cps,
         )
-
-        batch_wav_path = audio_dir / f"batch_{batch_idx:02d}.wav"
-        batch_wav_path.write_bytes(wav_bytes)
-        samples, sample_rate, _ = read_wav_pcm(batch_wav_path)
-
-        if len(batch) == 1:
-            segments = [samples]
-        else:
-            segments = split_pcm_by_dp_silences(samples, sample_rate, texts)
-
-        for beat, seg_samples in zip(batch, segments):
-            trimmed_samples = trim_pcm_silence(seg_samples, sample_rate)
-            beat_wav = audio_dir / f"{beat.beat_id}.wav"
-            write_wav_pcm(beat_wav, trimmed_samples, sample_rate)
-            duration_sec = measure_wav_duration(beat_wav)
-            windows = detect_speech_windows(beat_wav)
-            timing = BeatAudioTiming(
-                beat_id=beat.beat_id,
-                story_id=beat.story_id,
-                audio_path=str(beat_wav),
-                duration_sec=duration_sec,
-                sample_rate=sample_rate,
-                channels=1,
-                tts_model=used_model,
-                speech_windows=windows,
-            )
-            resolved[beat.beat_id] = (beat_wav, timing)
-            cache[beat.beat_id] = {
-                "cache_version": _TTS_CACHE_VERSION,
-                "fingerprint": fingerprints[beat.beat_id],
-                "tts_model": used_model,
-            }
+        episode_cpss.extend(batch_cpss)
         # Save cache after each batch so completed audio survives mid-run failures.
         _save_tts_cache(cache_path, cache)
 

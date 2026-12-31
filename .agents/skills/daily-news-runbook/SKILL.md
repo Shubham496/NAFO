@@ -24,9 +24,12 @@ Follow this staged runbook whenever executing or validating a daily news episode
    - Generate voiceover audio per story/beat (using `config/pronunciation.json` and the active voice configured per `AGENTS.md` / `config/channel.yaml`).
    - Source copyright-safe visuals (see `safe-visual-sourcing` skill) and render branded headline/stat cards.
    - Assemble final video (`output/YYYY-MM-DD/final.mp4`), captions (`.srt`), thumbnail (`thumbnail.png`), and `qa_report.json`.
-4. **6:35 – 6:45 PM (AI Pre-Handoff Review -> Human Gate #2)**: First, run the mandatory AI video review using the lowest-token method per `AGENTS.md` Rule #22 (beat-level `ffmpeg` keyframe contact sheets + transition boundaries + `thumbnail.png` + `qa_report.json`, plus targeted audio/`chapter_XX.mp4` checks as needed — never watch all `chapter_*.mp4` parts separately on a full pass). Fix any visual mismatches, overlaps, or unreadable text before asking the owner to inspect `final.mp4` and approve.
+4. **6:35 – 6:45 PM (AI Pre-Handoff Review -> Human Gate #2)**: First, run the mandatory AI video review using the lowest-token method per `AGENTS.md` Rule #22 (beat-level `ffmpeg` keyframe contact sheets + transition boundaries + `thumbnail.png` + `qa_report.json`, plus targeted audio/`chapter_XX.mp4` checks as needed — never watch all `chapter_*.mp4` parts separately on a full pass). Fix any visual mismatches, overlaps, or unreadable text before asking the owner to inspect `final.mp4` and record Human Gate #2 sign-off:
+   ```powershell
+   python -m src.video_review --date YYYY-MM-DD --approve
+   ```
 5. **6:45 – 7:00 PM (Post-Gate Social Export + `upload`)**:
-   - Only **after** Human Gate #2 sign-off, export per-story `9:16` Reels/Shorts and `4:5` Instagram carousels:
+   - Only **after** Human Gate #2 sign-off (`qa_report.json` passed and `video_review.json` approved), export per-story `9:16` Reels/Shorts and `4:5` Instagram carousels:
      ```powershell
      python -m src.social_export --date YYYY-MM-DD
      ```

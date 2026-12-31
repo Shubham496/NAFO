@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, Optional
@@ -21,6 +23,7 @@ from src.stock_catalog import AspectLabel, StockCatalog, StockRecord
 from src.visual_qa import VisionGate, VisionQaFn, run_visual_qa
 from src.visuals.providers import (
     DEFAULT_STOCK_FETCH_WORKERS,
+    WIKIMEDIA_USER_AGENT,
     StockCandidate,
     _verify_and_save_image,
     fetch_remote_candidates,
@@ -30,6 +33,25 @@ from src.visuals.relevance import (
     evaluate_candidate_relevance,
     infer_stock_category,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _select_candidates_to_try(
+    eligible_remote: list[StockCandidate],
+    *,
+    primary_limit: int = 5,
+    fallback_limit: int = 3,
+) -> list[StockCandidate]:
+    """Select top candidates while reserving fallback slots across providers."""
+    candidates = eligible_remote[:primary_limit]
+    if candidates and len({c.provider for c in candidates}) == 1:
+        top_provider = candidates[0].provider
+        fallbacks = [
+            c for c in eligible_remote[primary_limit:] if c.provider != top_provider
+        ][:fallback_limit]
+        candidates = candidates + fallbacks
+    return candidates
 
 
 def _filter_local_records(
@@ -122,7 +144,12 @@ def _download_candidate_bytes(
 ) -> tuple[StockCandidate, Optional[bytes], bool]:
     """Download raw image bytes without touching SQLite or filesystem state."""
     try:
-        dl = http_client.get(cand.image_url)
+        headers = (
+            {"User-Agent": WIKIMEDIA_USER_AGENT}
+            if cand.provider == "public_domain"
+            else {}
+        )
+        dl = http_client.get(cand.image_url, headers=headers)
         if dl.status_code == 429 or b"rate limit" in dl.content[:128].lower():
             # Some providers return HTTP 200/403 text bodies when rate-limited.
             return cand, None, True
@@ -201,8 +228,10 @@ def _run_beat_remote_search(
     min_width: int,
     min_height: int,
     http_client: httpx.Client,
+    shared_skip: Optional[set[str]] = None,
+    skip_lock: Optional[threading.Lock] = None,
 ) -> tuple[list[StockCandidate], set[str]]:
-    """Run one beat's remote search with isolated skip state (thread-safe)."""
+    """Run one beat's remote search with thread-safe skip propagation."""
     query_beat = (
         beat
         if effective_query == beat.visual_query
@@ -212,7 +241,11 @@ def _run_beat_remote_search(
             else beat
         )
     )
-    local_skip: set[str] = set()
+    if shared_skip is not None and skip_lock is not None:
+        with skip_lock:
+            local_skip = set(shared_skip)
+    else:
+        local_skip = set()
     # Keep inner max_workers=1 so total concurrency stays bounded by outer pool.
     found = fetch_remote_candidates(
         query_beat,
@@ -225,6 +258,9 @@ def _run_beat_remote_search(
         query_override=effective_query,
         max_workers=1,
     )
+    if shared_skip is not None and skip_lock is not None:
+        with skip_lock:
+            shared_skip.update(local_skip)
     return found, local_skip
 
 
@@ -266,9 +302,14 @@ def resolve_stock_image_for_beat(
         limit=25,
     )
     story_ctx = f"{beat.chapter_title or ''} {beat.on_screen_text or ''}".strip()
+    low_priority = set(getattr(vis_cfg, "low_priority_providers", ()) or ())
     local_pool = _filter_local_records(
         local_raw, effective_query, catalog.stock_root, story_context=story_ctx
     )
+    if low_priority:
+        local_pool.sort(
+            key=lambda item: (1 if item[0].provider in low_priority else 0, -item[1])
+        )
 
     vision_unavailable = False
 
@@ -344,6 +385,7 @@ def resolve_stock_image_for_beat(
                 title=cand.title,
                 description=cand.description,
                 story_context=story_ctx,
+                is_public_domain=(cand.provider == "public_domain"),
             )
             if not rel.eligible:
                 continue
@@ -358,94 +400,121 @@ def resolve_stock_image_for_beat(
             pd_bonus = 4.0 if cand.provider == "public_domain" else 0.0
             scored_remote.append((cand, rel.score + pd_bonus, existing is None))
 
-        scored_remote.sort(key=lambda item: (-item[1], 0 if item[2] else 1))
+        scored_remote.sort(
+            key=lambda item: (
+                1 if item[0].provider in low_priority else 0,
+                -item[1],
+                0 if item[2] else 1,
+            )
+        )
 
-        max_remote_attempts = 5
-        candidates_to_try = [
+        eligible_remote = [
             cand for cand, _, _ in scored_remote if cand.provider not in limited
-        ][:max_remote_attempts]
-        # Download bytes concurrently; keep disk writes and catalog.db on main thread.
-        prefetched = _prefetch_candidates(candidates_to_try, http_client, max_workers)
+        ]
+        batch_to_try = _select_candidates_to_try(eligible_remote)
+        tried_keys: set[tuple[str, str]] = set()
+        for _attempt in range(2):
+            if not batch_to_try or vision_unavailable:
+                break
+            tried_keys.update((c.provider, c.provider_asset_id) for c in batch_to_try)
+            # Download bytes concurrently; keep disk writes and catalog.db on main.
+            prefetched = _prefetch_candidates(batch_to_try, http_client, max_workers)
+            saw_rate_limit = False
 
-        for cand, raw_bytes, hit_rate_limit in prefetched:
-            if cand.provider in limited:
-                continue
-            if hit_rate_limit:
-                limited.add(cand.provider)
-                continue
-            if raw_bytes is None:
-                continue
-            try:
-                target = catalog.target_path(
-                    category,
-                    effective_query,
-                    cand.width,
-                    cand.height,
-                    cand.provider,
-                    cand.provider_asset_id,
-                    ext="jpg",
-                )
-                is_pd = cand.provider == "public_domain"
-                # Wikimedia PD photos often have 4:3/3:2 ratios; skip strict 16:9 lock.
-                pd_aspect: AspectLabel = (
-                    "any" if is_pd else aspect  # type: ignore[assignment]
-                )
-                real_w, real_h = _verify_and_save_image(
-                    raw_bytes,
-                    target,
-                    aspect=pd_aspect,
-                    min_width=min(min_width, 800) if is_pd else min_width,
-                    min_height=min(min_height, 600) if is_pd else min_height,
-                )
-                if target.suffix.lower() != ".jpg" and not target.exists():
-                    target = target.with_suffix(".png")
-                rel_path = target.relative_to(catalog.stock_root).as_posix()
-                rec = catalog.register_asset(
-                    provider=cand.provider,
-                    provider_asset_id=cand.provider_asset_id,
-                    category=category,
-                    rel_path=rel_path,
-                    width=real_w,
-                    height=real_h,
-                    tags=cand.tags,
-                    description=cand.description or cand.title or cand.tags,
-                    query=effective_query,
-                    license_name=cand.license_name,
-                    source_url=cand.source_url,
-                )
-                qa_ok = _passes_visual_qa(
-                    target,
-                    beat,
-                    catalog,
-                    rec.id,
-                    cfg,
-                    episode_used_ids,
-                    enable_qa=enable_qa,
-                    enable_vision_qa=enable_vision_qa,
-                    vision_checker=vision_checker,
-                    query_override=effective_query,
-                )
-                if qa_ok is None:
-                    vision_unavailable = True
-                    break
-                if not qa_ok:
+            for cand, raw_bytes, hit_rate_limit in prefetched:
+                if cand.provider in limited:
                     continue
-                catalog.mark_used(rec.id)
-                episode_used_ids.add(rec.id)
-                story_seen.add(rec.id)
-                return VisualAsset(
-                    beat_id=beat.beat_id,
-                    local_path=str(target.resolve()),
-                    provider=rec.provider,  # type: ignore[arg-type]
-                    license=rec.license,
-                    source_url=rec.source_url,
-                    width=rec.width,
-                    height=rec.height,
-                    catalog_asset_id=rec.id,
-                    story_source_url=beat.source_url,
-                )
-            except (httpx.HTTPError, ValueError):
-                continue
+                if hit_rate_limit:
+                    saw_rate_limit = True
+                    logger.warning(
+                        "Skipping stock provider '%s' for remainder of run after "
+                        "HTTP 429 / rate limit during image download.",
+                        cand.provider,
+                    )
+                    limited.add(cand.provider)
+                    continue
+                if raw_bytes is None:
+                    continue
+                try:
+                    target = catalog.target_path(
+                        category,
+                        effective_query,
+                        cand.width,
+                        cand.height,
+                        cand.provider,
+                        cand.provider_asset_id,
+                        ext="jpg",
+                    )
+                    is_pd = cand.provider == "public_domain"
+                    # Wikimedia PD photos often have 4:3/3:2 ratios; skip 16:9 lock.
+                    pd_aspect: AspectLabel = (
+                        "any" if is_pd else aspect  # type: ignore[assignment]
+                    )
+                    real_w, real_h = _verify_and_save_image(
+                        raw_bytes,
+                        target,
+                        aspect=pd_aspect,
+                        min_width=min(min_width, 800) if is_pd else min_width,
+                        min_height=min(min_height, 600) if is_pd else min_height,
+                    )
+                    if target.suffix.lower() != ".jpg" and not target.exists():
+                        target = target.with_suffix(".png")
+                    rel_path = target.relative_to(catalog.stock_root).as_posix()
+                    rec = catalog.register_asset(
+                        provider=cand.provider,
+                        provider_asset_id=cand.provider_asset_id,
+                        category=category,
+                        rel_path=rel_path,
+                        width=real_w,
+                        height=real_h,
+                        tags=cand.tags,
+                        description=cand.description or cand.title or cand.tags,
+                        query=effective_query,
+                        license_name=cand.license_name,
+                        source_url=cand.source_url,
+                    )
+                    qa_ok = _passes_visual_qa(
+                        target,
+                        beat,
+                        catalog,
+                        rec.id,
+                        cfg,
+                        episode_used_ids,
+                        enable_qa=enable_qa,
+                        enable_vision_qa=enable_vision_qa,
+                        vision_checker=vision_checker,
+                        query_override=effective_query,
+                    )
+                    if qa_ok is None:
+                        vision_unavailable = True
+                        break
+                    if not qa_ok:
+                        continue
+                    catalog.mark_used(rec.id)
+                    episode_used_ids.add(rec.id)
+                    story_seen.add(rec.id)
+                    return VisualAsset(
+                        beat_id=beat.beat_id,
+                        local_path=str(target.resolve()),
+                        provider=rec.provider,  # type: ignore[arg-type]
+                        license=rec.license,
+                        source_url=rec.source_url,
+                        width=rec.width,
+                        height=rec.height,
+                        catalog_asset_id=rec.id,
+                        story_source_url=beat.source_url,
+                    )
+                except (httpx.HTTPError, ValueError):
+                    continue
+
+            if not saw_rate_limit or vision_unavailable:
+                break
+            batch_to_try = [
+                c
+                for c in eligible_remote
+                if c.provider not in limited
+                and (c.provider, c.provider_asset_id) not in tried_keys
+            ][:3]
 
     # Step 3: Allow cross-story reuse only for strict same-query local matches.
     # Never broaden to loose single-word matches; fail closed to a branded card.
@@ -601,6 +670,8 @@ def resolve_visuals_for_episode(
             ] = {}
             try:
                 if pool is not None:
+                    shared_skip: set[str] = set()
+                    skip_lock = threading.Lock()
                     for miss_beat, eff_q in miss_beats:
                         prefetch_futures[miss_beat.beat_id] = pool.submit(
                             _run_beat_remote_search,
@@ -611,6 +682,8 @@ def resolve_visuals_for_episode(
                             min_w,
                             min_h,
                             client,
+                            shared_skip,
+                            skip_lock,
                         )
                 for beat in script.beats:
                     if _beat_wants_photo(beat):

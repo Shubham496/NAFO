@@ -112,6 +112,9 @@ def schedule_facebook_reel(
     return video_id
 
 
+_POLL_MAX_TRANSIENT_ERRORS = 3
+
+
 def _wait_for_ig_container(
     meta: MetaConfig,
     creation_id: str,
@@ -119,18 +122,38 @@ def _wait_for_ig_container(
     *,
     poll_interval_sec: float = _VIDEO_POLL_INTERVAL_SEC,
     max_attempts: int = _VIDEO_POLL_MAX_ATTEMPTS,
+    max_transient_errors: int = _POLL_MAX_TRANSIENT_ERRORS,
 ) -> None:
     """Poll Instagram media container until Meta finishes transcoding it."""
+    transient_errors = 0
     for _ in range(max_attempts):
-        resp = http.get(
-            f"{meta.base_url}/{creation_id}",
-            params={
-                "fields": "status_code,status",
-                "access_token": meta.page_access_token,
-            },
-        )
-        resp.raise_for_status()
-        data = resp.json()
+        try:
+            resp = http.get(
+                f"{meta.base_url}/{creation_id}",
+                params={
+                    "fields": "status_code,status",
+                    "access_token": meta.page_access_token,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code < 500:
+                raise
+            transient_errors += 1
+            if transient_errors >= max_transient_errors:
+                raise
+            if poll_interval_sec > 0:
+                time.sleep(poll_interval_sec)
+            continue
+        except httpx.TransportError:
+            transient_errors += 1
+            if transient_errors >= max_transient_errors:
+                raise
+            if poll_interval_sec > 0:
+                time.sleep(poll_interval_sec)
+            continue
+        transient_errors = 0
         code = str(data.get("status_code", "")).upper()
         if code in ("FINISHED", "PUBLISHED"):
             return

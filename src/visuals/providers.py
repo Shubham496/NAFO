@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -20,7 +21,15 @@ from src.visuals.relevance import (
     should_try_public_domain,
 )
 
+logger = logging.getLogger(__name__)
+
 DEFAULT_STOCK_FETCH_WORKERS = 4
+_STOCK_SKIP_CODES = frozenset({401, 429})
+_PD_SKIP_CODES = frozenset({403, 429})
+WIKIMEDIA_USER_AGENT = (
+    "TubeProject/1.0 (https://github.com/nafo-news/TubeProject; "
+    "copyright-safe news visuals)"
+)
 
 
 class StockCandidate(BaseModel):
@@ -90,7 +99,7 @@ def _search_wikimedia_commons(
             "iiurlwidth": "1920",
             "format": "json",
         },
-        headers={"User-Agent": "TubeProject/1.0 (copyright-safe news visuals)"},
+        headers={"User-Agent": WIKIMEDIA_USER_AGENT},
     )
     resp.raise_for_status()
     pages = (resp.json().get("query") or {}).get("pages") or {}
@@ -114,6 +123,10 @@ def _search_wikimedia_commons(
         min_pd_w = min(min_width, 800) if aspect == "16x9" else min_width
         min_pd_h = min(min_height, 600) if aspect == "16x9" else min_height
         if not img_url or width < min_pd_w or height < min_pd_h:
+            continue
+        if aspect == "16x9" and width <= height:
+            continue
+        if aspect == "9x16" and height < width:
             continue
 
         raw_title = str(page.get("title") or "").removeprefix("File:")
@@ -304,8 +317,9 @@ def _search_pexels(
 
 
 def _provider_order(cfg: AppConfig) -> list[str]:
-    """Return deduplicated stock API priority order from primary/fallback config."""
+    """Return deduplicated stock API priority order, low-priority providers last."""
     vis = cfg.channel.visuals
+    low_priority = set(getattr(vis, "low_priority_providers", ()) or ())
     ordered: list[str] = []
     candidates = (
         vis.primary_provider,
@@ -314,6 +328,9 @@ def _provider_order(cfg: AppConfig) -> list[str]:
         "unsplash",
         "pexels",
     )
+    for p in candidates:
+        if p not in ordered and p not in low_priority:
+            ordered.append(p)
     for p in candidates:
         if p not in ordered:
             ordered.append(p)
@@ -328,23 +345,45 @@ def _broaden_stock_query(query: str) -> str:
     return " ".join(words[:3]) if len(words) > 3 else " ".join(words[:2])
 
 
+def _record_skipped_provider(
+    skipped: set[str], provider: str, status_code: int
+) -> None:
+    """Add a failing provider to the per-run skip set and log a warning once."""
+    if provider in skipped:
+        return
+    skipped.add(provider)
+    if status_code == 401:
+        logger.warning(
+            "Skipping stock provider '%s' for remainder of run after HTTP 401 "
+            "Unauthorized (check API key in .env).",
+            provider,
+        )
+    else:
+        logger.warning(
+            "Skipping stock provider '%s' for remainder of run after HTTP %d.",
+            provider,
+            status_code,
+        )
+
+
 def _run_provider_search(
-    task: tuple[str, Callable[[], list[StockCandidate]], set[int]],
-) -> tuple[str, list[StockCandidate], bool]:
+    task: tuple[str, Callable[[], list[StockCandidate]], frozenset[int]],
+) -> tuple[str, list[StockCandidate], Optional[int]]:
     """Execute one provider search without mutating shared episode state."""
-    provider, call, rate_limit_codes = task
+    provider, call, skip_codes = task
     try:
-        return provider, call(), False
+        return provider, call(), None
     except httpx.HTTPStatusError as exc:
-        return provider, [], exc.response.status_code in rate_limit_codes
+        status = exc.response.status_code
+        return provider, [], status if status in skip_codes else None
     except httpx.HTTPError:
-        return provider, [], False
+        return provider, [], None
 
 
 def _execute_search_batch(
-    tasks: list[tuple[str, Callable[[], list[StockCandidate]], set[int]]],
+    tasks: list[tuple[str, Callable[[], list[StockCandidate]], frozenset[int]]],
     max_workers: int,
-) -> list[tuple[str, list[StockCandidate], bool]]:
+) -> list[tuple[str, list[StockCandidate], Optional[int]]]:
     """Run independent HTTP provider searches with bounded concurrency."""
     if not tasks:
         return []
@@ -395,7 +434,9 @@ def fetch_remote_candidates(
             http_client=http_client,
         )
 
-    initial_tasks: list[tuple[str, Callable[[], list[StockCandidate]], set[int]]] = []
+    initial_tasks: list[
+        tuple[str, Callable[[], list[StockCandidate]], frozenset[int]]
+    ] = []
     if (
         cfg.channel.visuals.enable_public_domain_search
         and "public_domain" not in skipped
@@ -412,7 +453,7 @@ def fetch_remote_candidates(
                         min_height=min_height,
                         http_client=http_client,
                     ),
-                    {403, 429},
+                    _PD_SKIP_CODES,
                 )
             )
 
@@ -423,15 +464,19 @@ def fetch_remote_candidates(
         if not api_key:
             continue
         initial_tasks.append(
-            (provider, _make_stock_call(provider, api_key, search_query), {429})
+            (
+                provider,
+                _make_stock_call(provider, api_key, search_query),
+                _STOCK_SKIP_CODES,
+            )
         )
 
     empty_stock: list[tuple[str, str]] = []
-    for provider, found, rate_limited in _execute_search_batch(
+    for provider, found, skip_status in _execute_search_batch(
         initial_tasks, max_workers
     ):
-        if rate_limited:
-            skipped.add(provider)
+        if skip_status is not None:
+            _record_skipped_provider(skipped, provider, skip_status)
             continue
         if found:
             all_candidates.extend(found)
@@ -446,16 +491,16 @@ def fetch_remote_candidates(
         and broad_query != search_query
     ):
         retry_tasks = [
-            (p, _make_stock_call(p, k, broad_query), {429})
+            (p, _make_stock_call(p, k, broad_query), _STOCK_SKIP_CODES)
             for p, k in empty_stock
             if p not in skipped
         ]
         still_empty: list[tuple[str, str]] = []
-        for provider, found, rate_limited in _execute_search_batch(
+        for provider, found, skip_status in _execute_search_batch(
             retry_tasks, max_workers
         ):
-            if rate_limited:
-                skipped.add(provider)
+            if skip_status is not None:
+                _record_skipped_provider(skipped, provider, skip_status)
                 continue
             if found:
                 all_candidates.extend(found)
@@ -467,15 +512,15 @@ def fetch_remote_candidates(
         tail_query = " ".join(search_query.split()[-2:])
         if tail_query not in {search_query, broad_query}:
             tail_tasks = [
-                (p, _make_stock_call(p, k, tail_query), {429})
+                (p, _make_stock_call(p, k, tail_query), _STOCK_SKIP_CODES)
                 for p, k in empty_stock
                 if p not in skipped
             ]
-            for provider, found, rate_limited in _execute_search_batch(
+            for provider, found, skip_status in _execute_search_batch(
                 tail_tasks, max_workers
             ):
-                if rate_limited:
-                    skipped.add(provider)
+                if skip_status is not None:
+                    _record_skipped_provider(skipped, provider, skip_status)
                     continue
                 all_candidates.extend(found)
 

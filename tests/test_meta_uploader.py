@@ -12,10 +12,13 @@ import pytest
 from src.meta_uploader import (
     DEFAULT_QUEUE_KEY,
     MetaConfig,
+    QueueConflictError,
     R2Client,
     R2Config,
     SocialQueue,
+    _wait_for_ig_container,
     build_social_queue,
+    main as meta_main,
     prune_queue_and_r2,
     publish_due_items,
     publish_instagram_item,
@@ -774,6 +777,7 @@ def test_publish_due_items_f2_isolated_post_publish_errors(
         now_utc=now,
         http_client=httpx.Client(transport=httpx.MockTransport(meta_ok_handler)),
         poll_interval_sec=0.0,
+        save_retry_delay_sec=0.0,
     )
     assert (published, failed) == (1, 0)
     assert updated.items[0].ig_status == "published"
@@ -979,3 +983,591 @@ def test_schedule_social_items_f6_and_f14_idempotent_fb_and_ig_reschedule(
     assert persisted_after.items[0].ig_status == "published"
     assert persisted_after.items[0].scheduled_at_utc == q2.items[0].scheduled_at_utc
     assert persisted_after.items[1].scheduled_at_utc == q3.items[1].scheduled_at_utc
+
+
+def test_publish_due_items_f2_retries_save_and_halts_on_persistent_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Retry post-publish save; persistent failure skips delete and halts batch."""
+    export = _make_export(tmp_path)
+    queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+        step_minutes=5,
+    )
+    for idx, item in enumerate(queue.items):
+        item.ig_status = "queued"
+        item.r2_keys = [f"social/item_{idx}.bin"]
+        item.public_urls = [f"https://cdn.example.com/item_{idx}.bin"]
+    stale_failed = queue.items[0].model_copy(
+        update={
+            "item_id": "stale-failed",
+            "ig_status": "failed",
+            "failed_at_utc": "2026-12-01T00:00:00+00:00",
+            "r2_keys": ["social/stale.bin"],
+            "public_urls": ["https://cdn.example.com/stale.bin"],
+            "ig_error": "old error",
+        }
+    )
+    queue.items.append(stale_failed)
+
+    r2_cfg = R2Config(
+        endpoint_url="https://acct.r2.cloudflarestorage.com",
+        access_key_id="AK",
+        secret_access_key="SK",
+        bucket_name="my-bucket",
+        public_base_url="https://cdn.example.com",
+    )
+    meta = MetaConfig(ig_user_id="67890", page_access_token="tok")
+    now = datetime(2026, 12, 24, 4, 0, tzinfo=timezone.utc)
+
+    def meta_ok_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"status_code": "FINISHED"})
+        if request.url.path.endswith("/media_publish"):
+            return httpx.Response(200, json={"id": "ig_live"})
+        return httpx.Response(200, json={"id": "ig_c"})
+
+    # Case 1: persistent PUT failure retries 3x, skips deletes, halts before item 1.
+    store: dict[str, bytes] = {
+        DEFAULT_QUEUE_KEY: queue.model_dump_json().encode("utf-8"),
+    }
+    put_attempts = 0
+    deleted: list[str] = []
+    publish_calls = 0
+
+    def r2_always_fail_put(request: httpx.Request) -> httpx.Response:
+        nonlocal put_attempts
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            put_attempts += 1
+            return httpx.Response(500, text="r2 outage")
+        if request.method == "DELETE":
+            deleted.append(key)
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+    def counting_meta_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal publish_calls
+        if request.url.path.endswith("/media_publish"):
+            publish_calls += 1
+        return meta_ok_handler(request)
+
+    r2_fail = R2Client(
+        r2_cfg,
+        client=httpx.Client(transport=httpx.MockTransport(r2_always_fail_put)),
+    )
+    updated, published, failed = publish_due_items(
+        meta,
+        r2_fail,
+        now_utc=now,
+        http_client=httpx.Client(transport=httpx.MockTransport(counting_meta_handler)),
+        poll_interval_sec=0.0,
+        save_retry_delay_sec=0.0,
+    )
+    assert (published, failed) == (1, 0)
+    assert publish_calls == 1
+    assert put_attempts == 3
+    assert deleted == []
+    assert updated.items[0].ig_status == "published"
+    assert updated.items[1].ig_status == "queued"
+    assert updated.items[2].r2_keys == ["social/stale.bin"]
+    assert "skipping R2 delete and halting run" in capsys.readouterr().out
+
+    # Case 2: transient PUT failure on attempt 1 recovers on retry 2 and continues.
+    put_attempts = 0
+    deleted.clear()
+
+    def r2_transient_put(request: httpx.Request) -> httpx.Response:
+        nonlocal put_attempts
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            put_attempts += 1
+            if put_attempts == 1:
+                return httpx.Response(500, text="transient blip")
+            store[key] = request.content
+            return httpx.Response(200)
+        if request.method == "DELETE":
+            deleted.append(key)
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+    r2_flaky = R2Client(
+        r2_cfg,
+        client=httpx.Client(transport=httpx.MockTransport(r2_transient_put)),
+    )
+    updated, published, failed = publish_due_items(
+        meta,
+        r2_flaky,
+        now_utc=now,
+        http_client=httpx.Client(transport=httpx.MockTransport(meta_ok_handler)),
+        poll_interval_sec=0.0,
+        save_retry_delay_sec=0.0,
+    )
+    assert (published, failed) == (2, 0)
+    assert put_attempts == 4  # 2 for item 0 + 1 for item 1 + 1 for stale cleanup
+    assert updated.items[0].ig_status == "published"
+    assert updated.items[1].ig_status == "published"
+    assert "social/item_0.bin" in deleted
+    assert "social/item_1.bin" in deleted
+    assert "social/stale.bin" in deleted
+
+
+def test_f3_pruned_item_tombstones_block_old_export_requeue(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Pruned items leave tombstones so rerunning schedule cannot repost them."""
+    export = _make_export(tmp_path)
+    old_queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 11, 1, 0, 0, tzinfo=timezone.utc),
+    )
+    old_queue.items[0].ig_status = "published"
+    old_queue.items[0].published_at_utc = "2026-11-01T00:05:00+00:00"
+    old_queue.items[1].ig_status = "queued"
+    old_queue.items[1].fb_post_id = "fb_existing_carousel"
+    old_queue.items[1].r2_keys = ["social/s1.png", "social/s2.png"]
+    old_queue.items[1].public_urls = [
+        "https://cdn.example.com/s1.png",
+        "https://cdn.example.com/s2.png",
+    ]
+
+    r2_cfg = R2Config(
+        endpoint_url="https://acct.r2.cloudflarestorage.com",
+        access_key_id="AK",
+        secret_access_key="SK",
+        bucket_name="my-bucket",
+        public_base_url="https://cdn.example.com",
+    )
+    store: dict[str, bytes] = {
+        DEFAULT_QUEUE_KEY: old_queue.model_dump_json().encode("utf-8"),
+    }
+    media_puts = 0
+    fb_calls = 0
+
+    def r2_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal media_puts
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            if key != DEFAULT_QUEUE_KEY:
+                media_puts += 1
+            store[key] = request.content
+            return httpx.Response(200)
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(405)
+
+    def meta_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal fb_calls
+        fb_calls += 1
+        return httpx.Response(200, json={"id": "fb_new"})
+
+    r2 = R2Client(
+        r2_cfg,
+        client=httpx.Client(transport=httpx.MockTransport(r2_handler)),
+    )
+    deleted, pruned = prune_queue_and_r2(
+        old_queue,
+        r2,
+        now_utc=datetime(2026, 12, 30, 0, 0, tzinfo=timezone.utc),
+    )
+    assert (deleted, pruned) == (0, 1)
+    assert old_queue.pruned_item_ids == ["2026-12-23-reel-abc123"]
+    r2.save_queue(old_queue)
+
+    rerun = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 30, 5, 0, tzinfo=timezone.utc),
+    )
+    meta = MetaConfig(fb_page_id="12345", ig_user_id="67890", page_access_token="tok")
+    schedule_social_items(
+        rerun,
+        meta=meta,
+        r2=r2,
+        http_client=httpx.Client(transport=httpx.MockTransport(meta_handler)),
+    )
+    assert rerun.items[0].fb_status == "skipped"
+    assert rerun.items[0].ig_status == "skipped"
+    assert fb_calls == 0
+    assert media_puts == 0
+    assert "was previously pruned" in capsys.readouterr().out
+
+
+def test_f4_r2_save_queue_etag_if_match_and_conflict_merge(tmp_path: Path) -> None:
+    """save_queue sends signed If-Match, reloads & merges on 412, raises on cap."""
+    export = _make_export(tmp_path)
+    base_q = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    )
+    base_q.items[0].ig_status = "queued"
+    base_q.items[1].ig_status = "queued"
+
+    r2_cfg = R2Config(
+        endpoint_url="https://acct.r2.cloudflarestorage.com",
+        access_key_id="AK",
+        secret_access_key="SK",
+        bucket_name="my-bucket",
+        public_base_url="https://cdn.example.com",
+    )
+    state = {"etag": '"v1"', "body": base_q.model_dump_json().encode("utf-8")}
+    seen_if_match: list[str | None] = []
+    seen_auth: list[str] = []
+    injected_conflict = False
+
+    def r2_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal injected_conflict
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                content=state["body"],
+                headers={"ETag": state["etag"]},
+            )
+        if request.method == "PUT":
+            if_match = request.headers.get("If-Match")
+            seen_if_match.append(if_match)
+            seen_auth.append(request.headers["Authorization"])
+            if not injected_conflict:
+                # Simulate a concurrent writer publishing item 0 before our PUT.
+                injected_conflict = True
+                concurrent = SocialQueue.model_validate_json(
+                    state["body"].decode("utf-8")
+                )
+                concurrent.items[0].ig_status = "published"
+                concurrent.items[0].ig_media_id = "ig_concurrent"
+                state["body"] = concurrent.model_dump_json().encode("utf-8")
+                state["etag"] = '"v2"'
+                return httpx.Response(412, text="Precondition Failed")
+            if if_match != state["etag"]:
+                return httpx.Response(412, text="Precondition Failed")
+            state["body"] = request.content
+            state["etag"] = '"v3"'
+            return httpx.Response(200, headers={"ETag": '"v3"'})
+        return httpx.Response(405)
+
+    r2 = R2Client(
+        r2_cfg,
+        client=httpx.Client(transport=httpx.MockTransport(r2_handler)),
+    )
+    loaded = r2.load_queue()
+    loaded.items[1].fb_post_id = "fb_local_edit"
+    loaded.items[1].fb_status = "scheduled"
+    r2.save_queue(loaded)
+
+    assert seen_if_match == ['"v1"', '"v2"']
+    assert all("if-match" in a for a in seen_auth)
+    assert loaded.items[0].ig_status == "published"
+    assert loaded.items[0].ig_media_id == "ig_concurrent"
+    assert loaded.items[1].fb_post_id == "fb_local_edit"
+
+    # Exhausting retries raises QueueConflictError.
+    always_412 = R2Client(
+        r2_cfg,
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda req: (
+                    httpx.Response(200, content=state["body"], headers={"ETag": '"v3"'})
+                    if req.method == "GET"
+                    else httpx.Response(412)
+                )
+            )
+        ),
+    )
+    q = always_412.load_queue()
+    with pytest.raises(QueueConflictError):
+        always_412.save_queue(q)
+
+
+def test_f7_schedule_redacts_errors_logs_and_exits_nonzero(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """schedule logs redacted FB/IG errors and CLI exits 1 on any failure."""
+    from types import SimpleNamespace
+
+    export = _make_export(tmp_path)
+    queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    )
+    secret = "ULTRA_SECRET_META_TOKEN"
+    meta = MetaConfig(fb_page_id="12345", ig_user_id="67890", page_access_token=secret)
+    r2_cfg = R2Config(
+        endpoint_url="https://acct.r2.cloudflarestorage.com",
+        access_key_id="AK",
+        secret_access_key="SK",
+        bucket_name="my-bucket",
+        public_base_url="https://cdn.example.com",
+    )
+
+    def _raise_fb(*_a: object, **_kw: object) -> str:
+        raise RuntimeError(f"graph fail access_token={secret}")
+
+    def _raise_r2(*_a: object, **_kw: object) -> object:
+        raise RuntimeError(f"r2 fail access_token={secret}")
+
+    monkeypatch.setattr("src.meta_uploader.queue.schedule_facebook_reel", _raise_fb)
+    monkeypatch.setattr("src.meta_uploader.queue.schedule_facebook_carousel", _raise_fb)
+    monkeypatch.setattr("src.meta_uploader.queue.stage_ig_media_to_r2", _raise_r2)
+
+    r2 = R2Client(
+        r2_cfg,
+        client=httpx.Client(
+            transport=httpx.MockTransport(lambda _req: httpx.Response(404))
+        ),
+    )
+    schedule_social_items(queue, meta=meta, r2=r2)
+    out = capsys.readouterr().out
+    assert "[ERROR] Failed to schedule FB" in out
+    assert "[ERROR] Failed to stage IG" in out
+    assert secret not in out
+    assert "access_token=***" in out
+    assert queue.items[0].fb_status == "failed"
+    assert queue.items[0].ig_status == "failed"
+    assert secret not in (queue.items[0].fb_error or "")
+    assert secret not in (queue.items[0].ig_error or "")
+    assert "access_token=***" in (queue.items[0].fb_error or "")
+    assert "access_token=***" in (queue.items[0].ig_error or "")
+
+    # Verify CLI exits 1 when schedule produces a failed FB or IG item.
+    ep_dir = tmp_path / "output" / "2026-12-23"
+    social_dir = ep_dir / "social"
+    social_dir.mkdir(parents=True)
+    (social_dir / "social_export.json").write_text(
+        export.model_dump_json(), encoding="utf-8"
+    )
+    from src.qa import PrePublishQaReport
+    from src.video_review import record_video_review
+
+    (ep_dir / "qa_report.json").write_text(
+        PrePublishQaReport(
+            run_date=date(2026, 12, 23), episode_dir=str(ep_dir), passed=True
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    record_video_review(ep_dir, approve=True)
+    monkeypatch.setattr(
+        "src.meta_uploader.cli.load_config",
+        lambda: SimpleNamespace(project_root=tmp_path),
+    )
+    monkeypatch.setattr(
+        "src.meta_uploader.cli._load_meta_config_from_env", lambda: meta
+    )
+    monkeypatch.setattr(
+        "src.meta_uploader.cli._load_r2_config_from_env", lambda: r2_cfg
+    )
+
+    def _mark_ig_failed(q: SocialQueue, **_kwargs: object) -> SocialQueue:
+        q.items[0].ig_status = "failed"
+        return q
+
+    monkeypatch.setattr("src.meta_uploader.cli.schedule_social_items", _mark_ig_failed)
+    rc = meta_main(["schedule", "--date", "2026-12-23", "--start", "2026-12-24 08:30"])
+    assert rc == 1
+
+
+def test_f8_wait_for_ig_container_retries_transient_5xx_and_network_only(
+    tmp_path: Path,
+) -> None:
+    """Poll retries bounded 5xx/transport errors; 4xx & media_publish never retry."""
+    meta = MetaConfig(ig_user_id="67890", page_access_token="tok")
+
+    # 502 then ReadTimeout then FINISHED -> succeeds cleanly.
+    attempts = 0
+
+    def transient_then_ok(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(502, text="bad gateway")
+        if attempts == 2:
+            raise httpx.ReadTimeout("timeout", request=request)
+        return httpx.Response(200, json={"status_code": "FINISHED"})
+
+    _wait_for_ig_container(
+        meta,
+        "cid_1",
+        httpx.Client(transport=httpx.MockTransport(transient_then_ok)),
+        poll_interval_sec=0.0,
+    )
+    assert attempts == 3
+
+    # 400 fails immediately without retrying.
+    attempts = 0
+
+    def client_error(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(400, json={"error": "bad"})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _wait_for_ig_container(
+            meta,
+            "cid_2",
+            httpx.Client(transport=httpx.MockTransport(client_error)),
+            poll_interval_sec=0.0,
+        )
+    assert attempts == 1
+
+    # 3 consecutive 503s exhaust max_transient_errors and raise.
+    attempts = 0
+
+    def persistent_503(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(503, text="down")
+
+    with pytest.raises(httpx.HTTPStatusError):
+        _wait_for_ig_container(
+            meta,
+            "cid_3",
+            httpx.Client(transport=httpx.MockTransport(persistent_503)),
+            poll_interval_sec=0.0,
+        )
+    assert attempts == 3
+
+    # media_publish returning 500 is never retried blindly.
+    export = _make_export(tmp_path)
+    item = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    ).items[0]
+    item.public_urls = ["https://cdn.example.com/reel.mp4"]
+    pub_calls = 0
+
+    def publish_500(request: httpx.Request) -> httpx.Response:
+        nonlocal pub_calls
+        if request.method == "GET":
+            return httpx.Response(200, json={"status_code": "FINISHED"})
+        if request.url.path.endswith("/media_publish"):
+            pub_calls += 1
+            return httpx.Response(500, text="uncertain")
+        return httpx.Response(200, json={"id": "cid_pub"})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        publish_instagram_item(
+            meta,
+            item,
+            client=httpx.Client(transport=httpx.MockTransport(publish_500)),
+            poll_interval_sec=0.0,
+        )
+    assert pub_calls == 1
+
+
+def test_f10_social_publish_workflow_caps_max_per_run() -> None:
+    """CI workflow passes --max-per-run on both live and dry-run invocations."""
+    wf = (
+        Path(__file__).resolve().parent.parent
+        / ".github"
+        / "workflows"
+        / "social_publish.yml"
+    )
+    text = wf.read_text(encoding="utf-8")
+    assert text.count("publish-due --max-per-run 2") == 2
+
+
+def test_f9_schedule_requires_qa_and_video_review_signoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """meta_uploader schedule blocks runs missing passing QA or review sign-off."""
+    from types import SimpleNamespace
+
+    from src.qa import PrePublishQaReport
+    from src.video_review import record_video_review
+
+    export = _make_export(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-23"
+    social_dir = ep_dir / "social"
+    social_dir.mkdir(parents=True)
+    (social_dir / "social_export.json").write_text(
+        export.model_dump_json(), encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        "src.meta_uploader.cli.load_config",
+        lambda: SimpleNamespace(project_root=tmp_path),
+    )
+
+    with pytest.raises(PermissionError, match="qa_report.json"):
+        meta_main(
+            [
+                "schedule",
+                "--date",
+                "2026-12-23",
+                "--start",
+                "2026-12-24 08:30",
+                "--dry-run",
+            ]
+        )
+
+    (ep_dir / "qa_report.json").write_text(
+        PrePublishQaReport(
+            run_date=date(2026, 12, 23), episode_dir=str(ep_dir), passed=True
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    with pytest.raises(PermissionError, match="video-review sign-off"):
+        meta_main(
+            [
+                "schedule",
+                "--date",
+                "2026-12-23",
+                "--start",
+                "2026-12-24 08:30",
+                "--dry-run",
+            ]
+        )
+
+    record_video_review(ep_dir, approve=True)
+    rc = meta_main(
+        [
+            "schedule",
+            "--date",
+            "2026-12-23",
+            "--start",
+            "2026-12-24 08:30",
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+
+
+def test_r2_get_bytes_requests_identity_and_normalizes_weak_etag() -> None:
+    """R2 gzip responses emit weak W/ ETags that always 412 on conditional PUT."""
+    seen_accept_encoding: list[str] = []
+    seen_if_match: list[str] = []
+    queue = SocialQueue(updated_at_utc="2026-12-31T00:00:00+00:00", items=[])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            seen_accept_encoding.append(request.headers.get("Accept-Encoding", ""))
+            return httpx.Response(
+                200,
+                content=queue.model_dump_json().encode("utf-8"),
+                headers={"ETag": 'W/"abc123"'},
+            )
+        if request.method == "PUT":
+            seen_if_match.append(request.headers.get("If-Match", ""))
+            return httpx.Response(200, headers={"ETag": '"def456"'})
+        return httpx.Response(405)
+
+    r2 = R2Client(
+        R2Config(
+            endpoint_url="https://acct.r2.cloudflarestorage.com",
+            access_key_id="AK",
+            secret_access_key="SK",
+            bucket_name="my-bucket",
+            public_base_url="https://cdn.example.com",
+        ),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    loaded = r2.load_queue()
+    r2.save_queue(loaded)
+    assert seen_accept_encoding == ["identity"]
+    assert seen_if_match == ['"abc123"']

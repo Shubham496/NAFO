@@ -25,6 +25,7 @@ from src.gather import resolve_timezone
 from src.qa import PrePublishQaReport, run_prepublish_qa
 from src.schemas import EpisodeScript
 from src.scriptwriter import EpisodeMetadata, require_approved_script
+from src.video_review import require_video_review_signoff
 
 YOUTUBE_UPLOAD_SCOPES: tuple[str, ...] = (
     "https://www.googleapis.com/auth/youtube.upload",
@@ -227,6 +228,7 @@ def upload_episode_to_youtube(
     schedule: bool = False,
     publish_at_override: Optional[str] = None,
     allow_unapproved: bool = False,
+    allow_unreviewed: bool = False,
     allow_english: bool = False,
     skip_qa: bool = False,
     dry_run: bool = False,
@@ -288,6 +290,9 @@ def upload_episode_to_youtube(
                 + "; ".join(qa_report.errors[:3])
             )
 
+    if not allow_unapproved and not allow_unreviewed:
+        require_video_review_signoff(episode_dir, require_qa_report=False)
+
     publish_at = resolve_publish_at(
         script.run_date,
         cfg,
@@ -303,6 +308,8 @@ def upload_episode_to_youtube(
     warnings: list[str] = []
     if allow_unapproved and not script.approved:
         warnings.append("Uploaded with allow_unapproved=True (script unapproved)")
+    if allow_unreviewed:
+        warnings.append("Uploaded with allow_unreviewed=True (video review skipped)")
     if existing_video_id is not None:
         warnings.append(f"Forced re-upload over existing video_id={existing_video_id}")
 
@@ -450,6 +457,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Allow upload of unapproved script.json (dev testing only)",
     )
     parser.add_argument(
+        "--allow-unreviewed",
+        action="store_true",
+        help="Allow upload without video_review.json sign-off (dev testing only)",
+    )
+    parser.add_argument(
         "--allow-english",
         action="store_true",
         help="Allow non-Hindi audio when owner explicitly overrode it",
@@ -485,6 +497,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         schedule=bool(args.schedule or args.publish_at),
         publish_at_override=args.publish_at,
         allow_unapproved=args.allow_unapproved,
+        allow_unreviewed=args.allow_unreviewed,
         allow_english=args.allow_english,
         skip_qa=args.skip_qa,
         dry_run=args.dry_run,

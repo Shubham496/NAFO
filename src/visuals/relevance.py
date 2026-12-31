@@ -11,6 +11,12 @@ from src.schemas import ScriptBeat
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _PROPER_NOUN_RE = re.compile(r"\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,})+\b")
+_PD_OFFICIAL_NAME_RE = re.compile(
+    r"\b(?:Shri|Smt|Dr|Minister|Administrator|Senator|Governor|Mayor|"
+    r"President|Chancellor|Ambassador)\s+"
+    r"(?:[A-Z][a-z]{2,}\s+){0,2}([A-Z][a-z]{2,})\b"
+)
+_PD_MUSEUM_TERMS: tuple[str, ...] = ("museum", "sangrahalaya")
 
 _DISALLOWED_VISUAL_TERMS: tuple[str, ...] = (
     "green screen",
@@ -153,8 +159,21 @@ _SUBTYPE_CONFLICT_RULES: tuple[
         "wildlife/forest/rural topic conflicts with modern glass skyscraper",
     ),
     (
-        frozenset({"indian", "india"}),
-        frozenset({"flag", "police", "court", "parliament", "building", "government"}),
+        frozenset({"indian", "india", "rbi", "reserve bank"}),
+        frozenset(
+            {
+                "flag",
+                "police",
+                "court",
+                "parliament",
+                "building",
+                "government",
+                "bank",
+                "minister",
+                "official",
+                "capital",
+            }
+        ),
         frozenset(
             {
                 "american-flag",
@@ -163,9 +182,17 @@ _SUBTYPE_CONFLICT_RULES: tuple[
                 "milford",
                 "nypd",
                 "us flag",
+                "white house",
+                "wells fargo",
+                "wesbanco",
+                "bank of america",
+                "bank of canada",
+                "seychelles",
+                "frankfort, ky",
+                "kentucky",
             }
         ),
-        "Indian civic/flag query conflicts with explicit US landmark/flag",
+        "Indian civic/bank/flag query conflicts with explicit foreign landmark/bank",
     ),
 )
 
@@ -405,6 +432,7 @@ def evaluate_candidate_relevance(
     description: str = "",
     query_history: str = "",
     story_context: str = "",
+    is_public_domain: bool = False,
 ) -> RelevanceResult:
     """Score candidate relevance while rejecting mockups and subtype conflicts."""
     candidate_text = " ".join(
@@ -452,6 +480,53 @@ def evaluate_candidate_relevance(
                         score=-50.0,
                         reason=f"subtype conflict ({reason}): matched {conflict!r}",
                     )
+
+    if is_public_domain:
+        raw_cand_text = " ".join(part for part in (title, description, tags) if part)
+        if not any(term in q_lower for term in _PD_MUSEUM_TERMS):
+            for term in _PD_MUSEUM_TERMS:
+                if term in candidate_text:
+                    return RelevanceResult(
+                        eligible=False,
+                        score=-50.0,
+                        reason=f"public_domain museum photo mismatch: {term!r}",
+                    )
+        for match in _PD_OFFICIAL_NAME_RE.finditer(raw_cand_text):
+            surname = match.group(1).lower()
+            if (
+                surname
+                not in {
+                    "india",
+                    "indian",
+                    "delhi",
+                    "union",
+                    "home",
+                    "finance",
+                    "defence",
+                    "defense",
+                    "foreign",
+                    "prime",
+                    "chief",
+                    "cabinet",
+                    "state",
+                    "house",
+                    "council",
+                    "ministry",
+                    "office",
+                    "speaking",
+                    "meeting",
+                    "addressing",
+                }
+                and surname not in q_tokens
+            ):
+                return RelevanceResult(
+                    eligible=False,
+                    score=-50.0,
+                    reason=(
+                        "public_domain official/person mismatch: "
+                        f"candidate names {match.group(1)!r}"
+                    ),
+                )
 
     subject_q = q_only_tokens - _GENERIC_QUERY_TOKENS
     subject_overlap = subject_q & c_tokens

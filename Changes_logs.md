@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 121] - 2026-12-31 (Roadmap Cleanup, Branch-First Workflow & `P0` `dev` → `main` Merge Gate)
+- **Feature Added / Modified**:
+  - Updated [`AGENTS.md`](AGENTS.md) (TL;DR Rule 4, Section 2 item 2, and Section 3 Step 6):
+    - Required **all improvements to be implemented on a separate branch first** (branched from `dev`), verified, and **merged into `dev` first** before pushing `dev`.
+    - Added the **`P0` Merge Gate**: if there are any pending (`[ ]`) `P0` tasks in [`docs/ROADMAP.md`](docs/ROADMAP.md), **`dev` must NOT be merged into `main`**.
+  - Cleared completed old tasks from [`docs/ROADMAP.md`](docs/ROADMAP.md) (removed completed **Phases 8–10**, completed **Phase 11** tasks `11.1`–`11.7`, `11.11`–`11.14`, and the completed `src/meta_uploader/` split sub-item of `11.10`) while preserving all pending `[ ]` Phase 11 tasks and all of **Phase 12** (latest phase; **Task 12.1 (P0)** remains open on owner `.env` `PEXELS_API_KEY` action, currently blocking `dev` → `main` merge).
+  - Archived `[Entry 106]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `AGENTS.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Process/governance update only (no code or schema changes).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 120] - 2026-12-31 (Phase 11 Task 11.14: Scriptwriter Batching Integrity — `F27`, `F28`)
 - **Feature Added / Modified**:
   - Updated [`src/scriptwriter/generation.py`](src/scriptwriter/generation.py):
@@ -244,22 +258,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 106] - 2026-12-29 (Phase 11 Task 11.3: Idempotent Scheduling — `F6`, `F14`, `F15`)
-- **Feature Added / Modified**:
-  - Updated [`src/meta_uploader.py`](src/meta_uploader.py):
-    - **`F15`**: Dropped position-dependent `seq_num` from `build_social_queue()` `item_id` (`YYYY-MM-DD-{media_type}-{story_id}`) and added `_item_identity()` (`(run_date, media_type, story_id)`) so legacy `seq_num` IDs still deduplicate cleanly.
-    - **`F6` & `F14`**: Extracted `schedule_social_items()` (and `_load_local_queue()`) so `schedule` reads prior local `social_queue.json` + R2 before writing, skips Facebook scheduling when `fb_post_id` is already persisted (preserving out-of-slice local entries and mirroring `fb_post_id` to R2), updates still-`queued` IG items in place on reschedule without re-uploading media, skips terminal IG entries, avoids overwriting existing local `social_queue.json` on `--dry-run`, and writes R2 only when `dirty`.
-  - Added `test_build_social_queue_f15_item_id_independent_of_position` and `test_schedule_social_items_f6_and_f14_idempotent_fb_and_ig_reschedule` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
-  - Checked off **Task 11.3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 91]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader.py`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: New `schedule_social_items()` helper in `src/meta_uploader.py`; `item_id` format drops `seq_num` (legacy IDs matched via `_item_identity()`).
-- **Bugs Fixed**:
-  - `F6`: Rerunning `schedule` previously called Facebook scheduling unconditionally, creating duplicate posts.
-  - `F14`: Rerunning `schedule` with a new start time previously re-uploaded media to R2 and silently skipped updating the existing queued IG entry.
-  - `F15`: Reordering or inserting stories changed `seq_num` inside `item_id`, bypassing deduplication.
-- **Breaking Changes**: None (legacy `YYYY-MM-DD-NN-{media_type}-{story_id}` records remain matched via `(run_date, media_type, story_id)`).
 
----
 
 
 

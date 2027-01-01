@@ -5,6 +5,21 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 124] - 2026-12-31 (Deprioritize Unavailable Pexels Provider & Demote Task 12.1 to `P2`)
+- **Feature Added / Modified**:
+  - Added `low_priority_providers: list[Literal["pixabay", "unsplash", "pexels"]] = Field(default_factory=list)` to `VisualsConfig` in [`src/config_loader.py`](src/config_loader.py) and set `low_priority_providers: ["pexels"]` in [`config/channel.yaml`](config/channel.yaml).
+  - Updated `_provider_order()` in [`src/visuals/providers.py`](src/visuals/providers.py) so `low_priority_providers` are always ordered last (even if referenced as `primary_provider`/`fallback_provider`).
+  - Updated `resolve_beat_visual()` in [`src/visuals/resolver.py`](src/visuals/resolver.py) so both `local_pool` and `scored_remote` rank `low_priority_providers` strictly behind normal providers (ensuring `pexels` is sampled last even on higher relevance scores).
+  - Demoted **Task 12.1** (and its sub-items) from **`P0`** to **`P2`** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (clearing the sole pending `P0` task until Pexels APIs are configured) and noted the config rule in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md).
+  - Added regression assertions in [`tests/test_config_loader.py`](tests/test_config_loader.py) and `test_low_priority_provider_sampled_last_even_with_higher_score` in [`tests/test_visuals.py`](tests/test_visuals.py).
+  - Archived `[Entry 109]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/visuals/providers.py`, `src/visuals/resolver.py`, `tests/test_config_loader.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `VisualsConfig` gains optional `low_priority_providers` (defaults to `[]`; `config/channel.yaml` sets `["pexels"]`).
+- **Bugs Fixed**: None (operational priority change while Pexels APIs are unavailable).
+- **Breaking Changes**: None (remove `"pexels"` from `config/channel.yaml` `visuals.low_priority_providers` once `PEXELS_API_KEY` is configured).
+
+---
+
 ## [Entry 123] - 2026-12-31 (Roadmap Priority Tags `P0`–`P3` Rule & Normalization)
 - **Feature Added / Modified**:
   - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) with a **Priority Legend** (`P0`–`P3`) and added explicit priority tags (`P0`, `P1`, `P2`, `P3`) to every task and subtask across Phases 11 and 12 (including upgrading **Task 11.17** from `P2` to `P3` to match its low-priority items `F21`–`F23`).

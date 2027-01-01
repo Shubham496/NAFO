@@ -107,9 +107,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 > Motivation (`logs/run_logs.db` + `2027-01-01` run): `src/` is `23,342` lines (`tests/` `14,089`), raw `stories.json` is `408 KB`, `visuals` averages `437.2s` (max `1,092.8s`), `render` ran `3×` (`555.7s`), and manual/agent review created a `29 min` gap before render.
 
-- [ ] **Task 14.1 (P1 — Automated Review Pack & Episode Digest Scripts)**:
-  - [ ] **`(P1)`** Add `src/review_pack.py` (`python -m src.review_pack --date YYYY-MM-DD [--only-chapters ...]`) to generate labeled beat-level `ffmpeg` contact sheets + transition strips + compact `review_digest.md` (`< 3 KB`), automating `AGENTS.md` Rule #22.
-  - [ ] **`(P1)`** Extend `src/patch_helper.py` with `episode digest`, `visual swap` (atomic `visuals.json` + optional `catalog.db` ban + card re-render), and `audio anomalies` (CPS/silence/hold outliers).
+- [x] **Task 14.1 (P1 — Automated Review Pack & Episode Digest Scripts)**:
+  - [x] **`(P1)`** Add `src/review_pack.py` (`python -m src.review_pack --date YYYY-MM-DD [--only-chapters ...]`) to generate labeled beat-level `ffmpeg` contact sheets + transition strips + compact `review_digest.md` (`< 3 KB`), automating `AGENTS.md` Rule #22.
+  - [x] **`(P1)`** Extend `src/patch_helper.py` (via `src/episode_ops.py`) with `episode digest`, `visual swap` (atomic `visuals.json` + optional `catalog.db` ban + card re-render), and `audio anomalies` (CPS/silence/hold outliers).
 - [ ] **Task 14.2 (P1 — Incremental Render & Two-Tier Vision QA Cache)**:
   - [ ] **`(P1)`** Add content-hashed chapter caching and `--only-chapters` / `--reuse-chapters` to `src/assembler/render.py` and `src/pipeline/cli.py` so single-beat patches re-render in `~15–30s` instead of `~195s`.
   - [ ] **`(P1)`** Split `src/visual_qa.py` cache into *intrinsic* (`sha256(img)`) and *topic* (`sha256(img)|norm_query`, dropping `on_screen_text`) to eliminate redundant `5.0s` Vision QA calls on reused stock photos.

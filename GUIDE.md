@@ -100,7 +100,9 @@ TubeProject/
 │   │   └── samples.py               # Multi-preset sample frames & comparison grid
 │   ├── schemas.py                   # Core Pydantic stage contracts (stories, script + english_text, manifest)
 │   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
-│   ├── patch_helper.py              # CLI helper: catalog.db lookup/ban & Pydantic timings.json beat re-split
+│   ├── patch_helper.py              # CLI helper: catalog lookup/ban, beat re-split, digest, swap & audio anomalies
+│   ├── episode_ops.py               # Episode digest, audio CPS anomaly scan & atomic visual-swap helpers
+│   ├── review_pack.py               # Automated beat-level ffmpeg contact sheets & review_digest.md (Rule #22)
 │   ├── gather/                      # Stage 1 package: RSS/API fetch (last 24h), dedup & ranking
 │   │   ├── __init__.py              # Facade: public/test re-exports
 │   │   ├── __main__.py              # `python -m src.gather` CLI entrypoint
@@ -199,7 +201,7 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (22 test files)
+└── tests/                           # Automated pytest suite (24 test files)
     ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
@@ -221,6 +223,8 @@ TubeProject/
     ├── test_visual_entities.py      # Unit tests for Indian entity library & foreign-country guard (F44)
     ├── test_visuals.py              # Unit tests for stock pool diversity, subtype matching & PD/CC visuals
     ├── test_cards_and_qa.py         # Unit tests for Pillow branded cards & automated visual QA filter
+    ├── test_episode_ops.py          # Unit tests for episode digest, audio anomalies & atomic visual swap
+    ├── test_review_pack.py          # Unit tests for contact-sheet tile specs & review_digest.md
     └── test_assembler.py            # Unit & ffmpeg integration tests for Stage 5 assembly, ducking & SRT
 ```
 

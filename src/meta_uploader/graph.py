@@ -14,8 +14,24 @@ from .models import (
     SocialQueueItem,
     _VIDEO_POLL_INTERVAL_SEC,
     _VIDEO_POLL_MAX_ATTEMPTS,
+    _format_error_detail,
     _unix_ts,
 )
+
+
+def _raise_for_graph_status(resp: httpx.Response, secret: str = "") -> None:
+    """Raise ``HTTPStatusError`` with the redacted Graph API response body."""
+    if resp.is_success:
+        return
+    try:
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        # Use ``from None`` so tracebacks never expose an unredacted token URL.
+        raise httpx.HTTPStatusError(
+            _format_error_detail(exc, secret),
+            request=exc.request,
+            response=exc.response,
+        ) from None
 
 
 def schedule_facebook_carousel(
@@ -40,7 +56,7 @@ def schedule_facebook_carousel(
                 },
                 files={"source": (path.name, fh, "image/png")},
             )
-        resp.raise_for_status()
+        _raise_for_graph_status(resp, meta.page_access_token)
         media_ids.append({"media_fbid": resp.json()["id"]})
 
     feed_payload: dict[str, Any] = {
@@ -56,7 +72,7 @@ def schedule_facebook_carousel(
         f"{meta.base_url}/{meta.fb_page_id}/feed",
         data=feed_payload,
     )
-    resp.raise_for_status()
+    _raise_for_graph_status(resp, meta.page_access_token)
     return str(resp.json()["id"])
 
 
@@ -80,7 +96,7 @@ def schedule_facebook_reel(
             "access_token": meta.page_access_token,
         },
     )
-    start_resp.raise_for_status()
+    _raise_for_graph_status(start_resp, meta.page_access_token)
     start_data = start_resp.json()
     video_id = str(start_data["video_id"])
     upload_url = str(start_data["upload_url"])
@@ -95,7 +111,7 @@ def schedule_facebook_reel(
             "Content-Type": "application/octet-stream",
         },
     )
-    upload_resp.raise_for_status()
+    _raise_for_graph_status(upload_resp, meta.page_access_token)
 
     finish_resp = http.post(
         f"{meta.base_url}/{meta.fb_page_id}/video_reels",
@@ -108,7 +124,7 @@ def schedule_facebook_reel(
             "access_token": meta.page_access_token,
         },
     )
-    finish_resp.raise_for_status()
+    _raise_for_graph_status(finish_resp, meta.page_access_token)
     return video_id
 
 
@@ -135,7 +151,7 @@ def _wait_for_ig_container(
                     "access_token": meta.page_access_token,
                 },
             )
-            resp.raise_for_status()
+            _raise_for_graph_status(resp, meta.page_access_token)
             data = resp.json()
         except httpx.HTTPStatusError as exc:
             if exc.response.status_code < 500:
@@ -192,7 +208,7 @@ def publish_instagram_item(
                 "access_token": meta.page_access_token,
             },
         )
-        create_resp.raise_for_status()
+        _raise_for_graph_status(create_resp, meta.page_access_token)
         creation_id = str(create_resp.json()["id"])
         _wait_for_ig_container(
             meta, creation_id, http, poll_interval_sec=poll_interval_sec
@@ -209,7 +225,7 @@ def publish_instagram_item(
                     "access_token": meta.page_access_token,
                 },
             )
-            child_resp.raise_for_status()
+            _raise_for_graph_status(child_resp, meta.page_access_token)
             child_ids.append(str(child_resp.json()["id"]))
 
         parent_resp = http.post(
@@ -221,7 +237,7 @@ def publish_instagram_item(
                 "access_token": meta.page_access_token,
             },
         )
-        parent_resp.raise_for_status()
+        _raise_for_graph_status(parent_resp, meta.page_access_token)
         creation_id = str(parent_resp.json()["id"])
         _wait_for_ig_container(
             meta, creation_id, http, poll_interval_sec=poll_interval_sec
@@ -234,5 +250,5 @@ def publish_instagram_item(
             "access_token": meta.page_access_token,
         },
     )
-    pub_resp.raise_for_status()
+    _raise_for_graph_status(pub_resp, meta.page_access_token)
     return creation_id, str(pub_resp.json()["id"])

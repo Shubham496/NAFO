@@ -5,6 +5,105 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 135] - 2027-01-01 (Phase 11 Task 11.15 `F29`: Deterministic Fallbacks for Blank `outro_on_screen` & `visual_query`)
+- **Feature Added / Modified**:
+  - Updated `assemble_episode_script()` in [`src/scriptwriter/validation.py`](src/scriptwriter/validation.py) with module logger warnings and deterministic fallbacks so blank Gemini fields no longer abort the entire script run:
+    - Blank `visual_query` on a `stock_photo` beat now falls back to `story_draft.chapter_title.strip() or story.title.strip()`.
+    - Blank `outro_on_screen` now falls back to `f"Subscribe to {channel.name}"`.
+  - Added regression test `test_assemble_f29_fallbacks_for_blank_outro_and_visual_query()` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) covering blank `outro_on_screen`, blank `visual_query` with chapter title fallback, and blank `visual_query` + blank `chapter_title` falling back to `story.title`.
+  - Checked off **`F29`** under **Task 11.15** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (`F30` P2 and `F31` P3 remain pending) and archived `[Entry 120]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/scriptwriter/validation.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (manifest/schema unchanged; `assemble_episode_script()` now emits warning logs when applying `F29` fallbacks).
+- **Bugs Fixed**:
+  - `F29`: Blank/whitespace `outro_on_screen` or `stock_photo` `visual_query` emitted by Gemini previously failed Pydantic validation (`card.headline` / `stock_query` non-blank constraints) and aborted the full script generation run.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 134] - 2027-01-01 (Phase 12 Task 12.6a: Split `src/qa.py` into `src/qa/` Package)
+- **Feature Added / Modified**:
+  - Split [`src/qa.py`](src/qa/) (`1,007` lines — last remaining `src/` file ≥1,000 lines) into a cohesive sibling package following `AGENTS.md` Rule 23 (all submodules `<420` lines), completing **Task 12.6a**:
+    - `src/qa/models.py` (`67` lines): `StreamProbeInfo`, `LoudnessMetrics`, `QaCheckResult`, `PrePublishQaReport`, and callback aliases.
+    - `src/qa/media.py` (`385` lines): `ffmpeg` stream/FPS/decode probing (`_FPS_RE`), `ebur128` loudness measurement, companion artifact checks, `check_stream_integrity()`, and `check_loudness_range()`.
+    - `src/qa/content.py` (`416` lines): word/digit number parsing, `_check_stat_card_numbers()`, `check_duration_sanity()`, and `check_source_citations()`.
+    - `src/qa/cli.py` (`165` lines): `run_prepublish_qa()`, `format_qa_report()`, `build_arg_parser()`, and CLI `main()`.
+    - `src/qa/__init__.py` (`90` lines) & `src/qa/__main__.py` (`8` lines): full backwards-compatible facade re-exports (`__all__`) and `python -m src.qa` entrypoint.
+  - Checked off `src/qa.py` and **Task 12.6a** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) Resource Map, and archived `[Entry 119]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/qa.py` (deleted), `src/qa/{__init__,__main__,models,media,content,cli}.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Pure structural refactor; all existing imports (`from src.qa import ...`) and `python -m src.qa` CLI usage remain unchanged.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 133] - 2027-01-01 (Phase 12 Task 12.6a: Split `src/social_export.py` into `src/social_export/` Package)
+- **Feature Added / Modified**:
+  - Split [`src/social_export.py`](src/social_export/) (`1,028` lines — largest remaining `src/` file) into a cohesive sibling package following `AGENTS.md` Rule 23 (all submodules `<360` lines):
+    - `src/social_export/models.py` (`164` lines): export schemas, constants, `extract_story_groups()`, `_write_story_caption()`, `_parse_story_ids()`, and `_merge_social_report()`.
+    - `src/social_export/shorts.py` (`339` lines): `_select_beats_for_shorts_cap()`, WAV silence helpers, `_build_shorts_outro_beat()`, and `export_story_short()`.
+    - `src/social_export/carousel.py` (`356` lines): slide footer, photo/stat/source carousel renderers, and `export_story_carousel()`.
+    - `src/social_export/cli.py` (`215` lines): `export_episode_social()` concurrent orchestrator and CLI `main()`.
+    - `src/social_export/__init__.py` (`69` lines) & `src/social_export/__main__.py` (`8` lines): full backwards-compatible facade re-exports (`__all__`) and `python -m src.social_export` entrypoint.
+  - Checked off `src/social_export.py` under **Task 12.6a** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) Resource Map, and archived `[Entry 118]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/social_export.py` (deleted), `src/social_export/{__init__,__main__,models,shorts,carousel,cli}.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Pure structural refactor; all existing imports (`from src.social_export import ...`) and `python -m src.social_export` CLI usage remain unchanged.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 132] - 2027-01-01 (Cleanup: Output Caches, Obsolete Docs & Doc Index Sync)
+- **Feature Added / Modified**:
+  - **Code audit**: Verified `flake8 src tests` clean (0 issues), all 13 top-level `src/` modules actively referenced, and `pytest` baseline **188/188 passed**.
+  - **Output cleanup (`1,806.13 MB` freed; `6,426.64 MB` → `4,620.51 MB`)**: Deleted git-ignored benchmark/test directories (`output/2026-12-31-pd-test`, `output/2026-12-31-pd-test-2`, `output/india-image-benchmark`) and intermediate `render/` folders across `output/2026-12-26` through `output/2027-01-01` while preserving all `final.mp4`, `audio/`, `social/`, `visuals/`, manifests, and `design_kit/`.
+  - **Docs cleanup**: Removed completed/superseded docs (`docs/CRITICAL_REVIEW.md`, `docs/NAFO redesign.html`, `docs/tasks/NAFO Video Review 26 December 2026.txt`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`) and updated broken/stale references in [`docs/DESIGN_GUIDE.md`](docs/DESIGN_GUIDE.md), [`docs/README.md`](docs/README.md), and [`GUIDE.md`](GUIDE.md) (`19` → `21` test files, adding `test_video_review.py` and `test_visual_qa_fail_closed.py`). Kept `docs/visuals_workflow.md` (committed with its `docs/README.md` link), `docs/archive/`, `docs/tasks/TASK_efficiency.md`, and `docs/tasks/nafo_reels_improvement_tasks.md`.
+  - Archived `[Entry 117]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `GUIDE.md`, `docs/README.md`, `docs/DESIGN_GUIDE.md`, `docs/visuals_workflow.md`, `docs/CRITICAL_REVIEW.md` (deleted), `docs/NAFO redesign.html` (deleted), `docs/tasks/NAFO Video Review 26 December 2026.txt` (deleted), `docs/tasks/TASK_structure_and_hinglish_fixes.md` (deleted), `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (cleanup & documentation sync only).
+- **Bugs Fixed**: Removed dead links to deleted docs and synced `GUIDE.md` test-file count (`19` → `21`).
+- **Breaking Changes**: None.
+
+---
+
+## [Entry 131] - 2027-01-01 (Close Phase 13 Task 13.1 `P0`: Verified Account Recovery & Cleared `P0` Gate)
+- **Feature Added / Modified**:
+  - Closed **Task 13.1 (`P0`)** in [`docs/ROADMAP.md`](docs/ROADMAP.md) after confirming the `2026-12-31` outage was a temporary Meta account pause (no `META_PAGE_ACCESS_TOKEN` regeneration required).
+  - Read-only live verification passed (`GET /content_publishing_limit` HTTP `200`, `quota_usage=20/100`, `IG_ME` HTTP `200`, R2 media HTTP `200`, `2027-01-01` publishing resumed cleanly through `17:00 UTC`). Per owner decision, left all 13 failed `2026-12-31` items untouched on R2 to age out under automatic retention (`7d` media / `30d` record).
+  - Archived `[Entry 116]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved). Zero pending `P0` tasks remain in `docs/ROADMAP.md`.
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (docs/roadmap closure only).
+- **Bugs Fixed**: None (live recovery confirmed; code fix shipped in `[Entry 130]`).
+- **Breaking Changes**: None (note: `main` still awaits explicit owner approval to merge `dev` → `main` so GitHub Actions picks up `[Entry 128]` and `[Entry 130]`).
+
+---
+
+## [Entry 130] - 2027-01-01 (Phase 13 Task 13.1 Code Fix: Log Redacted Meta Graph API Error Bodies)
+- **Feature Added / Modified**:
+  - Added `_MAX_ERROR_BODY_CHARS = 1000` and `_format_error_detail(exc, secret="")` in [`src/meta_uploader/models.py`](src/meta_uploader/models.py) to redact secrets and append collapsed HTTP response bodies (`| response=...`) for `httpx.HTTPStatusError` without duplicating when already attached.
+  - Added `_raise_for_graph_status(resp, secret="")` in [`src/meta_uploader/graph.py`](src/meta_uploader/graph.py) (replacing all 10 raw `resp.raise_for_status()` calls across Facebook and Instagram API calls) using `from None` so tracebacks never expose unredacted token URLs while preserving `httpx.HTTPStatusError`, `.request`, and `.response`.
+  - Switched the Graph API / scheduling / publishing `except` handlers in [`src/meta_uploader/queue.py`](src/meta_uploader/queue.py) from `_redact_secret(str(exc), ...)` to `_format_error_detail(exc, ...)` so even raw `HTTPStatusError` exceptions from outside `graph.py` surface redacted response bodies in logs and `social_queue.json`.
+  - Added regression tests `test_graph_api_http_error_includes_redacted_response_body` and `test_format_error_detail_appends_body_for_raw_http_status_error` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
+  - Checked off the code-fix sub-item of **Task 13.1 (`P0`)** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (owner `META_PAGE_ACCESS_TOKEN` regeneration and R2 recovery remain `[ ]`), noted the gotcha in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 115]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/meta_uploader/models.py`, `src/meta_uploader/graph.py`, `src/meta_uploader/queue.py`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Internal helpers `_format_error_detail()` (`models.py`) and `_raise_for_graph_status()` (`graph.py`); `models.py` now imports `httpx` (already part of minimal CI deps in `.github/workflows/social_publish.yml`).
+- **Bugs Fixed**:
+  - Generic `httpx.HTTPStatusError` messages (e.g., `400 Bad Request`) previously hid Meta Graph API JSON error payloads (`error.type`, `error.code`, `error.message`, `fbtrace_id`) during CI failures like `OAuthException` code `190`.
+- **Breaking Changes**: None (note: `dev` → `main` remains blocked until Task 13.1's owner token refresh and R2 recovery sub-items are completed).
+
+---
+
+## [Entry 129] - 2026-12-31 (Roadmap: Add Phase 13 Task 13.1 `P0` for Meta Token `OAuthException` 190 & Error Logging)
+- **Feature Added / Modified**:
+  - Added **Phase 13 / Task 13.1 (`P0`)** to [`docs/ROADMAP.md`](docs/ROADMAP.md) tracking the active `Instagram Scheduled Publisher` outage (`OAuthException` code `190` on `META_PAGE_ACCESS_TOKEN`), redacted Graph API error-body logging in `src/meta_uploader/`, and R2 recovery for the 7 failed `2026-12-31` items.
+  - Because **Task 13.1** is a pending `P0`, `dev` → `main` merges are now blocked per `AGENTS.md` until resolved.
+  - Archived `[Entry 114]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (roadmap/tracking update only).
+- **Bugs Fixed**: None (root cause diagnosed and tracked as `P0`: Meta `OAuthException` code `190` missing Page permissions; R2 media verified HTTP `200`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 128] - 2026-12-31 (Fix CI `publish-due` Crash: Lazy-Import `src.video_review` in `src/meta_uploader/cli.py`)
 - **Feature Added / Modified**:
   - Moved `from src.video_review import require_video_review_signoff` from module top level into the `schedule` branch of [`src/meta_uploader/cli.py`](src/meta_uploader/cli.py) (matching the existing lazy `from src.social_export import SocialExportReport`).
@@ -122,120 +221,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 120] - 2026-12-31 (Phase 11 Task 11.14: Scriptwriter Batching Integrity — `F27`, `F28`)
-- **Feature Added / Modified**:
-  - Updated [`src/scriptwriter/generation.py`](src/scriptwriter/generation.py):
-    - Extracted `_call_gemini_schema()` (preserving `_call_gemini_structured()` signature and model-chain fallback behavior).
-    - **`F27`**: Added `_LlmEpisodeMetaSummary` and `_synthesize_episode_metadata()` so `_generate_batched_production_draft()` synthesizes `episode_title` and `youtube_description` across all *covered* headlines after merging batches, with a warning + Batch 1 fallback if that call fails.
-    - **`F28`**: Added `_retry_single_story_draft()` so any story still omitted after batch retry is retried individually; logs a clear warning and skips it if it still fails to return.
-  - Updated `test_cold_open_non_numeric_stat_downgrade_and_batching` and added `test_batched_draft_f27_and_f28_retry_omitted_and_synthesize_metadata` and `test_batched_draft_f27_falls_back_when_meta_synthesis_fails` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py).
-  - Checked off **Task 11.14** (and noted Pexels API unavailability under **Task 12.1**) in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 105]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/scriptwriter/generation.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: New internal helpers `_call_gemini_schema()`, `_LlmEpisodeMetaSummary`, `_synthesize_episode_metadata()`, and `_retry_single_story_draft()` in `src/scriptwriter/generation.py`; batched production runs make 1 extra lightweight metadata synthesis call.
-- **Bugs Fixed**:
-  - `F27`: Merged batched production drafts previously copied `episode_title` and `youtube_description` from Batch 1 only, omitting later batches' top stories.
-  - `F28`: Stories still omitted after a single batch retry were silently dropped with no individual retry and no warning.
-- **Breaking Changes**: None.
 
----
-
-## [Entry 119] - 2026-12-31 (Phase 12 Task 12.1 Code Fix: Fail Fast on Stock HTTP 401 & Preserve Fallbacks on Download 429)
-- **Feature Added / Modified**:
-  - Updated [`src/visuals/providers.py`](src/visuals/providers.py): added `_STOCK_SKIP_CODES = frozenset({401, 429})`, `_PD_SKIP_CODES = frozenset({403, 429})`, and `_record_skipped_provider()` so HTTP `401 Unauthorized` (e.g., invalid/expired `PEXELS_API_KEY`) and `403`/`429` add the provider to `skip_providers` and log a warning once per skip instead of retrying silently across queries and beats.
-  - Updated [`src/visuals/resolver.py`](src/visuals/resolver.py):
-    - Added thread-safe `shared_skip`/`skip_lock` propagation across pooled `_run_beat_remote_search()` workers so a `401`/`429` discovered in an earlier beat skips that provider for later queued beats.
-    - Generalized PD-only fallback reservation into `_select_candidates_to_try()` so no single provider (such as `pixabay` or `public_domain`) can monopolize all 5 download slots.
-    - Logged a warning when image downloads hit HTTP `429` / rate-limit bodies and added one bounded fallback download pass (up to 3 untried candidates from non-skipped providers) whenever rate-limiting occurs.
-  - Added regression tests `test_pexels_401_fails_fast_warns_and_skips_for_rest_of_run` and `test_pixabay_download_429_preserves_fallback_slots_and_retries_next_provider` in [`tests/test_visuals.py`](tests/test_visuals.py).
-  - Updated Task 12.1 sub-status in [`docs/ROADMAP.md`](docs/ROADMAP.md) (code fix `[x]`; owner `.env` `PEXELS_API_KEY` regeneration still `[ ]`), recorded the durable gotcha in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 104]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/visuals/providers.py`, `src/visuals/resolver.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `_run_provider_search()` / `_execute_search_batch()` return optional HTTP status codes instead of `bool`; `_run_beat_remote_search()` accepts optional `shared_skip` and `skip_lock` parameters.
-- **Bugs Fixed**:
-  - HTTP `401 Unauthorized` from Pexels was not included in provider skip codes and logged nothing, causing every beat and broadened/tail retry to repeat failing API calls.
-  - Pixabay `largeImageURL` HTTP `429` download throttling could exhaust the top-5 download slice and strand valid fallback candidates from Unsplash/other providers.
-- **Breaking Changes**: None (owner still needs to regenerate/fix `PEXELS_API_KEY` in `.env` to restore Pexels results).
-
----
-
-## [Entry 118] - 2026-12-31 (Fix Silent TTS Batch-Split Merging & Duplication via Marker Accounting & Bisection Recovery)
-- **Feature Added / Modified**:
-  - Updated `group_beats_into_batches()` in [`src/tts/splitting.py`](src/tts/splitting.py) to count `_BATCH_PAUSE_MARKER` (`28` chars/gap) against `max_chars_per_batch` and lowered `max_beats_per_batch` from `18` to `16` so actual sent prompts stay within cap instead of reaching `2,000–2,250` chars (`90–105s` monolithic turns).
-  - Added `detect_batch_split_anomalies()` in [`src/tts/splitting.py`](src/tts/splitting.py) (re-exported in [`src/tts/__init__.py`](src/tts/__init__.py)) flagging beats whose speaking rate (`chars/sec`) deviates sharply from batch/reference median (`ratio < 0.66` or `> 1.65`, `min_chars=25`). Verified `3/3` hits across real corrupted episodes (`2026-12-31` `beat_15` `0.52`, `2026-12-26` `beat_62` `0.61`, `2026-12-29` `beat_06` `0.65`) with `0` false positives across all 6 production episodes.
-  - Added `_synthesize_and_split_batch()` and `max_split_recovery_calls: int = 6` in [`src/tts/__init__.py`](src/tts/__init__.py) so anomalous batches automatically retry via bounded recursive bisection (writing `batch_XX_a.wav` / `batch_XX_b.wav`), and unrecovered anomalous beats are never poisoned into `audio/tts_cache.json`.
-  - Added regression tests `test_group_beats_into_batches_counts_pause_marker_overhead`, `test_detect_batch_split_anomalies_flags_merged_and_allows_normal`, and `test_generate_tts_auto_recovers_corrupted_batch_split_via_bisection` in [`tests/test_tts.py`](tests/test_tts.py).
-  - Recorded the durable TTS batch-size/duplication gotcha in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and archived `[Entry 103]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/tts/splitting.py`, `src/tts/__init__.py`, `tests/test_tts.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `group_beats_into_batches()` adds `marker_len: int = len(_BATCH_PAUSE_MARKER)` and defaults `max_beats_per_batch=16`; `generate_tts_for_episode()` adds `max_split_recovery_calls: int = 6`; new public helper `detect_batch_split_anomalies()`.
-- **Bugs Fixed**:
-  - `group_beats_into_batches()` previously ignored `_BATCH_PAUSE_MARKER` characters, allowing oversized `2,000–2,250` char single-turn requests (`90–105s` audio) to Gemini 3.8 TTS. On `2026-12-31` `batch_00.wav` (`90.000s` exact), `gemini-3.8-flash-tts` duplicated the final line (`beat_17`) verbatim (19 spoken lines for 18 beats), forcing `split_pcm_by_dp_silences()` to merge `beat_15`+`beat_16` into `beat_15.wav` (`8.12s`, `0.52×` median CPS) and place duplicate `beat_17` into both `beat_16.wav` and `beat_17.wav`.
-  - `generate_tts_for_episode()` previously lacked post-split anomaly detection/recovery and permanently cached shifted/merged splits (also uncovered on `2026-12-26` `beat_62` `0.61×` and `2026-12-29` `beat_06` `0.65×`).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 117] - 2026-12-31 (Fix Wikimedia Commons HTTP 403 Downloads, Fallback Slots & PD Guards)
-- **Feature Added / Modified**:
-  - Exported `WIKIMEDIA_USER_AGENT` and enforced `16x9`/`9x16` orientation filtering in `_search_wikimedia_commons()` in [`src/visuals/providers.py`](src/visuals/providers.py).
-  - Updated `_download_candidate_bytes()` in [`src/visuals/resolver.py`](src/visuals/resolver.py) to pass `WIKIMEDIA_USER_AGENT` for `public_domain` downloads, passed `is_public_domain=(cand.provider == "public_domain")` to `evaluate_candidate_relevance()`, and reserved up to 3 fallback stock slots whenever the top 5 remote candidates are all `public_domain`.
-  - Tightened [`src/visuals/relevance.py`](src/visuals/relevance.py): expanded Indian civic/bank foreign-conflict terms (`white house`, `wells fargo`, `wesbanco`, `bank of america`, `bank of canada`, `seychelles`, `frankfort, ky`, `kentucky`) and added `is_public_domain=True` guards blocking museum/antique photos (`museum`, `sangrahalaya`) when not queried and blocking unrelated named officials (`_PD_OFFICIAL_NAME_RE`) whose surname is absent from the beat query/context.
-  - Added regression tests `test_wikimedia_download_sends_user_agent_and_falls_back_when_pd_fails` and `test_public_domain_guards_reject_wrong_official_museum_and_foreign_bank` in [`tests/test_visuals.py`](tests/test_visuals.py).
-  - Recorded the durable `upload.wikimedia.org` `User-Agent` and PD-guard gotcha in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and archived `[Entry 102]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/visuals/providers.py`, `src/visuals/resolver.py`, `src/visuals/relevance.py`, `tests/test_visuals.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `evaluate_candidate_relevance()` adds optional `is_public_domain: bool = False` keyword argument; `config/channel.yaml` retains `unsplash`/`pixabay` as primary/fallback for generic scenes.
-- **Bugs Fixed**:
-  - `upload.wikimedia.org` rejected `_download_candidate_bytes()` with HTTP `403` because no `User-Agent` header was sent on image downloads (only on search API calls), causing `public_domain` to land `0` assets in `assets/stock/catalog.db`.
-  - When all 5 top remote candidates were `public_domain` and failed to download, `candidates_to_try[:5]` never attempted `unsplash`/`pixabay` fallbacks and dropped beats to `local_card`.
-  - Wikimedia Commons returned unrelated named officials (e.g., *Shri Shivraj Patil* for an *Ashwini Vaishnaw* beat, US SBA Administrator *Isabel Guzman* for an RBI beat), foreign banks (*WesBanco, Frankfort, KY*), and museum photos (*Government Museum - Mathura*, *Museum De Javasche Bank*) when tested as P1.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 116] - 2026-12-31 (Fix R2 Weak ETag `412` Conflict on Conditional Queue `PUT`)
-- **Feature Added / Modified**:
-  - Updated `R2Client.get_bytes_with_etag()` in [`src/meta_uploader/r2.py`](src/meta_uploader/r2.py) to send `Accept-Encoding: identity` on queue `GET` requests and strip any leading `W/` weak-ETag prefix before storing the ETag used by conditional `If-Match` `PUT`.
-  - Added regression test `test_r2_get_bytes_requests_identity_and_normalizes_weak_etag` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
-  - Updated durable R2 ETag gotcha in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and archived `[Entry 101]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader/r2.py`, `tests/test_meta_uploader.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None.
-- **Bugs Fixed**:
-  - Live Cloudflare R2 `GET` requests without `Accept-Encoding: identity` returned gzip-encoded responses with weak ETags (`W/"..."`), causing every conditional `If-Match` `PUT` in `R2Client.save_queue()` to fail unconditionally with HTTP `412` (`QueueConflictError`).
-- **Breaking Changes**: None.
-
----
-
-## [Entry 115] - 2026-12-30 (Phase 11 Task 11.13: Gather Reliability — `F24`, `F25`, `F26`)
-- **Feature Added / Modified**:
-  - Updated [`src/gather.py`](src/gather.py):
-    - **`F24`**: Added `_blocked_keyword_match()` using whole-word/phrase boundaries (`(?<![a-z0-9])...(?![a-z0-9])`) with simple plural matching (`s`/`es` and consonant `y`/`ies`), and logged dropped items in `_is_blocked()`.
-    - **`F25`**: Logged failed HTTP fetches in `_fetch_url_text()` and per-feed skips in `gather_news()`, and refused to overwrite an existing `stories.json` when zero stories are gathered (logs warning and returns bundle unchanged).
-    - **`F26`**: Added `_MAX_FUTURE_SKEW = timedelta(minutes=5)`, `_IST_SUFFIX_RE`, `_IST_TZ = +05:30`, and optional `now_utc` kwarg on `parse_entry_timestamp()` (wired through `gather_news()`, `fetch_trending_topics()`, `_parse_google_trends_rss()`, and `_fetch_trend_news_items()`).
-  - Added `test_f24_blocked_keywords_use_word_boundaries_and_log_drops`, `test_f25_logs_failed_fetches_and_preserves_existing_stories_json`, and `test_f26_parse_entry_timestamp_maps_ist_and_rejects_future` in [`tests/test_gather.py`](tests/test_gather.py).
-  - Checked off **Task 11.13** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 100]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `parse_entry_timestamp()`, `fetch_trending_topics()`, `_parse_google_trends_rss()`, and `_fetch_trend_news_items()` accept optional `now_utc`; `gather_news()` no longer overwrites an existing `stories.json` on 0 gathered stories.
-- **Bugs Fixed**:
-  - `F24`: Substring keyword blocking previously dropped legitimate stories containing `"factor"`, `"reactor"`, `"contractor"`, or `"tractor"` when `"actor"` was blocked.
-  - `F25`: Feed outages previously failed silently and overwrote a good `stories.json` with an empty list.
-  - `F26`: `"IST"` timestamps fell back to naive UTC and far-future feed dates passed the 24-hour filter.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 114] - 2026-12-30 (Phase 11 Task 11.12: Interactive Review Safety — `F36`, `F37`)
-- **Feature Added / Modified**:
-  - Updated [`src/scriptwriter/review.py`](src/scriptwriter/review.py):
-    - **`F36`**: Validated inline narration edits with `check_hinglish_narration()` inside `_apply_beat_edit()` (re-prompting on Devanagari/pure-English/empty input in `hinglish_audio_en_text` mode) and re-checked all beats before saving `approved=True` on interactive `[a]pprove` in `approve_script()`.
-    - **`F37`**: Returned `bool` change flags from `_apply_beat_edit()` and `_edit_english_and_stat_fields()`, tracked `has_unsaved_edits` in `approve_script()`, and prompted `You have unsaved edits. Discard and quit? [y/N]:` before discarding on `[q]uit`.
-  - Added `test_interactive_review_f36_and_f37_hinglish_and_unsaved_quit` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py).
-  - Checked off **Task 11.12** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 99]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/scriptwriter/review.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `_apply_beat_edit()` and `_edit_english_and_stat_fields()` now return `bool` indicating whether fields changed; interactive review validates Hinglish on edits/approval and confirms discard on `[q]uit`.
-- **Bugs Fixed**:
-  - `F36`: Inline narration edits previously bypassed `check_hinglish_narration()`, allowing Devanagari or pure-English text into `script.json` during manual review.
-  - `F37`: Entering `[q]uit` in `approve_script()` silently discarded pending inline edits without warning.
-- **Breaking Changes**: None.
-
----
 
 
 

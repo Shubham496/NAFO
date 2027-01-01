@@ -25,9 +25,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - [ ] **(P2)** Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
   - [ ] **(P3)** Replace deprecated `hi_audio_en_text` fixture strings in `tests/test_uploader.py` with `hinglish_audio_en_text` (removes 6 deprecation warnings).
 - [ ] **Task 11.15 (P1 — Validation & Metadata Safety: `F29`, `F30`, `F31`)** (`src/scriptwriter/validation.py`):
-  - **`F29` (P1 — Medium)**: Add deterministic fallbacks for blank `outro_on_screen` (fixed outro text) and blank `visual_query` (chapter title) instead of failing the whole script run.
-  - **`F30` (P2 — Medium)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()`.
-  - **`F31` (P3 — Low)**: Require ≥2 distinct Hinglish function-word markers (preventing false passes on a single word like `par`) and reject Devanagari characters in on-screen text fields.
+  - [x] **`F29` (P1 — Medium)**: Add deterministic fallbacks for blank `outro_on_screen` (fixed outro text) and blank `visual_query` (chapter title) instead of failing the whole script run.
+  - [ ] **`F30` (P2 — Medium)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()`.
+  - [ ] **`F31` (P3 — Low)**: Require ≥2 distinct Hinglish function-word markers (preventing false passes on a single word like `par`) and reject Devanagari characters in on-screen text fields.
 - [ ] **Task 11.16 (P2 — Pacing, Pronunciation & Hook Check: `F32`, `F33`, `F34`)** (`src/scriptwriter/prompts.py`, `src/scriptwriter/validation.py`, `config/pronunciation.json`):
   - **`F32` (P2 — Medium)**: Derive prompt word targets from the actual story/chunk count and `min/max_beats_per_story × beat word bounds` so single-batch, 3-story chunk, and 10-story prompts do not contradict each other.
   - **`F33` (P3 — Low)**: Allow digit-adjacent units/currency (`500MW`, `100km`, `Rs500`) in `normalize_pronunciation()` and add `"Rs."` to `config/pronunciation.json` so `"Rs. 500"` no longer becomes `"rupees. 500"`.
@@ -66,10 +66,10 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - Add an opt-in **PIB India** photo fetcher (`pib.gov.in` RSS `ModId=6&Lang=1&Regid=3` using a `TubeProject/0.1` `User-Agent`; note `WIKIMEDIA_USER_AGENT` hit HTTP `403` from `www.pib.gov.in`) strictly for **same-day Indian government/minister** beats under **GODL-India** attribution.
   - Filter out infographics, stamps, embedded third-party/non-GODL images, portrait crops, and low-res files (`< 600px` wide); match strictly by press-release topic/named minister (benchmark returned real same-day *Ashwini Vaishnaw* portrait + snowy military rescue photo).
 - [ ] **Task 12.6 (P2 — Modularize Files >500 Lines, Rule 23 Touch-to-Split)** *(17 `src/` + 9 `tests/` files; split one module per slice on a dedicated branch, preserving `__init__.py` re-exports & `__main__.py`)*:
-  - [ ] **12.6a (P2 — `src/` ≥1,000 lines, split first)**:
+  - [x] **12.6a (P2 — `src/` ≥1,000 lines, split first)**:
     - [x] **(P2)** `src/gather.py` (`1,185` lines) → `src/gather/` package (`fetching.py`, `trends.py`, `clustering.py`, `dedup.py`, `cli.py`, `__init__.py`, `__main__.py`)
-    - [ ] **(P2)** `src/social_export.py` (`1,028` lines) → `src/social_export/` package (cards/carousel, shorts render, CLI)
-    - [ ] **(P2)** `src/qa.py` (`1,007` lines) → `src/qa/` package (media/audio checks, citations/numeric consistency, report/CLI)
+    - [x] **(P2)** `src/social_export.py` (`1,028` lines) → `src/social_export/` package (cards/carousel, shorts render, CLI)
+    - [x] **(P2)** `src/qa.py` (`1,007` lines) → `src/qa/` package (`models.py`, `media.py`, `content.py`, `cli.py`, `__init__.py`, `__main__.py`)
   - [ ] **12.6b (P2 — `src/` 600–999 lines, split next)**:
     - [ ] **(P2)** `src/cards.py` (`942` lines)
     - [ ] **(P2)** `src/visuals/resolver.py` (`753` lines) *(split ahead of/with Tasks 12.3–12.4)*
@@ -79,3 +79,13 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
     - [ ] **(P3)** `src/assembler/overlays.py` (`567`), `src/visual_qa.py` (`566`), `src/visuals/providers.py` (`553`), `src/assembler/render.py` (`551`), `src/stock_catalog.py` (`536`), `src/pipeline/__init__.py` (`528`), `src/meta_uploader/queue.py` (`521`), `src/uploader.py` (`516`), `src/schemas.py` (`514`), `src/tts/splitting.py` (`505`)
   - [ ] **12.6d (P3 — `tests/` >1,000 lines, split on touch)**:
     - [ ] **(P3)** `tests/test_visuals.py` (`1,893`), `tests/test_meta_uploader.py` (`1,573`), `tests/test_scriptwriter.py` (`1,162`), `tests/test_assembler.py` (`1,022`) *(550–976 range: `test_gather.py` `976`, `test_pipeline.py` `921`, `test_tts.py` `661`, `test_social_export.py` `599`, `test_qa.py` `550`)*
+
+---
+
+## Phase 13: Social Publisher Auth & Error Observability
+
+- [x] **Task 13.1 (P0 — Fix Instagram Scheduled Publisher `OAuthException` Code `190` & Log Graph API Error Bodies)** (`src/meta_uploader/graph.py`, `src/meta_uploader/queue.py`, `tests/test_meta_uploader.py`, `.env`, GitHub Actions secret):
+  - *Incident (`2026-12-31`)*: `Instagram Scheduled Publisher` failed on `graph.facebook.com/v22.0/***/media` with HTTP `400` (`OAuthException` code `190`). Owner confirmed account was temporarily paused by Meta (no token regeneration required); verified `2027-01-01` healthy (`GET /content_publishing_limit` HTTP `200`, `quota_usage=20/100`, `2027-01-01` posts published cleanly through `17:00 UTC`).
+  - [x] **(P0)** Owner action: verified no token regeneration needed (account was temporarily paused by Meta; live publishing resumed cleanly on `2027-01-01`).
+  - [x] **(P0)** Code fix: include redacted Meta Graph API JSON error response body (`exc.response.text`) when raising/logging `httpx.HTTPStatusError` in `src/meta_uploader/graph.py` / `src/meta_uploader/queue.py` (with regression test in `tests/test_meta_uploader.py`) so future failures never hide behind generic `400 Bad Request`.
+  - [x] **(P0)** Recovery: verified read-only (`GET /content_publishing_limit` HTTP `200`, `quota_usage=20/100`, `IG_ME` HTTP `200`, R2 media HTTP `200`); per owner choice, left all 13 failed `2026-12-31` items untouched on R2 to age out via automatic retention cleanup (`7d` media / `30d` record).

@@ -9,11 +9,11 @@ Central index for **TubeProject** governance, architecture, policy, and implemen
 | **[`CURRENT_STATE.md`](CURRENT_STATE.md)** | AI Coding Assistants | Verified `.venv` commands, technical patterns, and session-start protocol. |
 | **[`../Changes_logs.md`](../Changes_logs.md)** | Developers & AI Agents | Active rolling changelog (latest 15 entries only). |
 | **[`Changes_logs_old.md`](Changes_logs_old.md)** | Maintainers | Archived changelog history (Entries 16+). |
-| **[`ROADMAP.md`](ROADMAP.md)** | Product & Engineering | Phased implementation checklist (Phases 0–9 & A–G). |
+| **[`ROADMAP.md`](ROADMAP.md)** | Product & Engineering | Active phased implementation checklist (Phases 11–13). |
 | **[`architecture.md`](architecture.md)** | Engineers | Stage contracts, JSON data models, and `ffmpeg` assembly architecture. |
-| **[`CRITICAL_REVIEW.md`](CRITICAL_REVIEW.md)** | Maintainers | Prioritized production correctness, delivery, cache, pacing, recovery, and efficiency work. |
+| **[`visuals_workflow.md`](visuals_workflow.md)** | Developers & Channel Owner | Complete Stage 4 (`visuals`) workflow, Vision QA internals, review file list & `10 -> 8` story impact analysis. |
 | **[`copyright_and_policy.md`](copyright_and_policy.md)** | Channel Owner & AI | Copyright-safe image rules, YouTube Reused Content prevention, and disclosure guidelines. |
-| **[`DESIGN_GUIDE.md`](DESIGN_GUIDE.md)** | Design & Engineering | Official future NAFO visual design guide extracted from [`NAFO redesign.html`](NAFO%20redesign.html) (Cobalt/Navy/Yellow/White + `Archivo`). |
-| **[`tasks/`](tasks/)** | Product & Engineering | Active task lists & reviews (`nafo_reels_improvement_tasks.md`, `TASK_efficiency.md`, `TASK_structure_and_hinglish_fixes.md`, `NAFO Video Review 26 December 2026.txt`). |
+| **[`DESIGN_GUIDE.md`](DESIGN_GUIDE.md)** | Design & Engineering | Official NAFO visual design guide (Cobalt/Navy/Yellow/White + `Archivo`). |
+| **[`tasks/`](tasks/)** | Product & Engineering | Active task lists (`nafo_reels_improvement_tasks.md`, `TASK_efficiency.md`). |
 | **[`research/`](research/)** | Channel Owner & Strategy | Competitor reviews & format analysis (`instagram_competitor_review.md`). |
 | **[`archive/`](archive/)** | Maintainers | Archived pointer stubs moved out of the repository root. |

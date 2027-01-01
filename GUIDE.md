@@ -141,8 +141,20 @@ TubeProject/
 │   │   ├── overlays.py              # Pillow lower-thirds, split panels & English caption strips
 │   │   └── render.py                # Encoder probe, motion filters, chapter render & concat
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
-│   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
-│   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
+│   ├── social_export/                 # Stage 6 package: per-story 9:16 Reels/Shorts & 4:5 IG carousels
+│   │   ├── __init__.py              # Facade: public/test re-exports
+│   │   ├── __main__.py              # `python -m src.social_export` CLI entrypoint
+│   │   ├── models.py                # Export schemas, story grouping, captions & merge helpers
+│   │   ├── shorts.py                # 9:16 Shorts cap, silence padding, outro & MP4 export
+│   │   ├── carousel.py              # 4:5 photo, stat & source PNG carousel slide renderer
+│   │   └── cli.py                   # Concurrent episode exporter & CLI main()
+│   ├── qa/                            # Stage 6 package: automated pre-publish QA checks
+│   │   ├── __init__.py              # Facade: public/test re-exports
+│   │   ├── __main__.py              # `python -m src.qa` CLI entrypoint
+│   │   ├── models.py                # QA probe, loudness, check & report schemas
+│   │   ├── media.py                 # Stream probing, ebur128 loudness & companion artifacts
+│   │   ├── content.py               # Duration parity, stat-card numbers & citation checks
+│   │   └── cli.py                   # QA report runner, formatter & CLI main()
 │   ├── video_review.py              # Stage 6: Human Gate #2 video_review.json sign-off & QA gate
 │   ├── run_log/                       # SQLite run, timing & media_files log package (logs/run_logs.db)
 │   │   ├── __init__.py              # Facade: RunLogDB, CLI & schema re-exports
@@ -186,7 +198,7 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (19 test files)
+└── tests/                           # Automated pytest suite (21 test files)
     ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
@@ -203,6 +215,8 @@ TubeProject/
     ├── test_thumbnail.py            # Unit tests for 1280x720 collage/hero thumbnails & gating
     ├── test_tts.py                  # Unit tests for Gemini TTS fallback, DP silence split & timings
     ├── test_uploader.py             # Unit tests for YouTube OAuth, QA gates & scheduled upload
+    ├── test_video_review.py         # Unit tests for Human Gate #2 video_review.json sign-off
+    ├── test_visual_qa_fail_closed.py # Unit tests for fail-closed Vision QA & circuit breaker
     ├── test_visuals.py              # Unit tests for stock pool diversity, subtype matching & PD/CC visuals
     ├── test_cards_and_qa.py         # Unit tests for Pillow branded cards & automated visual QA filter
     └── test_assembler.py            # Unit & ffmpeg integration tests for Stage 5 assembly, ducking & SRT
@@ -221,7 +235,7 @@ TubeProject/
 | Older implementation history | [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) |
 | Pipeline stages & JSON schemas | [`docs/architecture.md`](docs/architecture.md) |
 | Copyright & YouTube monetization rules | [`docs/copyright_and_policy.md`](docs/copyright_and_policy.md) |
-| Official visual design guide (active) | [`docs/DESIGN_GUIDE.md`](docs/DESIGN_GUIDE.md) (from [`docs/NAFO redesign.html`](docs/NAFO%20redesign.html)) |
+| Official visual design guide (active) | [`docs/DESIGN_GUIDE.md`](docs/DESIGN_GUIDE.md) |
 | Run timings, episode media index & credits | [`src/run_log/`](src/run_log/__init__.py) (`logs/run_logs.db`) |
 | Changing news feeds or trust tiers | [`config/sources.yaml`](config/sources.yaml) |
 | Fixing TTS acronym pronunciation | [`config/pronunciation.json`](config/pronunciation.json) |

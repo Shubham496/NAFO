@@ -1595,3 +1595,112 @@ def test_meta_uploader_import_stays_within_minimal_ci_deps() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr or proc.stdout
+
+
+def test_graph_api_http_error_includes_redacted_response_body(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Graph API HTTP errors must surface redacted JSON bodies in errors and logs."""
+    export = _make_export(tmp_path)
+    queue = build_social_queue(
+        export,
+        start_local=datetime(2026, 12, 24, 3, 0, tzinfo=timezone.utc),
+    )
+    due_item = queue.items[0]
+    due_item.ig_status = "queued"
+    due_item.r2_keys = ["social/reel.mp4"]
+    due_item.public_urls = ["https://cdn.example.com/reel.mp4"]
+    queue.items[1].ig_status = "skipped"
+
+    secret_token = "SUPER_SECRET_OAUTH_190_TOKEN"
+    meta = MetaConfig(ig_user_id="67890", page_access_token=secret_token)
+    oauth_body = {
+        "error": {
+            "message": f"Invalid token {secret_token} (access_token={secret_token})",
+            "type": "OAuthException",
+            "code": 190,
+            "fbtrace_id": "TRACE123",
+        }
+    }
+
+    def meta_400(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json=oauth_body)
+
+    with pytest.raises(httpx.HTTPStatusError) as exc_info:
+        publish_instagram_item(
+            meta,
+            due_item,
+            client=httpx.Client(transport=httpx.MockTransport(meta_400)),
+            poll_interval_sec=0.0,
+        )
+    raised_msg = str(exc_info.value)
+    assert "OAuthException" in raised_msg
+    assert '"code":190' in raised_msg or '"code": 190' in raised_msg
+    assert "TRACE123" in raised_msg
+    assert secret_token not in raised_msg
+    assert "access_token=***" in raised_msg
+
+    store: dict[str, bytes] = {
+        DEFAULT_QUEUE_KEY: queue.model_dump_json().encode("utf-8"),
+    }
+
+    def r2_handler(request: httpx.Request) -> httpx.Response:
+        key = request.url.path.split("/my-bucket/", 1)[1]
+        if request.method == "GET":
+            return httpx.Response(200, content=store[key])
+        if request.method == "PUT":
+            store[key] = request.content
+            return httpx.Response(200)
+        return httpx.Response(405)
+
+    r2 = R2Client(
+        R2Config(
+            endpoint_url="https://acct.r2.cloudflarestorage.com",
+            access_key_id="AK",
+            secret_access_key="SK",
+            bucket_name="my-bucket",
+            public_base_url="https://cdn.example.com",
+        ),
+        client=httpx.Client(transport=httpx.MockTransport(r2_handler)),
+    )
+    updated, published, failed = publish_due_items(
+        meta,
+        r2,
+        now_utc=datetime(2026, 12, 24, 3, 5, tzinfo=timezone.utc),
+        http_client=httpx.Client(transport=httpx.MockTransport(meta_400)),
+        poll_interval_sec=0.0,
+    )
+    assert published == 0
+    assert failed == 1
+    ig_err = updated.items[0].ig_error or ""
+    assert ig_err.count(" | response=") == 1
+    assert "OAuthException" in ig_err
+    assert secret_token not in ig_err
+    assert "access_token=***" in ig_err
+    stdout = capsys.readouterr().out
+    assert "OAuthException" in stdout
+    assert secret_token not in stdout
+
+
+def test_format_error_detail_appends_body_for_raw_http_status_error() -> None:
+    """Raw HTTPStatusError from outside graph.py still logs its redacted body."""
+    from src.meta_uploader.models import _format_error_detail
+
+    secret = "RAW_SECRET_TOK"
+    req = httpx.Request(
+        "POST",
+        f"https://graph.facebook.com/v22.0/123/media?access_token={secret}",
+    )
+    resp = httpx.Response(
+        400,
+        text=f'{{"error":{{"message":"bad {secret}","code":190}}}}',
+        request=req,
+    )
+    try:
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        detail = _format_error_detail(exc, secret)
+    assert " | response=" in detail
+    assert '"code":190' in detail
+    assert secret not in detail
+    assert "access_token=***" in detail

@@ -1,0 +1,130 @@
+# Approved Indian entity image library (F44).
+# Drop verified, copyright-safe photos (.jpg/.jpeg/.png/.webp) into each entity's
+# folder. Approved matches skip remote stock search and Vision QA, rotating across
+# available files so the same image is not repeated back to back.
+#
+# `generic_aliases` are words (e.g. "Parliament", "Police") that are suppressed
+# whenever the beat text references another country without an India-specific alias.
+
+entities:
+  - id: parliament
+    name: Parliament of India
+    folder: assets/entities/parliament
+    aliases:
+      - Indian Parliament
+      - Parliament of India
+      - Sansad
+      - Sansad Bhavan
+      - Lok Sabha
+      - Rajya Sabha
+      - New Parliament Building
+      - Parliament House New Delhi
+      - Parliament
+    generic_aliases:
+      - Parliament
+
+  - id: rbi
+    name: Reserve Bank of India
+    folder: assets/entities/rbi
+    aliases:
+      - RBI
+      - Reserve Bank
+      - Reserve Bank of India
+      - Bharatiya Reserve Bank
+      - Monetary Policy Committee
+      - MPC RBI
+    generic_aliases:
+      - Reserve Bank
+      - Monetary Policy Committee
+
+  - id: supreme_court
+    name: Supreme Court of India
+    folder: assets/entities/supreme_court
+    aliases:
+      - Supreme Court of India
+      - Indian Supreme Court
+      - Sarvochch Nyayalaya
+      - Supreme Court New Delhi
+      - SCI
+      - CJI
+      - Supreme Court
+    generic_aliases:
+      - Supreme Court
+
+  - id: rashtrapati_bhavan
+    name: Rashtrapati Bhavan
+    folder: assets/entities/rashtrapati_bhavan
+    aliases:
+      - Rashtrapati Bhavan
+      - Rashtrapati Niwas
+      - President of India House
+      - President's House India
+      - Raisina Hill
+
+  - id: isro
+    name: Indian Space Research Organisation
+    folder: assets/entities/isro
+    aliases:
+      - ISRO
+      - Indian Space Research Organisation
+      - Indian Space Research Organization
+      - Sriharikota
+      - Satish Dhawan Space Centre
+      - Gaganyaan
+      - Chandrayaan
+
+  - id: indian_railways
+    name: Indian Railways
+    folder: assets/entities/indian_railways
+    aliases:
+      - Indian Railways
+      - Bharatiya Rail
+      - Vande Bharat
+      - IRCTC
+      - Rail Mantralaya
+      - Ministry of Railways India
+      - Railway Ministry India
+      - Railways
+    generic_aliases:
+      - Railways
+
+  - id: indian_police
+    name: Indian Police
+    folder: assets/entities/indian_police
+    aliases:
+      - Indian Police
+      - Delhi Police
+      - Mumbai Police
+      - UP Police
+      - Kolkata Police
+      - Bengaluru Police
+      - Chennai Police
+      - Hyderabad Police
+      - Maharashtra Police
+      - CRPF
+      - CISF
+      - BSF
+      - Police
+    generic_aliases:
+      - Police
+
+  - id: sebi
+    name: Securities and Exchange Board of India
+    folder: assets/entities/sebi
+    aliases:
+      - SEBI
+      - Securities and Exchange Board of India
+
+  - id: election_commission
+    name: Election Commission of India
+    folder: assets/entities/election_commission
+    aliases:
+      - Election Commission of India
+      - ECI
+      - Chunav Aayog
+      - Nirvachan Sadan
+      - Chief Election Commissioner
+      - Election Commission
+    generic_aliases:
+      - Election Commission
+      - Chief Election Commissioner

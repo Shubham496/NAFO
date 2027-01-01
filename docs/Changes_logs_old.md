@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 129] - 2026-12-31 (Roadmap: Add Phase 13 Task 13.1 `P0` for Meta Token `OAuthException` 190 & Error Logging)
+- **Feature Added / Modified**:
+  - Added **Phase 13 / Task 13.1 (`P0`)** to [`docs/ROADMAP.md`](docs/ROADMAP.md) tracking the active `Instagram Scheduled Publisher` outage (`OAuthException` code `190` on `META_PAGE_ACCESS_TOKEN`), redacted Graph API error-body logging in `src/meta_uploader/`, and R2 recovery for the 7 failed `2026-12-31` items.
+  - Because **Task 13.1** is a pending `P0`, `dev` → `main` merges are now blocked per `AGENTS.md` until resolved.
+  - Archived `[Entry 114]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (roadmap/tracking update only).
+- **Bugs Fixed**: None (root cause diagnosed and tracked as `P0`: Meta `OAuthException` code `190` missing Page permissions; R2 media verified HTTP `200`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 128] - 2026-12-31 (Fix CI `publish-due` Crash: Lazy-Import `src.video_review` in `src/meta_uploader/cli.py`)
 - **Feature Added / Modified**:
   - Moved `from src.video_review import require_video_review_signoff` from module top level into the `schedule` branch of [`src/meta_uploader/cli.py`](src/meta_uploader/cli.py) (matching the existing lazy `from src.social_export import SocialExportReport`).

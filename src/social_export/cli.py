@@ -195,6 +195,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     tz = resolve_timezone(cfg.channel.channel.timezone)
     run_date = date.fromisoformat(args.date) if args.date else datetime.now(tz).date()
     ep_dir = cfg.project_root / "output" / run_date.isoformat()
+    import time
+
+    from src.cli_summary import print_stage_summary
+
+    t0 = time.monotonic()
     report, report_path = export_episode_social(
         ep_dir / "script.json",
         cfg,
@@ -208,8 +213,20 @@ def main(argv: Optional[list[str]] = None) -> int:
         allow_unreviewed=args.allow_unreviewed,
         max_workers=args.workers,
     )
+    elapsed = time.monotonic() - t0
+    iso = run_date.isoformat()
     print(
         f"[social] exported {len(report.shorts)} shorts, "
         f"{len(report.posts)} carousels -> {report_path}"
+    )
+    print_stage_summary(
+        "social_export",
+        status="OK",
+        duration_sec=elapsed,
+        run_date=iso,
+        counts={"shorts": len(report.shorts), "carousels": len(report.posts)},
+        warnings=0,
+        artifact=report_path,
+        next_cmd=f"python -m src.meta_uploader schedule --date {iso}",
     )
     return 0

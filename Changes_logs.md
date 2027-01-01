@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 144] - 2027-01-01 (Phase 14 Task 14.5: Compact `[SUMMARY]` Blocks Across All 7 Stage CLIs)
+- **Feature Added / Modified**:
+  - Added [`src/cli_summary.py`](src/cli_summary.py) with `format_stage_summary()` and `print_stage_summary()` emitting a uniform 5–6 line `[SUMMARY]` stdout block (`stage`, `status`, `duration`, `date`, `counts`, `warnings`, `artifact`, `next`).
+  - Wired `print_stage_summary()` into all 7 stage CLI `main()` entrypoints (preserving existing single-line prints): [`src/gather/cli.py`](src/gather/cli.py), [`src/scriptwriter/__init__.py`](src/scriptwriter/__init__.py), [`src/tts/__init__.py`](src/tts/__init__.py), [`src/visuals/__init__.py`](src/visuals/__init__.py), [`src/assembler/__init__.py`](src/assembler/__init__.py), [`src/qa/cli.py`](src/qa/cli.py), and [`src/social_export/cli.py`](src/social_export/cli.py).
+  - Added [`tests/test_cli_summary.py`](tests/test_cli_summary.py) verifying line count/format and `gather`/`qa` CLI emission.
+  - Checked off **Task 14.5** (completing **Phase 14**) in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) (`28` → `29` test files + `cli_summary.py`), and archived `[Entry 129]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/cli_summary.py` (new), `src/gather/cli.py`, `src/scriptwriter/__init__.py`, `src/tts/__init__.py`, `src/visuals/__init__.py`, `src/assembler/__init__.py`, `src/qa/cli.py`, `src/social_export/cli.py`, `tests/test_cli_summary.py` (new), `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (additive stdout summary block on stage CLIs only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 143] - 2027-01-01 (Phase 14 Task 14.4: Lean Production Runbook & `CURRENT_STATE.md` Slimming)
 - **Feature Added / Modified**:
   - Updated [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md) to separate **Production Chat Mode (Lean Coordinator)** from Development Slice Mode, adding a copy-paste **Runbook Quick Card** (`pipeline doctor`, `patch_helper script check`, `patch_helper episode digest`, `review_pack`, `patch_helper audio anomalies`, `patch_helper visual swap`, `--only-chapters` / `--reuse-chapters`) and a **Subagent Delegation Pattern** table (Fact-Check Reviewer, Visual QA Inspector, Audio Spot-Checker, Failure Debugger) with the strict mutation serialization rule.
@@ -209,17 +222,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - Generic `httpx.HTTPStatusError` messages (e.g., `400 Bad Request`) previously hid Meta Graph API JSON error payloads (`error.type`, `error.code`, `error.message`, `fbtrace_id`) during CI failures like `OAuthException` code `190`.
 - **Breaking Changes**: None (note: `dev` → `main` remains blocked until Task 13.1's owner token refresh and R2 recovery sub-items are completed).
 
----
-
-## [Entry 129] - 2026-12-31 (Roadmap: Add Phase 13 Task 13.1 `P0` for Meta Token `OAuthException` 190 & Error Logging)
-- **Feature Added / Modified**:
-  - Added **Phase 13 / Task 13.1 (`P0`)** to [`docs/ROADMAP.md`](docs/ROADMAP.md) tracking the active `Instagram Scheduled Publisher` outage (`OAuthException` code `190` on `META_PAGE_ACCESS_TOKEN`), redacted Graph API error-body logging in `src/meta_uploader/`, and R2 recovery for the 7 failed `2026-12-31` items.
-  - Because **Task 13.1** is a pending `P0`, `dev` → `main` merges are now blocked per `AGENTS.md` until resolved.
-  - Archived `[Entry 114]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (roadmap/tracking update only).
-- **Bugs Fixed**: None (root cause diagnosed and tracked as `P0`: Meta `OAuthException` code `190` missing Page permissions; R2 media verified HTTP `200`).
-- **Breaking Changes**: None.
 
 
 

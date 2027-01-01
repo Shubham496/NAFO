@@ -154,6 +154,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         if args.output_dir
         else cfg.project_root / "output" / run_dt.isoformat()
     )
+    import time
+
+    from src.cli_summary import print_stage_summary
+
+    t0 = time.monotonic()
     report, report_path = run_prepublish_qa(
         episode_dir,
         cfg,
@@ -162,6 +167,28 @@ def main(argv: Optional[list[str]] = None) -> int:
         verify_decode=not args.skip_decode,
         preset_override=args.preset,  # type: ignore[arg-type]
     )
+    elapsed = time.monotonic() - t0
     print(format_qa_report(report))
     print(f"[qa] report -> {report_path}")
+    iso = run_dt.isoformat()
+    warn_count = sum(len(c.warnings) for c in report.checks)
+    fail_count = sum(1 for c in report.checks if not c.passed)
+    print_stage_summary(
+        "qa",
+        status="FAIL" if not report.passed else ("WARN" if warn_count else "OK"),
+        duration_sec=elapsed,
+        run_date=iso,
+        counts={
+            "checks": len(report.checks),
+            "passed": len(report.checks) - fail_count,
+            "failed": fail_count,
+        },
+        warnings=warn_count,
+        artifact=report_path,
+        next_cmd=(
+            f"python -m src.review_pack --date {iso}"
+            if report.passed
+            else f"python -m src.patch_helper episode digest --date {iso} --stage qa"
+        ),
+    )
     return 0 if report.passed else 1

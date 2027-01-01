@@ -399,6 +399,11 @@ def main() -> None:
     music = Path(args.music) if args.music else None
     only_chaps = parse_only_chapters(args.only_chapters)
 
+    import time
+
+    from src.cli_summary import print_stage_summary
+
+    t0 = time.monotonic()
     manifest, final_mp4, srt_path = assemble_episode(
         script_path=script_path,
         cfg=cfg,
@@ -409,7 +414,23 @@ def main() -> None:
         reuse_chapters=args.reuse_chapters,
         only_chapters=only_chaps,
     )
+    elapsed = time.monotonic() - t0
+    iso = run_date.isoformat()
     print(
         f"Assembled {final_mp4} ({manifest.total_duration_sec:.2f}s, "
         f"encoder={manifest.encoder}) + {srt_path}"
+    )
+    print_stage_summary(
+        "render",
+        status="OK",
+        duration_sec=elapsed,
+        run_date=iso,
+        counts={
+            "beats": len(manifest.beats),
+            "video_sec": f"{manifest.total_duration_sec:.1f}",
+            "encoder": manifest.encoder,
+        },
+        warnings=0,
+        artifact=final_mp4,
+        next_cmd=f"python -m src.pipeline qa --date {iso}",
     )

@@ -199,7 +199,7 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (21 test files)
+└── tests/                           # Automated pytest suite (22 test files)
     ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
@@ -218,6 +218,7 @@ TubeProject/
     ├── test_uploader.py             # Unit tests for YouTube OAuth, QA gates & scheduled upload
     ├── test_video_review.py         # Unit tests for Human Gate #2 video_review.json sign-off
     ├── test_visual_qa_fail_closed.py # Unit tests for fail-closed Vision QA & circuit breaker
+    ├── test_visual_entities.py      # Unit tests for Indian entity library & foreign-country guard (F44)
     ├── test_visuals.py              # Unit tests for stock pool diversity, subtype matching & PD/CC visuals
     ├── test_cards_and_qa.py         # Unit tests for Pillow branded cards & automated visual QA filter
     └── test_assembler.py            # Unit & ffmpeg integration tests for Stage 5 assembly, ducking & SRT

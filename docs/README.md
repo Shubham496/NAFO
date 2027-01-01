@@ -12,6 +12,7 @@ Central index for **TubeProject** governance, architecture, policy, and implemen
 | **[`ROADMAP.md`](ROADMAP.md)** | Product & Engineering | Active phased implementation checklist (Phases 11–13). |
 | **[`architecture.md`](architecture.md)** | Engineers | Stage contracts, JSON data models, and `ffmpeg` assembly architecture. |
 | **[`visuals_workflow.md`](visuals_workflow.md)** | Developers & Channel Owner | Complete Stage 4 (`visuals`) workflow, Vision QA internals, review file list & `10 -> 8` story impact analysis. |
+| **[`AGENT_EFFICIENCY_PLAN.md`](AGENT_EFFICIENCY_PLAN.md)** | Developers & AI Agents | Data-backed plan for operator scripts, subagent delegation, context slimming & `visuals`/`render` speedups. |
 | **[`copyright_and_policy.md`](copyright_and_policy.md)** | Channel Owner & AI | Copyright-safe image rules, YouTube Reused Content prevention, and disclosure guidelines. |
 | **[`DESIGN_GUIDE.md`](DESIGN_GUIDE.md)** | Design & Engineering | Official NAFO visual design guide (Cobalt/Navy/Yellow/White + `Archivo`). |
 | **[`tasks/`](tasks/)** | Product & Engineering | Active task lists (`nafo_reels_improvement_tasks.md`, `TASK_efficiency.md`). |

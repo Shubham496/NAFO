@@ -100,3 +100,24 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - [x] **(P0)** Owner action: verified no token regeneration needed (account was temporarily paused by Meta; live publishing resumed cleanly on `2027-01-01`).
   - [x] **(P0)** Code fix: include redacted Meta Graph API JSON error response body (`exc.response.text`) when raising/logging `httpx.HTTPStatusError` in `src/meta_uploader/graph.py` / `src/meta_uploader/queue.py` (with regression test in `tests/test_meta_uploader.py`) so future failures never hide behind generic `400 Bad Request`.
   - [x] **(P0)** Recovery: verified read-only (`GET /content_publishing_limit` HTTP `200`, `quota_usage=20/100`, `IG_ME` HTTP `200`, R2 media HTTP `200`); per owner choice, left all 13 failed `2026-12-31` items untouched on R2 to age out via automatic retention cleanup (`7d` media / `30d` record).
+
+---
+
+## Phase 14: Agent Offloading & Daily Production Efficiency *(from [`docs/AGENT_EFFICIENCY_PLAN.md`](AGENT_EFFICIENCY_PLAN.md))*
+
+> Motivation (`logs/run_logs.db` + `2027-01-01` run): `src/` is `23,342` lines (`tests/` `14,089`), raw `stories.json` is `408 KB`, `visuals` averages `437.2s` (max `1,092.8s`), `render` ran `3×` (`555.7s`), and manual/agent review created a `29 min` gap before render.
+
+- [ ] **Task 14.1 (P1 — Automated Review Pack & Episode Digest Scripts)**:
+  - [ ] **`(P1)`** Add `src/review_pack.py` (`python -m src.review_pack --date YYYY-MM-DD [--only-chapters ...]`) to generate labeled beat-level `ffmpeg` contact sheets + transition strips + compact `review_digest.md` (`< 3 KB`), automating `AGENTS.md` Rule #22.
+  - [ ] **`(P1)`** Extend `src/patch_helper.py` with `episode digest`, `visual swap` (atomic `visuals.json` + optional `catalog.db` ban + card re-render), and `audio anomalies` (CPS/silence/hold outliers).
+- [ ] **Task 14.2 (P1 — Incremental Render & Two-Tier Vision QA Cache)**:
+  - [ ] **`(P1)`** Add content-hashed chapter caching and `--only-chapters` / `--reuse-chapters` to `src/assembler/render.py` and `src/pipeline/cli.py` so single-beat patches re-render in `~15–30s` instead of `~195s`.
+  - [ ] **`(P1)`** Split `src/visual_qa.py` cache into *intrinsic* (`sha256(img)`) and *topic* (`sha256(img)|norm_query`, dropping `on_screen_text`) to eliminate redundant `5.0s` Vision QA calls on reused stock photos.
+- [ ] **Task 14.3 (P2 — Batched Vision QA, Preflight Doctor & Fact-Check Script)**:
+  - [ ] **`(P2)`** Add batched `2×2` grid Vision QA (`2–4` candidates per Gemini call) in `src/visual_qa.py` / `src/visuals/resolver.py` to cut `visuals` runtime ~60–70%.
+  - [ ] **`(P2)`** Add `python -m src.pipeline doctor` preflight check (keys, provider reachability, Meta token health, stale `run_logs.db` `running` rows, `output/` disk usage, `run.json` resume state).
+  - [ ] **`(P2)`** Add `patch_helper script check` pairing claims/numbers/dates with source snippets + Hinglish/Devanagari/hook checks before Human Gate #1 (pairs with `F18`/`F38`).
+- [ ] **Task 14.4 (P2 — Lean Production Runbook & Doc Slimming)**:
+  - [ ] **`(P2)`** Update `.agents/skills/daily-news-runbook/SKILL.md` to separate lean **Production Chat Mode** (Runbook Quick Card + subagent Fact-Check / Visual QA / Audio / Debugger roles) from Development Slice Mode, and split `docs/CURRENT_STATE.md` line 73 (`2,945` chars) into compact per-stage bullets.
+- [ ] **Task 14.5 (P3 — Stage CLI Summaries)**:
+  - [ ] **`(P3)`** Emit a compact 5–8 line `[SUMMARY]` stdout block at the end of all 7 stage CLIs (`gather`, `script`, `tts`, `visuals`, `render`, `qa`, `social_export`) so agents don't inspect large JSON outputs just to verify completion.

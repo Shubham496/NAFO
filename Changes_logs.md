@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 143] - 2027-01-01 (Phase 14 Task 14.4: Lean Production Runbook & `CURRENT_STATE.md` Slimming)
+- **Feature Added / Modified**:
+  - Updated [`.agents/skills/daily-news-runbook/SKILL.md`](.agents/skills/daily-news-runbook/SKILL.md) to separate **Production Chat Mode (Lean Coordinator)** from Development Slice Mode, adding a copy-paste **Runbook Quick Card** (`pipeline doctor`, `patch_helper script check`, `patch_helper episode digest`, `review_pack`, `patch_helper audio anomalies`, `patch_helper visual swap`, `--only-chapters` / `--reuse-chapters`) and a **Subagent Delegation Pattern** table (Fact-Check Reviewer, Visual QA Inspector, Audio Spot-Checker, Failure Debugger) with the strict mutation serialization rule.
+  - Split [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) line 73 (`2,945` chars) into 5 focused per-concern sub-bullets (local FTS5 relevance, stock API priority/rate limits, Wikimedia PD & reuse cap, Openverse, and Vision QA fail-closed + `src/visual_qa_batch.py` batching), preserving every gotcha verbatim.
+  - Checked off **Task 14.4** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 128]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `.agents/skills/daily-news-runbook/SKILL.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation and runbook workflow update only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 142] - 2027-01-01 (Phase 14 Task 14.3 Complete: Batched 2x2 Grid Vision QA)
 - **Feature Added / Modified**:
   - Added [`src/visual_qa_batch.py`](src/visual_qa_batch.py) (`384` lines; kept `src/visual_qa.py` untouched per Rule 23) implementing `BatchCandidate`, `build_vision_grid()` (1024×1024 JPEG with separate 32px header strips so `TL`/`TR`/`BL`/`BR` labels never cover corner watermarks), `check_visuals_batch_with_gemini()`, and `evaluate_batch_with_gate()` (heuristics → two-tier cache lookup → dedup by `(sha256, norm_query)` → single-image delegation for 1 item or 2–4 item batched Gemini calls sharing `VisionGate` pacing, breaker, model fallback chain, and atomic two-tier cache persistence).
@@ -209,18 +221,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Bugs Fixed**: None (root cause diagnosed and tracked as `P0`: Meta `OAuthException` code `190` missing Page permissions; R2 media verified HTTP `200`).
 - **Breaking Changes**: None.
 
----
-
-## [Entry 128] - 2026-12-31 (Fix CI `publish-due` Crash: Lazy-Import `src.video_review` in `src/meta_uploader/cli.py`)
-- **Feature Added / Modified**:
-  - Moved `from src.video_review import require_video_review_signoff` from module top level into the `schedule` branch of [`src/meta_uploader/cli.py`](src/meta_uploader/cli.py) (matching the existing lazy `from src.social_export import SocialExportReport`).
-  - Added regression test `test_meta_uploader_import_stays_within_minimal_ci_deps()` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py) verifying in a fresh subprocess that importing `src.meta_uploader` and parsing `publish-due --dry-run` never imports `feedparser`, `bs4`, `google.genai`, `imageio_ffmpeg`, `src.gather`, `src.qa`, `src.video_review`, or `src.social_export`.
-  - Recorded the durable minimal-CI-dependency constraint in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and archived `[Entry 113]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader/cli.py`, `tests/test_meta_uploader.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (`publish-due` now stays strictly within `.github/workflows/social_publish.yml`'s 6 minimal packages; `schedule` still enforces Gate #2 unchanged).
-- **Bugs Fixed**:
-  - GitHub Actions **Instagram Scheduled Publisher** (`publish-due`) crashed with `ModuleNotFoundError: No module named 'feedparser'` because `src/meta_uploader/cli.py` eagerly imported `src.video_review` -> `src.gather` (`feedparser`, `bs4`, `google-genai`) and `src.qa` (`imageio-ffmpeg`) at module load time, even though `publish-due` never calls `require_video_review_signoff()`.
-- **Breaking Changes**: None (note: GitHub Actions runs from `main`, so `dev` must be merged to `main` for scheduled runs to pick up the fix).
 
 
 ---

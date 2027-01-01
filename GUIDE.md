@@ -133,7 +133,8 @@ TubeProject/
 │   │   ├── __init__.py              # Facade: public/test re-exports & CLI main()
 │   │   ├── __main__.py              # `python -m src.visuals` CLI entrypoint
 │   │   ├── relevance.py             # Anti-noise, subtype conflicts, category & PD license/query heuristics
-│   │   ├── providers.py             # Wikimedia Commons, Pixabay, Unsplash, Pexels & image validation
+│   │   ├── wikimedia.py             # Wikipedia pageimages, Commons bitmap fallback, busy retry & legal guards
+│   │   ├── providers.py             # Pixabay, Unsplash, Pexels, Openverse & image validation (re-exports Wikimedia)
 │   │   └── resolver.py              # Local-first resolution, Vision QA gating, card fallback & visuals.json
 │   ├── cards.py                     # Stage 4: Pillow cobalt/navy cards (adaptive compact sizing with english_text)
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
@@ -206,7 +207,7 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (29 test files)
+└── tests/                           # Automated pytest suite (30 test files)
     ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_chapter_cache.py        # Unit tests for content-hashed chapter caching & --only-chapters
     ├── test_cli_summary.py          # Unit tests for compact [SUMMARY] blocks across stage CLIs
@@ -232,6 +233,7 @@ TubeProject/
     ├── test_visual_qa_fail_closed.py # Unit tests for fail-closed Vision QA & circuit breaker
     ├── test_visual_entities.py      # Unit tests for Indian entity library & foreign-country guard (F44)
     ├── test_visuals.py              # Unit tests for stock pool diversity, subtype matching & PD/CC visuals
+    ├── test_visuals_wikimedia.py    # Unit tests for pageimages, CirrusSearch retry & native-size/legal guards
     ├── test_cards_and_qa.py         # Unit tests for Pillow branded cards & automated visual QA filter
     ├── test_episode_ops.py          # Unit tests for episode digest, audio anomalies & atomic visual swap
     ├── test_review_pack.py          # Unit tests for contact-sheet tile specs & review_digest.md

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import logging
-import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Optional
@@ -16,9 +15,12 @@ from pydantic import BaseModel, ConfigDict
 from src.config_loader import AppConfig
 from src.schemas import AssetProvider, EpisodeScript, ScriptBeat
 from src.stock_catalog import AspectLabel
-from src.visuals.relevance import (
-    _is_safe_commons_license,
-    should_try_public_domain,
+from src.visuals.relevance import should_try_public_domain
+from src.visuals.wikimedia import (
+    WIKIMEDIA_USER_AGENT,
+    _search_wikimedia_commons,
+    _search_wikipedia_pageimages,
+    search_public_domain_wikimedia,
 )
 
 logger = logging.getLogger(__name__)
@@ -27,10 +29,15 @@ DEFAULT_STOCK_FETCH_WORKERS = 4
 _STOCK_SKIP_CODES = frozenset({401, 429})
 _PD_SKIP_CODES = frozenset({403, 429})
 _OPENVERSE_ALLOWED_LICENSES = frozenset({"cc0", "by", "by-sa"})
-WIKIMEDIA_USER_AGENT = (
-    "TubeProject/1.0 (https://github.com/nafo-news/TubeProject; "
-    "copyright-safe news visuals)"
-)
+
+__all__ = [
+    "DEFAULT_STOCK_FETCH_WORKERS",
+    "WIKIMEDIA_USER_AGENT",
+    "StockCandidate",
+    "_search_wikimedia_commons",
+    "_search_wikipedia_pageimages",
+    "search_public_domain_wikimedia",
+]
 
 
 class StockCandidate(BaseModel):
@@ -75,79 +82,6 @@ def _matches_orientation_and_size(
     if aspect == "9x16":
         return height >= width
     return True
-
-
-def _search_wikimedia_commons(
-    query: str,
-    *,
-    aspect: AspectLabel,
-    min_width: int,
-    min_height: int,
-    http_client: httpx.Client,
-    limit: int = 10,
-) -> list[StockCandidate]:
-    """Query Wikimedia Commons for verified PD/CC-BY original subject photos."""
-    resp = http_client.get(
-        "https://commons.wikimedia.org/w/api.php",
-        params={
-            "action": "query",
-            "generator": "search",
-            "gsrnamespace": "6",
-            "gsrsearch": query,
-            "gsrlimit": str(limit),
-            "prop": "imageinfo",
-            "iiprop": "url|size|mime|extmetadata",
-            "iiurlwidth": "1920",
-            "format": "json",
-        },
-        headers={"User-Agent": WIKIMEDIA_USER_AGENT},
-    )
-    resp.raise_for_status()
-    pages = (resp.json().get("query") or {}).get("pages") or {}
-    results: list[StockCandidate] = []
-    for page_id, page in pages.items():
-        infos = page.get("imageinfo") or []
-        if not infos:
-            continue
-        info = infos[0]
-        mime = str(info.get("mime") or "").lower()
-        if mime not in {"image/jpeg", "image/png", "image/webp"}:
-            continue
-        meta = info.get("extmetadata") or {}
-        lic_short = str((meta.get("LicenseShortName") or {}).get("value") or "").strip()
-        if not _is_safe_commons_license(lic_short):
-            continue
-
-        width = int(info.get("thumbwidth") or info.get("width") or 0)
-        height = int(info.get("thumbheight") or info.get("height") or 0)
-        img_url = str(info.get("thumburl") or info.get("url") or "").strip()
-        min_pd_w = min(min_width, 800) if aspect == "16x9" else min_width
-        min_pd_h = min(min_height, 600) if aspect == "16x9" else min_height
-        if not img_url or width < min_pd_w or height < min_pd_h:
-            continue
-        if aspect == "16x9" and width <= height:
-            continue
-        if aspect == "9x16" and height < width:
-            continue
-
-        raw_title = str(page.get("title") or "").removeprefix("File:")
-        desc_raw = str((meta.get("ImageDescription") or {}).get("value") or "")
-        desc_clean = re.sub(r"<[^>]+>", " ", desc_raw)
-        results.append(
-            StockCandidate(
-                provider="public_domain",
-                provider_asset_id=str(page_id),
-                image_url=img_url,
-                source_url=str(info.get("descriptionurl") or img_url),
-                license_name=f"Wikimedia Commons ({lic_short})",
-                width=width,
-                height=height,
-                tags=f"{raw_title} {desc_clean}".strip(),
-                title=raw_title,
-                description=" ".join(desc_clean.split()).strip() or raw_title,
-            )
-        )
-    return results
 
 
 def _search_pixabay(
@@ -529,7 +463,7 @@ def fetch_remote_candidates(
             initial_tasks.append(
                 (
                     "public_domain",
-                    lambda q=pd_query: _search_wikimedia_commons(
+                    lambda q=pd_query: search_public_domain_wikimedia(
                         q,
                         aspect=aspect,
                         min_width=min_width,

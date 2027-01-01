@@ -21,8 +21,10 @@ from src.visuals.providers import (
     _search_pixabay,
     _search_unsplash,
     _search_wikimedia_commons,
+    _search_wikipedia_pageimages,
     _verify_and_save_image,
     fetch_remote_candidates,
+    search_public_domain_wikimedia,
     target_visual_specs,
 )
 from src.visuals.relevance import (
@@ -54,6 +56,7 @@ __all__ = [
     "_search_pixabay",
     "_search_unsplash",
     "_search_wikimedia_commons",
+    "_search_wikipedia_pageimages",
     "_tokenize",
     "_verify_and_save_image",
     "evaluate_candidate_relevance",
@@ -62,6 +65,7 @@ __all__ = [
     "main",
     "resolve_stock_image_for_beat",
     "resolve_visuals_for_episode",
+    "search_public_domain_wikimedia",
     "should_try_public_domain",
     "target_visual_specs",
 ]

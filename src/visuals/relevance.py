@@ -678,17 +678,35 @@ def infer_stock_category(beat: ScriptBeat) -> str:
 
 
 def should_try_public_domain(beat: ScriptBeat) -> Optional[str]:
-    """Return a Wikimedia Commons query strictly for named landmark/entity beats."""
-    fields = (beat.chapter_title or "", beat.on_screen_text or "", beat.visual_query)
+    """Return a concise Wikimedia query strictly for named landmark/entity beats."""
+    # Search visual_query first for proper nouns, then headline/chapter separately so
+    # adjacent Title-Cased fields never concatenate into one unmatchable phrase.
+    fields = (beat.visual_query, beat.chapter_title or "", beat.on_screen_text or "")
     combined = " ".join(p for p in fields if p)
     tokens = _tokenize(combined)
     landmark_hints = tokens & _NAMED_INFRA_HINTS
     if not landmark_hints:
         return None
-    proper = _PROPER_NOUN_RE.findall(combined)
     hint = next(iter(sorted(landmark_hints)))
+
+    proper: list[str] = []
+    for field in fields:
+        if field:
+            proper.extend(_PROPER_NOUN_RE.findall(field))
     if proper:
-        return f"{proper[0]} {hint}"
+        words: list[str] = []
+        seen: set[str] = set()
+        for word in proper[0].split():
+            lw = word.lower()
+            if lw not in seen:
+                seen.add(lw)
+                words.append(word)
+        if hint not in seen and len(words) < 4:
+            words.append(hint)
+        elif hint not in seen and len(words) >= 4:
+            words = words[:3] + [hint]
+        return " ".join(words[:4])
+
     matched_entities = [
         w for w in _TOKEN_RE.findall(combined.lower()) if w in _ENTITY_TERMS
     ]

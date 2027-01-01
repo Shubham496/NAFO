@@ -5,6 +5,26 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 148] - 2027-01-02 (Visuals: Wikipedia `pageimages`, Commons Busy Retry & Legal/Size Guards)
+- **Feature Added / Modified**:
+  - Added [`src/visuals/wikimedia.py`](src/visuals/wikimedia.py) (keeping `src/visuals/providers.py` under soft cap per Rule #23) implementing:
+    - `search_public_domain_wikimedia()`: queries top `2` English Wikipedia articles via `prop=pageimages`, verifies every `File:` strictly on `commons.wikimedia.org` (never accepting local non-free `en.wikipedia.org` uploads), and falls back to Commons `gsrsearch` with `filetype:bitmap` when `<2` hits survive.
+    - `_wikimedia_get_json()`: detects HTTP-200 `cirrussearch-too-busy-error` (and other API errors), retries with backoff (`max_busy_retries=2`), and logs warnings instead of silently returning `0` results.
+    - `_effective_commons_dims()` & `_parse_commons_page()`: validates native `width`/`height` (blocking Wikimedia `iiurlwidth=1920` upscales of tiny originals and short downscaled panoramas), rejects `NonFree=true` and `Restrictions` (`trademarked`, `insignia`), warns on `personality`, and formats `AttributionRequired` `Artist`/`Credit` bylines onto `license_name`.
+  - Updated [`src/visuals/providers.py`](src/visuals/providers.py) (re-exporting Wikimedia helpers and calling `search_public_domain_wikimedia()` in `fetch_remote_candidates()`) and [`src/visuals/__init__.py`](src/visuals/__init__.py).
+  - Fixed `should_try_public_domain()` in [`src/visuals/relevance.py`](src/visuals/relevance.py) to run `_PROPER_NOUN_RE` per field (preferring `visual_query`), deduplicate tokens, and cap queries at `4` words.
+  - Added [`tests/test_visuals_wikimedia.py`](tests/test_visuals_wikimedia.py) covering all 4 fixes; updated [`GUIDE.md`](GUIDE.md) (`29` → `30` test files + `wikimedia.py`), recorded durable gotchas in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 133]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/visuals/wikimedia.py` (new), `src/visuals/providers.py`, `src/visuals/__init__.py`, `src/visuals/relevance.py`, `tests/test_visuals_wikimedia.py` (new), `GUIDE.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: No manifest/config schema change (`StockCandidate.license_name` now appends `— by <artist/credit>` for attribution-required Commons files, matching Openverse format). `src/visuals/providers.py` continues re-exporting `WIKIMEDIA_USER_AGENT` and `_search_wikimedia_commons`.
+- **Bugs Fixed**:
+  - Wikimedia Commons HTTP-200 `cirrussearch-too-busy-error` was silently swallowed as `0` hits.
+  - `should_try_public_domain()` concatenated adjacent Title-Cased fields (`chapter_title + on_screen_headline + visual_query`) into unmatchable queries returning PDF/DjVu scans.
+  - `_search_wikimedia_commons()` checked upscaled `thumbwidth`/`thumbheight` instead of native `width`/`height`, allowing sub-`800×600` images (e.g., `344×206`, `848×450`) past the size filter.
+  - Missing `extmetadata` checks for `NonFree`, `Restrictions` (`trademarked`/`insignia`/`personality`), and `Artist`/`Credit` attribution.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 147] - 2027-01-02 (Docs: Codify Efficiency-by-Design Rules for Future Code)
 - **Feature Added / Modified**:
   - Added TL;DR #11, Golden Rule #24 (**Efficiency-by-Design for New Code**), and a Step 3 lifecycle reminder in [`AGENTS.md`](AGENTS.md) requiring future features, stages, and CLIs to adopt the Phase 14 efficiency patterns (offloaded CLI digests/ops, compact `[SUMMARY]` output via `src/cli_summary.py`, atomic caching & incremental reruns, batched multimodal/LLM calls with fail-closed isolation, and offline validation before paid API spend).
@@ -203,22 +223,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - Checked off `src/qa.py` and **Task 12.6a** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) Resource Map, and archived `[Entry 119]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
 - **Files Affected**: `src/qa.py` (deleted), `src/qa/{__init__,__main__,models,media,content,cli}.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
 - **Important Pipeline / Schema Changes**: Pure structural refactor; all existing imports (`from src.qa import ...`) and `python -m src.qa` CLI usage remain unchanged.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
-
----
-
-## [Entry 133] - 2027-01-01 (Phase 12 Task 12.6a: Split `src/social_export.py` into `src/social_export/` Package)
-- **Feature Added / Modified**:
-  - Split [`src/social_export.py`](src/social_export/) (`1,028` lines — largest remaining `src/` file) into a cohesive sibling package following `AGENTS.md` Rule 23 (all submodules `<360` lines):
-    - `src/social_export/models.py` (`164` lines): export schemas, constants, `extract_story_groups()`, `_write_story_caption()`, `_parse_story_ids()`, and `_merge_social_report()`.
-    - `src/social_export/shorts.py` (`339` lines): `_select_beats_for_shorts_cap()`, WAV silence helpers, `_build_shorts_outro_beat()`, and `export_story_short()`.
-    - `src/social_export/carousel.py` (`356` lines): slide footer, photo/stat/source carousel renderers, and `export_story_carousel()`.
-    - `src/social_export/cli.py` (`215` lines): `export_episode_social()` concurrent orchestrator and CLI `main()`.
-    - `src/social_export/__init__.py` (`69` lines) & `src/social_export/__main__.py` (`8` lines): full backwards-compatible facade re-exports (`__all__`) and `python -m src.social_export` entrypoint.
-  - Checked off `src/social_export.py` under **Task 12.6a** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) Resource Map, and archived `[Entry 118]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/social_export.py` (deleted), `src/social_export/{__init__,__main__,models,shorts,carousel,cli}.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Pure structural refactor; all existing imports (`from src.social_export import ...`) and `python -m src.social_export` CLI usage remain unchanged.
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
 

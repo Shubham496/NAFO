@@ -182,7 +182,7 @@ def test_full_outage_fails_closed_and_trips_breaker_after_3_failures(
     assert gate.checked == 0
 
 
-def test_cache_persists_across_gates_differs_by_headline_and_precedes_breaker(
+def test_two_tier_cache_ignores_headline_and_precedes_breaker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     img = _make_textured_photo(tmp_path / "photo.jpg", 256, 256)
@@ -201,21 +201,63 @@ def test_cache_persists_across_gates_differs_by_headline_and_precedes_breaker(
     assert gate1.checked == 1
     cache_file = tmp_path / "logs" / "vision_qa_cache.json"
     assert cache_file.is_file()
-    assert len(json.loads(cache_file.read_text(encoding="utf-8"))) == 1
+    raw_cache = json.loads(cache_file.read_text(encoding="utf-8"))
+    assert len(raw_cache) == 2
+    assert any(k.startswith("intrinsic|m1|") for k in raw_cache)
+    assert any(k.startswith("topic|m1|") for k in raw_cache)
 
-    # Simulate open breaker on a brand-new gate: cached headline still hits.
+    # Same image + normalized query hits topic cache even with different headline.
     gate2 = visual_qa.VisionGate(min_interval_sec=0.0)
     gate2._open_until = float("inf")
-    hit = gate2(img, "  INDIAN   court ", "headline one", cfg)
+    hit = gate2(img, "  INDIAN   court ", "Completely Different Headline", cfg)
     assert hit.approved is True
     assert gate2.cache_hits == 1
     assert len(calls) == 1
 
-    # Different headline misses cache and fails closed against the open breaker.
-    miss = gate2(img, "indian court", "Different Headline", cfg)
+    # Different query misses topic cache and fails closed against the open breaker.
+    miss = gate2(img, "mumbai skyline", "Completely Different Headline", cfg)
     assert miss.approved is False
     assert miss.source == "vision_unavailable"
     assert gate2.unavailable_count == 1
+    assert len(calls) == 1
+    # Unavailable verdicts must never be persisted to either tier.
+    raw_after = json.loads(cache_file.read_text(encoding="utf-8"))
+    assert len(raw_after) == 2
+
+
+def test_intrinsic_defect_short_circuits_across_queries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    img = _make_textured_photo(tmp_path / "watermarked.jpg", 256, 256)
+    cfg = _fake_cfg(tmp_path, model="m1", fallback_models=())
+    calls: list[str] = []
+
+    def _wm(*_args: object, **_kwargs: object):
+        calls.append("called")
+        return visual_qa.VisualQaVerdict(
+            approved=False,
+            has_watermark=True,
+            matches_query=True,
+            reason="Getty watermark visible",
+            description="Stock photo with watermark",
+            source="gemini_vision",
+        )
+
+    monkeypatch.setattr(visual_qa, "check_visual_with_gemini", _wm)
+    gate1 = visual_qa.VisionGate(min_interval_sec=0.0)
+    first = gate1(img, "indian court", "Story A", cfg)
+    assert first.approved is False
+    assert first.has_watermark is True
+    assert len(calls) == 1
+
+    # Different query on a brand-new gate hits intrinsic cache & rejects immediately.
+    gate2 = visual_qa.VisionGate(min_interval_sec=0.0)
+    second = gate2(img, "mumbai metro station", "Story B", cfg)
+    assert second.approved is False
+    assert second.has_watermark is True
+    assert second.source == "gemini_vision"
+    assert "watermark" in second.reason.lower()
+    assert gate2.cache_hits == 1
     assert len(calls) == 1
 
 

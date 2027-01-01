@@ -5,6 +5,22 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 140] - 2027-01-01 (Phase 14 Task 14.2: Incremental Chapter Cache & Two-Tier Vision QA Cache)
+- **Feature Added / Modified**:
+  - **Task 14.2a (`P1` — Content-Hashed Chapter Cache)**:
+    - Added [`src/assembler/chapter_cache.py`](src/assembler/chapter_cache.py) (keeping `src/assembler/render.py` untouched per Rule 23) with `parse_only_chapters()`, `compute_chapter_hash()` (SHA-256 over video/encoder/theme/template, slot duration, visual asset file bytes, and visual beat fields excluding audio/SRT-only `narration`/`tts_text`/`caption_text`), atomic `render/chapter_hashes.json` persistence, and `render_chapters_with_cache()`.
+    - Wired `--reuse-chapters` and `--only-chapters ch_00,ch_03` into [`src/assembler/__init__.py`](src/assembler/__init__.py) (`assemble_episode()`, `main()`) and [`src/pipeline/`](src/pipeline/__init__.py) (`cli.py`, `stages.py`, `__init__.py`), forwarding kwargs only when set so fake test runners remain compatible. Always saves `chapter_hashes.json` on full renders, reuses unchanged MP4s on `--reuse-chapters`, and preserves untouched segments (rendering only missing ones) on `--only-chapters`.
+  - **Task 14.2b (`P1` — Two-Tier Vision QA Cache)**:
+    - Upgraded `VisionGate` in [`src/visual_qa.py`](src/visual_qa.py) to store two tiers in atomic `logs/vision_qa_cache.json`: *intrinsic* (`intrinsic|{model}|{sha256}`) recording `has_watermark`, `is_mockup_or_cartoon`, and factual `description` (short-circuits watermark/cartoon rejections across *all* queries), and *topic* (`topic|{model}|{sha256}|{norm_query}`, dropping `on_screen_text`) so reused stock photos hit cache regardless of headline wording. Preserves fail-closed contract: `vision_unavailable` is never cached and never triggers `mark_rejected()`.
+  - Added [`tests/test_chapter_cache.py`](tests/test_chapter_cache.py) and updated [`tests/test_visual_qa_fail_closed.py`](tests/test_visual_qa_fail_closed.py) (`test_two_tier_cache_ignores_headline_and_precedes_breaker`, `test_intrinsic_defect_short_circuits_across_queries`).
+  - Checked off **Task 14.2** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) (`24` → `25` test files + `chapter_cache.py`), updated [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) Vision QA cache note, and archived `[Entry 125]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/assembler/chapter_cache.py` (new), `src/assembler/__init__.py`, `src/pipeline/stages.py`, `src/pipeline/__init__.py`, `src/pipeline/cli.py`, `src/visual_qa.py`, `tests/test_chapter_cache.py` (new), `tests/test_visual_qa_fail_closed.py`, `GUIDE.md`, `docs/CURRENT_STATE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New `output/YYYY-MM-DD/render/chapter_hashes.json` manifest; new `--reuse-chapters` and `--only-chapters` flags on `python -m src.assembler` and `python -m src.pipeline`. `logs/vision_qa_cache.json` now uses `intrinsic|` and `topic|` keys (dropping `on_screen_text`).
+- **Bugs Fixed**: Caught during testing that `ScriptBeat` auto-populates `tts_text` and `caption_text` from `narration`; excluded all three audio/SRT-only fields from `compute_chapter_hash()` so narration wording edits without duration changes do not falsely invalidate rendered chapter pixels.
+- **Breaking Changes**: None (legacy flat `logs/vision_qa_cache.json` keys simply miss once and repopulate into the two-tier format).
+
+---
+
 ## [Entry 139] - 2027-01-01 (Phase 14 Task 14.1: `src/review_pack.py` & `patch_helper` Episode Ops)
 - **Feature Added / Modified**:
   - Added [`src/review_pack.py`](src/review_pack.py) (`python -m src.review_pack --date YYYY-MM-DD [--only-chapters ch_00,ch_03]`) automating `AGENTS.md` Rule #22: extracts 1 mid-beat frame per beat plus card/photo boundary cut frames (`CUT prev_beat>beat`) via fast `ffmpeg` input seeking, draws color-coded borders (green=photo/entity, yellow=fallback card, red=hold `>5.5s`, cyan=cut) and compact tile labels, stitches paginated PNG contact sheets, and writes compact `review/review_digest.md` (or `patch_digest.md`).
@@ -213,24 +229,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 125] - 2026-12-31 (Phase 12 Tasks 12.2 & 12.3: India Visual Query Localization, PD Guards & Reuse Cap)
-- **Feature Added / Modified**:
-  - **Task 12.2 (P1)**:
-    - Documented keeping `unsplash` as `visuals.primary_provider` in [`config/channel.yaml`](config/channel.yaml) (general B-roll remains on Unsplash, not `public_domain`).
-    - Updated rule 4 in `build_scriptwriter_prompt()` ([`src/scriptwriter/prompts.py`](src/scriptwriter/prompts.py)) to localize `visual_query` values for Indian stories (e.g., `'New Delhi Parliament'`, `'Mumbai skyline'`, `'Indian metro'`, `'Supreme Court of India'`) instead of generic prompts like `'government office building'` or `'voting ballot box'`.
-  - **Task 12.3 (P1)**:
-    - Hardened [`src/visuals/relevance.py`](src/visuals/relevance.py): (a) added `_WHITE_HOUSE_RE` requiring exact `"white house"` phrase match when queried (stops *Longfellow House* matching via `house`+`facade`+`exterior`); (b) added `Rep\.?` to `_PD_OFFICIAL_NAME_RE` (stops US *Rep. Hixson* press-conference mismatches); (c) added `_PD_INDIA_CONTEXT_TERMS`, `_PD_INDIA_CIVIC_TERMS`, and `_PD_INDIA_CANDIDATE_MARKERS` requiring an India/Indian marker (`india`, `indian`, `new delhi`, `sansad`, `lok sabha`, `rajya sabha`, `rashtrapati bhavan`) on `public_domain` civic/parliament queries in Indian story context (ordered after museum/official checks so specific reasons stay intact); and (d) added `"court"` to `_NAMED_INFRA_HINTS` and scoped `should_try_public_domain()` strictly to landmark/entity beats with an infra/civic hint (dropping the overly broad `proper[0]` and generic `q_words[-1]` fallbacks).
-    - Added `MAX_SAME_STORY_ASSET_USES = 2` in [`src/visuals/resolver.py`](src/visuals/resolver.py) so Step 3.5 alternates verified assets by least-used (avoiding the immediately preceding beat when possible) and caps every asset at 2 appearances per story (1 original + 1 reuse) instead of repeating across 3+ beats.
-  - Added regression tests `test_prompt_localizes_india_visual_queries` ([`tests/test_scriptwriter.py`](tests/test_scriptwriter.py)), `test_task_12_3_pd_guards_white_house_rep_india_civic_and_scoping`, and `test_task_12_3_step_3_5_reuse_alternates_and_caps_at_two` ([`tests/test_visuals.py`](tests/test_visuals.py)); updated `test_prefers_same_story_verified_photo_over_text_cards_keeps_stat_and_outro` for the 2-use cap.
-  - Checked off **Tasks 12.2** and **12.3** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated durable gotchas in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 110]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `config/channel.yaml`, `src/scriptwriter/prompts.py`, `src/visuals/relevance.py`, `src/visuals/resolver.py`, `tests/test_scriptwriter.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: New constant `MAX_SAME_STORY_ASSET_USES = 2` in `src/visuals/resolver.py`; `should_try_public_domain()` now returns `None` unless the beat contains a `_NAMED_INFRA_HINTS` term.
-- **Bugs Fixed**:
-  - `public_domain` queries could match *Longfellow House* for `"white house"`, US *Rep. Hixson* for press conferences, and *Parliament House, Canberra* for Indian parliament beats; broad `proper[0]` fallback also triggered Wikimedia searches on non-landmark headlines.
-  - Step 3.5 same-story reuse had no per-asset cap, allowing a single (potentially mismatched) photo to repeat across 3+ beats of one story.
-- **Breaking Changes**: None (Step 3.5 now falls back to `local_card` once every verified photo in a story reaches 2 appearances).
 
----
 
 
 

@@ -33,6 +33,14 @@ from src.assembler.captions import (
     split_english_timings,
     sync_metadata_chapters,
 )
+from src.assembler.chapter_cache import (
+    CHAPTER_HASHES_FILENAME,
+    compute_chapter_hash,
+    load_chapter_hashes,
+    parse_only_chapters,
+    render_chapters_with_cache,
+    save_chapter_hashes,
+)
 from src.assembler.overlays import (
     _draw_english_caption_strip,
     _render_card_english_overlay,
@@ -79,19 +87,25 @@ __all__ = [
     "_render_split_left_overlay",
     "_render_stat_accent_bar",
     "_split_caption_cues",
+    "CHAPTER_HASHES_FILENAME",
     "BeatSlot",
     "assemble_episode",
     "build_beat_slots",
     "build_episode_karaoke_timings",
+    "compute_chapter_hash",
     "concat_chapters",
     "export_srt_captions",
     "find_background_music",
     "group_slots_into_chapters",
+    "load_chapter_hashes",
     "main",
     "merge_stage_manifests",
     "mix_episode_audio",
+    "parse_only_chapters",
     "recompute_chapters_from_manifest",
     "render_chapter_segment",
+    "render_chapters_with_cache",
+    "save_chapter_hashes",
     "select_video_encoder",
     "split_english_lines",
     "split_english_timings",
@@ -212,6 +226,8 @@ def assemble_episode(
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     allow_unapproved: bool = False,
+    reuse_chapters: bool = False,
+    only_chapters: Optional[set[str]] = None,
 ) -> tuple[EpisodeManifest, Path, Path]:
     """Assemble per-chapter video, ducked/loudnorm audio, SRT, and ``final.mp4``."""
     if allow_unapproved:
@@ -263,19 +279,22 @@ def assemble_episode(
     encoder = select_video_encoder(preferred_encoder)
 
     chapters = group_slots_into_chapters(slots)
-    chapter_mp4s = [
-        render_chapter_segment(
-            chap,
-            idx,
-            render_dir=render_dir,
-            script=script,
-            cfg=cfg,
-            theme=theme,
-            template=template,
-            encoder=encoder,
-        )
-        for idx, chap in enumerate(chapters)
-    ]
+    chapter_mp4s, reused_count, rendered_count = render_chapters_with_cache(
+        chapters,
+        render_dir=render_dir,
+        script=script,
+        cfg=cfg,
+        theme=theme,
+        template=template,
+        encoder=encoder,
+        render_fn=render_chapter_segment,
+        reuse_chapters=reuse_chapters,
+        only_chapters=only_chapters,
+    )
+    print(
+        f"[render] chapters: {reused_count} reused, {rendered_count} rendered "
+        f"(total={len(chapters)})"
+    )
 
     video_only = concat_chapters(chapter_mp4s, render_dir / "video_only.mp4")
     final_mp4 = target_dir / "final.mp4"
@@ -360,6 +379,16 @@ def main() -> None:
         action="store_true",
         help="Allow running on script.json before human approval (dev testing only)",
     )
+    parser.add_argument(
+        "--reuse-chapters",
+        action="store_true",
+        help="Reuse unchanged cached chapter MP4s matching chapter_hashes.json",
+    )
+    parser.add_argument(
+        "--only-chapters",
+        default=None,
+        help="Comma-separated chapter IDs to force re-render (e.g. ch_00,ch_03)",
+    )
     args = parser.parse_args()
 
     cfg = load_config()
@@ -368,6 +397,7 @@ def main() -> None:
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     script_path = episode_dir / "script.json"
     music = Path(args.music) if args.music else None
+    only_chaps = parse_only_chapters(args.only_chapters)
 
     manifest, final_mp4, srt_path = assemble_episode(
         script_path=script_path,
@@ -376,6 +406,8 @@ def main() -> None:
         music_path=music,
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         allow_unapproved=args.allow_unapproved,
+        reuse_chapters=args.reuse_chapters,
+        only_chapters=only_chaps,
     )
     print(
         f"Assembled {final_mp4} ({manifest.total_duration_sec:.2f}s, "

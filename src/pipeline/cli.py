@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 from typing import Optional
 
+from src.assembler.chapter_cache import parse_only_chapters
 from src.pipeline.stages import VALID_TARGETS, _normalize_target, resolve_run_date
 from src.run_log import DEFAULT_LOG_DB_REL, RunLogDB
 from src.run_state import CORE_STAGE_ORDER, cleanup_output_dirs
@@ -86,6 +87,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--force-tts",
         action="store_true",
         help="Force fresh TTS synthesis even if cached beat WAVs match script.json",
+    )
+    parser.add_argument(
+        "--reuse-chapters",
+        action="store_true",
+        help="Reuse unchanged cached chapter MP4s during Stage 5 render",
+    )
+    parser.add_argument(
+        "--only-chapters",
+        default=None,
+        help="Comma-separated chapter IDs to re-render in Stage 5 (e.g. ch_00,ch_03)",
     )
     parser.add_argument(
         "--encoder",
@@ -220,6 +231,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             reuse_script=args.reuse_script,
             resume_from=args.resume_from,
             force_tts=args.force_tts,
+            reuse_chapters=args.reuse_chapters,
+            only_chapters=parse_only_chapters(args.only_chapters),
             music_path=music,
             preferred_encoder=args.encoder,  # type: ignore[arg-type]
             thumbnail_layout=args.thumbnail_layout,  # type: ignore[arg-type]

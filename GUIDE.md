@@ -82,7 +82,7 @@ TubeProject/
 │   ├── architecture.md              # Pipeline stages, Python module layout & JSON data contracts
 │   ├── copyright_and_policy.md      # Safe visuals, Fair Use risks, YouTube Reused/Synthetic policies
 │   ├── CURRENT_STATE.md             # Verified commands, technical patterns & session-start protocol
-│   ├── ROADMAP.md                   # Phased implementation checklist (canonical task status)
+│   ├── ROADMAP.md                   # Prioritized implementation checklist (canonical task status)
 │   ├── Changes_logs_old.md          # Archived changelog entries (Entry 16+ oldest records)
 │   ├── tasks/                       # Focused task lists (Reels, efficiency, Hinglish fixes)
 │   ├── research/                    # Competitor reviews & strategy notes

@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 138] - 2027-01-01 (Docs: Agent Efficiency Plan, Phase 14 Roadmap & `GUIDE.md` Test Count Sync)
+- **Feature Added / Modified**:
+  - Added [`docs/AGENT_EFFICIENCY_PLAN.md`](docs/AGENT_EFFICIENCY_PLAN.md) documenting data-backed findings from the repo (`src/`: `81` files / `23,342` lines; `tests/`: `22` files / `14,089` lines; `stories.json`: `407.7 KB`; `docs/CURRENT_STATE.md` line 73: `2,945` chars) and `logs/run_logs.db` (`visuals` avg `437.2s` / max `1,092.8s`, `render` `3×` on `2027-01-01`, `script` `7/15` failed, `29 min` pre-render gap), plus prioritized improvements across operator scripts (`review_pack`, `patch_helper` extensions, `--only-chapters` render, `pipeline doctor`), subagent delegation, context slimming, and Vision QA caching/batching.
+  - Linked `AGENT_EFFICIENCY_PLAN.md` in [`docs/README.md`](docs/README.md) and added **Phase 14 (`Tasks 14.1–14.5`, `P1`–`P3`)** to [`docs/ROADMAP.md`](docs/ROADMAP.md).
+  - Synced [`GUIDE.md`](GUIDE.md) test-file count (`21` → `22`, adding `test_visual_entities.py` from `0493b3e`).
+  - Archived `[Entry 123]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/AGENT_EFFICIENCY_PLAN.md` (new), `docs/README.md`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation & roadmap planning slice only; zero code changes).
+- **Bugs Fixed**: Synced stale `GUIDE.md` test count (`21` → `22`).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 137] - 2027-01-01 (Phase 12 Task 12.7: `F41` Bidirectional Photo Reuse & `F43`/`F42` Zero-AI Image-Gap Gate)
 - **Feature Added / Modified**:
   - **`F41`** ([`src/visuals/resolver.py`](src/visuals/resolver.py)): added `_asset_reuse_key()` and `_backfill_same_story_cards()` second pass in `resolve_visuals_for_episode()` so early photo-eligible `local_card` beats borrow verified photos from *any* beat in the same story while enforcing `MAX_SAME_STORY_ASSET_USES = 2` and avoiding back-to-back repeats whenever another eligible asset exists; intentional `stat_card`/`intro`/`outro` remain untouched. Deferred fallback `render_beat_card()` until after backfill to avoid wasted renders.
@@ -215,18 +228,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: `VisualsConfig` gains optional `low_priority_providers` (defaults to `[]`; `config/channel.yaml` sets `["pexels"]`).
 - **Bugs Fixed**: None (operational priority change while Pexels APIs are unavailable).
 - **Breaking Changes**: None (remove `"pexels"` from `config/channel.yaml` `visuals.low_priority_providers` once `PEXELS_API_KEY` is configured).
-
----
-
-## [Entry 123] - 2026-12-31 (Roadmap Priority Tags `P0`–`P3` Rule & Normalization)
-- **Feature Added / Modified**:
-  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) with a **Priority Legend** (`P0`–`P3`) and added explicit priority tags (`P0`, `P1`, `P2`, `P3`) to every task and subtask across Phases 11 and 12 (including upgrading **Task 11.17** from `P2` to `P3` to match its low-priority items `F21`–`F23`).
-  - Updated [`AGENTS.md`](AGENTS.md) Golden Rule 6 to require a priority indicator (`P0`, `P1`, `P2`, `P3`, etc.) on every task and subtask in `docs/ROADMAP.md`.
-  - Archived `[Entry 108]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `docs/ROADMAP.md`, `AGENTS.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Documentation/governance update only (no code or schema changes).
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
 
 ---
 

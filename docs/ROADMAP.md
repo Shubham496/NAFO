@@ -115,8 +115,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - [x] **`(P1)`** Split `src/visual_qa.py` cache into *intrinsic* (`intrinsic|model|sha256(img)`) and *topic* (`topic|model|sha256(img)|norm_query`, dropping `on_screen_text`) to eliminate redundant `5.0s` Vision QA calls on reused stock photos.
 - [ ] **Task 14.3 (P2 — Batched Vision QA, Preflight Doctor & Fact-Check Script)**:
   - [ ] **`(P2)`** Add batched `2×2` grid Vision QA (`2–4` candidates per Gemini call) in `src/visual_qa.py` / `src/visuals/resolver.py` to cut `visuals` runtime ~60–70%.
-  - [ ] **`(P2)`** Add `python -m src.pipeline doctor` preflight check (keys, provider reachability, Meta token health, stale `run_logs.db` `running` rows, `output/` disk usage, `run.json` resume state).
-  - [ ] **`(P2)`** Add `patch_helper script check` pairing claims/numbers/dates with source snippets + Hinglish/Devanagari/hook checks before Human Gate #1 (pairs with `F18`/`F38`).
+  - [x] **`(P2)`** Add `python -m src.pipeline doctor` preflight check (`src/doctor.py`: keys, provider reachability, Meta token health with secret redaction, stale `run_logs.db` `running` rows, `output/` disk usage, `run.json` resume state).
+  - [x] **`(P2)`** Add `patch_helper script check` (`src/script_check.py`) pairing claims/numbers/dates with source snippets + Hinglish/Devanagari/hook checks before Human Gate #1 (pairs with `F18`/`F38`).
 - [ ] **Task 14.4 (P2 — Lean Production Runbook & Doc Slimming)**:
   - [ ] **`(P2)`** Update `.agents/skills/daily-news-runbook/SKILL.md` to separate lean **Production Chat Mode** (Runbook Quick Card + subagent Fact-Check / Visual QA / Audio / Debugger roles) from Development Slice Mode, and split `docs/CURRENT_STATE.md` line 73 (`2,945` chars) into compact per-stage bullets.
 - [ ] **Task 14.5 (P3 — Stage CLI Summaries)**:

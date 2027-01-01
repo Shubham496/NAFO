@@ -168,6 +168,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="For 'cleanup': actually delete old output dirs (dry-run by default)",
     )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="For 'doctor': skip live HTTP provider and Meta token probes",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="For 'doctor': emit JSON report instead of plain text",
+    )
     return parser
 
 
@@ -175,6 +185,19 @@ def main(argv: Optional[list[str]] = None) -> int:
     """CLI entrypoint for single-stage and daily TubeProject runs."""
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+    if args.stage_pos == "doctor" or args.stage_flag == "doctor":
+        import src.pipeline as _pipeline_pkg
+        from src.doctor import (
+            doctor_report_json,
+            format_doctor_report,
+            run_doctor,
+        )
+
+        cfg = _pipeline_pkg.load_config()
+        today = resolve_run_date(args.date, cfg)
+        report = run_doctor(cfg, run_date=today, offline=args.offline)
+        print(doctor_report_json(report) if args.json else format_doctor_report(report))
+        return 0 if report.ok else 1
     if args.stage_pos == "cleanup" or args.stage_flag == "cleanup":
         import src.pipeline as _pipeline_pkg
 

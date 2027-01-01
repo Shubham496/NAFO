@@ -26,6 +26,7 @@ from src.episode_ops import (
 )
 from src.gather import resolve_timezone
 from src.schemas import EpisodeScript
+from src.script_check import check_script_package, format_script_check
 from src.stock_catalog import StockCatalog, StockRecord
 from src.tts import (
     BeatAudioTiming,
@@ -357,6 +358,16 @@ def _build_parser() -> argparse.ArgumentParser:
     swap_p.add_argument("--reason", default="", help="Reason when --ban-current is set")
     swap_p.add_argument("--stock-root", type=Path, default=None)
 
+    scr_p = sub.add_parser("script", help="Pre-Gate #1 script QA checks")
+    scr_sub = scr_p.add_subparsers(dest="action", required=True)
+    chk_p = scr_sub.add_parser(
+        "check", help="Pair script claims with sources + Hinglish/hook checks"
+    )
+    chk_p.add_argument("--date", default=None, help="Episode date YYYY-MM-DD")
+    chk_p.add_argument("--output-dir", default=None, help="Explicit episode dir")
+    chk_p.add_argument("--max-hook-words", type=int, default=10)
+    chk_p.add_argument("--json", action="store_true")
+
     return parser
 
 
@@ -407,6 +418,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.domain == "episode":
         print(build_episode_digest(episode_dir, stage=args.stage))
         return 0
+    if args.domain == "script":
+        res = check_script_package(episode_dir, max_hook_words=args.max_hook_words)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(format_script_check(res))
+        return 0 if res["passed"] else 1
     if args.domain == "visual":
         res = swap_beat_visual(
             episode_dir,

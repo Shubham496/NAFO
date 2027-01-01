@@ -5,6 +5,20 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 121] - 2026-12-31 (Roadmap Cleanup, Branch-First Workflow & `P0` `dev` → `main` Merge Gate)
+- **Feature Added / Modified**:
+  - Updated [`AGENTS.md`](AGENTS.md) (TL;DR Rule 4, Section 2 item 2, and Section 3 Step 6):
+    - Required **all improvements to be implemented on a separate branch first** (branched from `dev`), verified, and **merged into `dev` first** before pushing `dev`.
+    - Added the **`P0` Merge Gate**: if there are any pending (`[ ]`) `P0` tasks in [`docs/ROADMAP.md`](docs/ROADMAP.md), **`dev` must NOT be merged into `main`**.
+  - Cleared completed old tasks from [`docs/ROADMAP.md`](docs/ROADMAP.md) (removed completed **Phases 8–10**, completed **Phase 11** tasks `11.1`–`11.7`, `11.11`–`11.14`, and the completed `src/meta_uploader/` split sub-item of `11.10`) while preserving all pending `[ ]` Phase 11 tasks and all of **Phase 12** (latest phase; **Task 12.1 (P0)** remains open on owner `.env` `PEXELS_API_KEY` action, currently blocking `dev` → `main` merge).
+  - Archived `[Entry 106]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `AGENTS.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Process/governance update only (no code or schema changes).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 120] - 2026-12-31 (Phase 11 Task 11.14: Scriptwriter Batching Integrity — `F27`, `F28`)
 - **Feature Added / Modified**:
   - Updated [`src/scriptwriter/generation.py`](src/scriptwriter/generation.py):

@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 122] - 2026-12-31 (Phase 12 Task 12.6: Roadmap Subtasks for Files >500 Lines)
+- **Feature Added / Modified**:
+  - Audited all Python files in `src/` and `tests/` exceeding the 500-line soft cap (`AGENTS.md` Rule 23): found **17 `src/` files** (`3` ≥1,000 lines: `gather.py`, `social_export.py`, `qa.py`; `4` in 600–999; `10` in 501–599) and **9 `tests/` files** (`4` ≥1,000 lines: `test_visuals.py`, `test_meta_uploader.py`, `test_scriptwriter.py`, `test_assembler.py`).
+  - Added **Task 12.6 (P2 — Modularize Files >500 Lines)** with prioritized subtasks (`12.6a`–`12.6d`) to [`docs/ROADMAP.md`](docs/ROADMAP.md).
+  - Archived `[Entry 107]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Documentation/roadmap tracking update only (no code or schema changes).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 121] - 2026-12-31 (Roadmap Cleanup, Branch-First Workflow & `P0` `dev` → `main` Merge Gate)
 - **Feature Added / Modified**:
   - Updated [`AGENTS.md`](AGENTS.md) (TL;DR Rule 4, Section 2 item 2, and Section 3 Step 6):

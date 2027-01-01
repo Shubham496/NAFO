@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.assembler import assemble_episode
 from src.config_loader import AppConfig
 from src.gather import gather_news, resolve_timezone
-from src.qa import format_qa_report, run_prepublish_qa
+from src.qa import check_image_gaps, format_qa_report, run_prepublish_qa
 from src.run_log import RunLogDB
 from src.run_state import (
     EpisodeRunState,
@@ -227,6 +227,15 @@ def _run_visuals(
         allow_unapproved=allow_unapproved,
     )
     print(f"[visuals] resolved {len(assets)} assets -> {visuals_path}")
+    # F43: fail closed before rendering when visual gaps exceed configured limits.
+    if visuals_path.is_file() and script_path.is_file():
+        gap_res = check_image_gaps(episode_dir, cfg, assets=assets)
+        for warn in gap_res.warnings:
+            print(f"[visuals] WARN: {warn}")
+        if not gap_res.passed:
+            raise RuntimeError(
+                "Post-visuals image-gap gate failed: " + "; ".join(gap_res.errors)
+            )
     return {"visuals": str(visuals_path)}
 
 

@@ -674,6 +674,84 @@ def resolve_stock_image_for_beat(
     )
 
 
+def _asset_reuse_key(asset: VisualAsset) -> str:
+    """Return a stable dedup/cap key for a resolved non-card photo asset."""
+    return (
+        f"cat:{asset.catalog_asset_id}"
+        if asset.catalog_asset_id is not None
+        else f"path:{asset.local_path}"
+    )
+
+
+def _backfill_same_story_cards(
+    beats: list[ScriptBeat],
+    assets: list[VisualAsset],
+) -> int:
+    """Fill photo-eligible ``local_card`` beats from any beat in the same story.
+
+    Second pass after initial forward resolution (F41): lets early beats borrow
+    verified photos discovered later in the same story while enforcing
+    ``MAX_SAME_STORY_ASSET_USES`` and preferring non-adjacent beats. Leaves
+    intentional cards (``stat_card``, ``intro``, ``outro``) untouched.
+    """
+    story_indices: dict[str, list[int]] = {}
+    for idx, beat in enumerate(beats):
+        story_key = beat.story_id or beat.beat_id
+        story_indices.setdefault(story_key, []).append(idx)
+
+    replaced = 0
+    for indices in story_indices.values():
+        use_counts: dict[str, int] = {}
+        unique_photos: list[tuple[str, VisualAsset]] = []
+        for idx in indices:
+            asset = assets[idx]
+            if asset.provider == "local_card" or not Path(asset.local_path).is_file():
+                continue
+            key = _asset_reuse_key(asset)
+            if key not in use_counts:
+                unique_photos.append((key, asset))
+            use_counts[key] = use_counts.get(key, 0) + 1
+        if not unique_photos:
+            continue
+
+        for pos, idx in enumerate(indices):
+            beat = beats[idx]
+            if not _beat_wants_photo(beat) or assets[idx].provider != "local_card":
+                continue
+            eligible = [
+                (key, asset)
+                for key, asset in unique_photos
+                if use_counts[key] < MAX_SAME_STORY_ASSET_USES
+            ]
+            if not eligible:
+                break
+            neighbor_keys: set[str] = set()
+            if pos > 0:
+                prev_asset = assets[indices[pos - 1]]
+                if prev_asset.provider != "local_card":
+                    neighbor_keys.add(_asset_reuse_key(prev_asset))
+            if pos + 1 < len(indices):
+                next_asset = assets[indices[pos + 1]]
+                if next_asset.provider != "local_card":
+                    neighbor_keys.add(_asset_reuse_key(next_asset))
+            eligible.sort(
+                key=lambda item: (
+                    1 if item[0] in neighbor_keys else 0,
+                    use_counts[item[0]],
+                )
+            )
+            chosen_key, chosen_asset = eligible[0]
+            assets[idx] = chosen_asset.model_copy(
+                update={
+                    "beat_id": beat.beat_id,
+                    "story_source_url": beat.source_url,
+                }
+            )
+            use_counts[chosen_key] += 1
+            replaced += 1
+    return replaced
+
+
 def resolve_visuals_for_episode(
     script_path: Path,
     cfg: AppConfig,
@@ -792,15 +870,7 @@ def resolve_visuals_for_episode(
                             max_workers=max_workers,
                             prefetched_remote=prefetched,
                         )
-                        if asset.provider == "local_card":
-                            cw, ch = render_beat_card(
-                                beat,
-                                script.style_preset,
-                                Path(asset.local_path),
-                                cfg,
-                            )
-                            asset = asset.model_copy(update={"width": cw, "height": ch})
-                        else:
+                        if asset.provider != "local_card":
                             story_verified.append(asset)
                     else:
                         card_path = visuals_dir / f"{beat.beat_id}.png"
@@ -818,6 +888,21 @@ def resolve_visuals_for_episode(
                             story_source_url=beat.source_url,
                         )
                     assets.append(asset)
+
+                # F41: Second pass lets earlier beats borrow photos from later beats
+                # of the same story before rendering fallback cards for remaining gaps.
+                _backfill_same_story_cards(script.beats, assets)
+                for idx, (beat, asset) in enumerate(zip(script.beats, assets)):
+                    if _beat_wants_photo(beat) and asset.provider == "local_card":
+                        cw, ch = render_beat_card(
+                            beat,
+                            script.style_preset,
+                            Path(asset.local_path),
+                            cfg,
+                        )
+                        assets[idx] = asset.model_copy(
+                            update={"width": cw, "height": ch}
+                        )
             finally:
                 if pool is not None:
                     pool.shutdown(wait=True, cancel_futures=True)

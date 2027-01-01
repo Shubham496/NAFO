@@ -2509,3 +2509,156 @@ def test_openverse_requires_vision_qa_and_skips_429(
         )
     assert "openverse" in skipped
     assert any("openverse" in r.message and "429" in r.message for r in caplog.records)
+
+
+def test_f41_second_pass_backfills_early_cards_with_cap_and_no_adjacent(
+    tmp_path: Path,
+) -> None:
+    """F41: early photo-eligible cards borrow later same-story photos cleanly."""
+    from src.visuals.resolver import MAX_SAME_STORY_ASSET_USES
+
+    cfg = _isolated_cfg(tmp_path)
+    stock_root = tmp_path / "stock"
+    ep_dir = tmp_path / "output" / "2027-01-01"
+    ep_dir.mkdir(parents=True)
+
+    with StockCatalog(stock_root) as cat:
+        p_a = cat.target_path("infra", "metro viaduct", 1920, 1080, "unsplash", "u101")
+        p_a.write_bytes(_jpeg_bytes(1920, 1080, (20, 80, 140)))
+        rec_a = cat.register_asset(
+            provider="unsplash",
+            provider_asset_id="u101",
+            category="infra",
+            rel_path=p_a.relative_to(stock_root).as_posix(),
+            width=1920,
+            height=1080,
+            tags="metro viaduct concrete bridge pillars",
+            description="Elevated concrete metro rail viaduct.",
+            query="metro viaduct concrete bridge",
+            license_name="Unsplash License",
+            source_url="https://unsplash.com/photos/u101",
+        )
+        p_b = cat.target_path(
+            "infra", "station platform", 1920, 1080, "unsplash", "u102"
+        )
+        p_b.write_bytes(_jpeg_bytes(1920, 1080, (140, 80, 20)))
+        rec_b = cat.register_asset(
+            provider="unsplash",
+            provider_asset_id="u102",
+            category="infra",
+            rel_path=p_b.relative_to(stock_root).as_posix(),
+            width=1920,
+            height=1080,
+            tags="railway station platform commuters train",
+            description="Modern commuter railway station platform.",
+            query="railway station platform commuters",
+            license_name="Unsplash License",
+            source_url="https://unsplash.com/photos/u102",
+        )
+
+    beats = [
+        ScriptBeat(
+            beat_id="beat_00",
+            story_id="s1",
+            section="story",
+            chapter_title="City Rail Corridor",
+            narration="Naya rail corridor aaj shuru hua hai.",
+            on_screen_text="Rail Corridor Opens",
+            visual_type="stock_photo",
+            visual_query="quantum nebula submarine galaxy",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/rail",
+        ),
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s1",
+            section="context",
+            chapter_title="City Rail Corridor",
+            narration="Passengers ko isse kaafi relief milega.",
+            on_screen_text="Daily Commuters Benefit",
+            visual_type="headline_card",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/rail",
+        ),
+        ScriptBeat(
+            beat_id="beat_02",
+            story_id="s1",
+            section="context",
+            chapter_title="City Rail Corridor",
+            narration="Metro viaduct trial run complete hua.",
+            on_screen_text="Viaduct Trial Complete",
+            visual_type="stock_photo",
+            visual_query="metro viaduct concrete bridge",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/rail",
+        ),
+        ScriptBeat(
+            beat_id="beat_03",
+            story_id="s1",
+            section="context",
+            chapter_title="City Rail Corridor",
+            narration="Station platform par safety checks hue.",
+            on_screen_text="Station Safety Ready",
+            visual_type="stock_photo",
+            visual_query="railway station platform commuters",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/rail",
+        ),
+        ScriptBeat(
+            beat_id="beat_04",
+            story_id="s1",
+            section="context",
+            chapter_title="City Rail Corridor",
+            narration="Total line 24 km lambi hai.",
+            on_screen_text="Line Length",
+            visual_type="stat_card",
+            stat_value="24 km",
+            stat_label="Elevated Rail",
+            on_screen_source="Source: PIB",
+            source_url="https://example.com/rail",
+        ),
+    ]
+    script = EpisodeScript(
+        run_date=date(2027, 1, 1),
+        approved=True,
+        episode_title="Rail Corridor",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="City Rail Corridor",
+                source_name="PIB",
+                url="https://example.com/rail",
+            )
+        ],
+        beats=beats,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    empty_client = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(200, json={"hits": [], "results": []})
+        )
+    )
+    assets, _, _ = resolve_visuals_for_episode(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        stock_root=stock_root,
+        http_client=empty_client,
+        enable_vision_qa=False,
+        max_workers=1,
+    )
+    by_id = {a.beat_id: a for a in assets}
+    # Early photo-eligible beats borrow from later verified beats.
+    assert by_id["beat_00"].provider == "unsplash"
+    assert by_id["beat_01"].provider == "unsplash"
+    # beat_01 avoids repeating beat_02 back-to-back (picks rec_b instead of rec_a).
+    assert by_id["beat_01"].catalog_asset_id == rec_b.id
+    assert by_id["beat_02"].catalog_asset_id == rec_a.id
+    # Intentional stat_card stays a local_card.
+    assert by_id["beat_04"].provider == "local_card"
+    # Reuse cap respected across the story.
+    for cid in (rec_a.id, rec_b.id):
+        uses = sum(1 for a in assets if a.catalog_asset_id == cid)
+        assert uses <= MAX_SAME_STORY_ASSET_USES

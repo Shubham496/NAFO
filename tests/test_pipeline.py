@@ -634,11 +634,26 @@ def _make_disk_writing_runners(calls: list[str], *, approved: bool = True):
         )
 
     def _visuals(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
+        from src.schemas import VisualsManifest
+
         calls.append("visuals")
         vis_path = output_dir / "visuals" / "visuals.json"
         vis_path.parent.mkdir(parents=True, exist_ok=True)
-        vis_path.write_text('{"assets": []}', encoding="utf-8")
-        return ([SimpleNamespace(beat_id="beat_00")], None, vis_path)
+        asset = VisualAsset(
+            beat_id="beat_00",
+            local_path=str(output_dir / "visuals" / "beat_00.png"),
+            provider="unsplash",
+            license="Unsplash License",
+            source_url="https://unsplash.com/photos/beat_00",
+            width=1920,
+            height=1080,
+        )
+        manifest = VisualsManifest(
+            run_date=date.fromisoformat(output_dir.name),
+            assets=[asset],
+        )
+        vis_path.write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
+        return ([asset], manifest, vis_path)
 
     def _assemble(*, script_path: Path, cfg: AppConfig, output_dir: Path, **kwargs):
         manifest, video_path, srt_path = base.assemble_fn(

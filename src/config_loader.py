@@ -304,6 +304,10 @@ class VisualsConfig(BaseModel):
     reuse_cooldown_days: int = Field(default=0, ge=0, le=365)
     enable_public_domain_search: bool = True
     enable_openverse_search: bool = True
+    # F43 zero-AI image-gap limits (opening has no exemption).
+    max_opening_card_sec: float = Field(default=5.0, ge=0.0, le=60.0)
+    max_consecutive_card_sec: float = Field(default=6.0, ge=0.0, le=120.0)
+    max_non_photo_share_pct: float = Field(default=10.0, ge=0.0, le=100.0)
 
 
 class ChannelConfig(BaseModel):

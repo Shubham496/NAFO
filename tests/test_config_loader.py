@@ -59,6 +59,9 @@ def test_load_repo_configs_with_isolated_env(
     assert cfg.channel.visuals.allow_scraped_news_images is False
     assert cfg.channel.visuals.low_priority_providers == ["pexels"]
     assert cfg.channel.visuals.enable_openverse_search is True
+    assert cfg.channel.visuals.max_opening_card_sec == 5.0
+    assert cfg.channel.visuals.max_consecutive_card_sec == 6.0
+    assert cfg.channel.visuals.max_non_photo_share_pct == 10.0
     assert len(cfg.sources.enabled_sources) >= 1
     assert cfg.pronunciation.exact_replacements["RBI"] == "R B I"
     assert cfg.env.require_gemini_key() == "test-gemini-key"

@@ -5,6 +5,25 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 137] - 2027-01-01 (Phase 12 Task 12.7: `F41` Bidirectional Photo Reuse & `F43`/`F42` Zero-AI Image-Gap Gate)
+- **Feature Added / Modified**:
+  - **`F41`** ([`src/visuals/resolver.py`](src/visuals/resolver.py)): added `_asset_reuse_key()` and `_backfill_same_story_cards()` second pass in `resolve_visuals_for_episode()` so early photo-eligible `local_card` beats borrow verified photos from *any* beat in the same story while enforcing `MAX_SAME_STORY_ASSET_USES = 2` and avoiding back-to-back repeats whenever another eligible asset exists; intentional `stat_card`/`intro`/`outro` remain untouched. Deferred fallback `render_beat_card()` until after backfill to avoid wasted renders.
+  - **`F43` & `F42`**:
+    - Added configurable thresholds to `VisualsConfig` ([`src/config_loader.py`](src/config_loader.py)) and [`config/channel.yaml`](config/channel.yaml): `max_opening_card_sec: 5.0` (zero exemptions), `max_consecutive_card_sec: 6.0`, and `max_non_photo_share_pct: 10.0` (intentional `stat_card` and `intro`/`outro` exempt from consecutive/share limits).
+    - Added [`src/qa/image_gaps.py`](src/qa/image_gaps.py) (`estimate_beat_durations()`, `evaluate_image_gaps()`, `check_image_gaps()`), re-exported from [`src/qa/__init__.py`](src/qa/__init__.py), wired into `run_prepublish_qa()` ([`src/qa/cli.py`](src/qa/cli.py)), and removed the narrow `stock_photo`-only warning from [`src/qa/content.py`](src/qa/content.py) (all photo-eligible fallbacks now populate `details["fallback_beat_ids"]` and warnings).
+    - Wired fail-closed post-`visuals` validation into `_run_visuals()` ([`src/pipeline/stages.py`](src/pipeline/stages.py), passing fresh `assets=assets` so a stale `manifest.json` from a prior render is never read) and `python -m src.visuals` CLI ([`src/visuals/__init__.py`](src/visuals/__init__.py)).
+  - Added regression tests in [`tests/test_visuals.py`](tests/test_visuals.py) (`test_f41_second_pass_backfills_early_cards_with_cap_and_no_adjacent`), [`tests/test_qa.py`](tests/test_qa.py) (opening limit, consecutive limit + `F42` `headline_card` warning, share limit + `stat_card`/`outro` exemption, post-`visuals` hard-fail with estimated durations; updated `run_prepublish_qa` check list), [`tests/test_config_loader.py`](tests/test_config_loader.py), and updated `_make_disk_writing_runners()` in [`tests/test_pipeline.py`](tests/test_pipeline.py) to emit a schema-valid `VisualsManifest`.
+  - Checked off **Task 12.7** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 122]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `config/channel.yaml`, `src/config_loader.py`, `src/visuals/resolver.py`, `src/visuals/__init__.py`, `src/qa/image_gaps.py` (new), `src/qa/content.py`, `src/qa/cli.py`, `src/qa/__init__.py`, `src/pipeline/stages.py`, `tests/test_visuals.py`, `tests/test_qa.py`, `tests/test_config_loader.py`, `tests/test_pipeline.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `VisualsConfig` adds `max_opening_card_sec` (`5.0`), `max_consecutive_card_sec` (`6.0`), and `max_non_photo_share_pct` (`10.0`). `run_prepublish_qa()` now returns 5 checks (adds `"image_gaps"`). `_run_visuals()` and `python -m src.visuals` now fail closed on image-gap violations before rendering.
+- **Bugs Fixed**:
+  - `F41`: Forward-only same-story reuse left early story beats as text cards even when later beats found verified photos.
+  - `F42`: Fallback warnings covered `stock_photo` beats only, missing `headline_card`/`quote_card`/`chapter_card` story fallbacks.
+  - `F43`: Episodes lacked a deterministic zero-AI gate on opening/consecutive/total non-photo durations; caught and fixed during testing that `_run_visuals()` must pass `assets=assets` to avoid reading a stale `manifest.json` on re-runs.
+- **Breaking Changes**: None (new QA check hard-fails episodes exceeding configured opening/consecutive/non-photo thresholds).
+
+---
+
 ## [Entry 136] - 2027-01-01 (Docs: Validate `F1`–`F43` Code Review Findings Against `dev` & Update Roadmap)
 - **Feature Added / Modified**:
   - Audited all 43 findings (`F1`–`F43`) in `NAFO code review findings – Findings.md` directly against `dev` @ `4b9ab90` (accounting for the `src/gather/`, `src/qa/`, `src/social_export/`, and `src/meta_uploader/` package splits).
@@ -211,17 +230,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 122] - 2026-12-31 (Phase 12 Task 12.6: Roadmap Subtasks for Files >500 Lines)
-- **Feature Added / Modified**:
-  - Audited all Python files in `src/` and `tests/` exceeding the 500-line soft cap (`AGENTS.md` Rule 23): found **17 `src/` files** (`3` ≥1,000 lines: `gather.py`, `social_export.py`, `qa.py`; `4` in 600–999; `10` in 501–599) and **9 `tests/` files** (`4` ≥1,000 lines: `test_visuals.py`, `test_meta_uploader.py`, `test_scriptwriter.py`, `test_assembler.py`).
-  - Added **Task 12.6 (P2 — Modularize Files >500 Lines)** with prioritized subtasks (`12.6a`–`12.6d`) to [`docs/ROADMAP.md`](docs/ROADMAP.md).
-  - Archived `[Entry 107]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Documentation/roadmap tracking update only (no code or schema changes).
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
 
----
 
 
 

@@ -354,14 +354,6 @@ def check_source_citations(
                             f"Beat {timing.beat_id!r} visual missing "
                             "story_source_url"
                         )
-                    if (
-                        s_beat.visual_type == "stock_photo"
-                        and va.provider == "local_card"
-                    ):
-                        warnings.append(
-                            f"Beat {timing.beat_id!r} used local_card fallback "
-                            "instead of stock photo"
-                        )
         except Exception as exc:
             errors.append(f"Invalid manifest.json during citation check: {exc}")
 

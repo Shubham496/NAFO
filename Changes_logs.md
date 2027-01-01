@@ -5,6 +5,18 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 145] - 2027-01-02 (Docs: Redesign `docs/ROADMAP.md` to Group Tasks by Priority Only)
+- **Feature Added / Modified**:
+  - Redesigned [`docs/ROADMAP.md`](docs/ROADMAP.md) to remove all phase headings and labels, grouping every pending and completed task/subtask strictly under **`P0`**, **`P1`**, **`P2`**, and **`P3`** (with `### Pending` first and `### Completed` underneath each priority tier).
+  - Normalized missing checkboxes (`F32`, `F33`, `F34`, `F21`, `F22`, `F23`), placed mixed-priority subtasks under their exact tier (surfacing `F38` as the sole pending `P1` task and moving `F42` completed under `P2`), and preserved all finding IDs, benchmark notes, and unscoped ideas.
+  - Updated 1-line `ROADMAP.md` descriptions in [`GUIDE.md`](GUIDE.md), [`README.md`](README.md), [`docs/README.md`](docs/README.md), and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) from "phased" to "priority-grouped" / "prioritized", and archived `[Entry 130]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `GUIDE.md`, `README.md`, `docs/README.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation reorganization only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 144] - 2027-01-01 (Phase 14 Task 14.5: Compact `[SUMMARY]` Blocks Across All 7 Stage CLIs)
 - **Feature Added / Modified**:
   - Added [`src/cli_summary.py`](src/cli_summary.py) with `format_stage_summary()` and `print_stage_summary()` emitting a uniform 5–6 line `[SUMMARY]` stdout block (`stage`, `status`, `duration`, `date`, `counts`, `warnings`, `artifact`, `next`).
@@ -206,21 +218,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: None (docs/roadmap closure only).
 - **Bugs Fixed**: None (live recovery confirmed; code fix shipped in `[Entry 130]`).
 - **Breaking Changes**: None (note: `main` still awaits explicit owner approval to merge `dev` → `main` so GitHub Actions picks up `[Entry 128]` and `[Entry 130]`).
-
----
-
-## [Entry 130] - 2027-01-01 (Phase 13 Task 13.1 Code Fix: Log Redacted Meta Graph API Error Bodies)
-- **Feature Added / Modified**:
-  - Added `_MAX_ERROR_BODY_CHARS = 1000` and `_format_error_detail(exc, secret="")` in [`src/meta_uploader/models.py`](src/meta_uploader/models.py) to redact secrets and append collapsed HTTP response bodies (`| response=...`) for `httpx.HTTPStatusError` without duplicating when already attached.
-  - Added `_raise_for_graph_status(resp, secret="")` in [`src/meta_uploader/graph.py`](src/meta_uploader/graph.py) (replacing all 10 raw `resp.raise_for_status()` calls across Facebook and Instagram API calls) using `from None` so tracebacks never expose unredacted token URLs while preserving `httpx.HTTPStatusError`, `.request`, and `.response`.
-  - Switched the Graph API / scheduling / publishing `except` handlers in [`src/meta_uploader/queue.py`](src/meta_uploader/queue.py) from `_redact_secret(str(exc), ...)` to `_format_error_detail(exc, ...)` so even raw `HTTPStatusError` exceptions from outside `graph.py` surface redacted response bodies in logs and `social_queue.json`.
-  - Added regression tests `test_graph_api_http_error_includes_redacted_response_body` and `test_format_error_detail_appends_body_for_raw_http_status_error` in [`tests/test_meta_uploader.py`](tests/test_meta_uploader.py).
-  - Checked off the code-fix sub-item of **Task 13.1 (`P0`)** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (owner `META_PAGE_ACCESS_TOKEN` regeneration and R2 recovery remain `[ ]`), noted the gotcha in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 115]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/meta_uploader/models.py`, `src/meta_uploader/graph.py`, `src/meta_uploader/queue.py`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Internal helpers `_format_error_detail()` (`models.py`) and `_raise_for_graph_status()` (`graph.py`); `models.py` now imports `httpx` (already part of minimal CI deps in `.github/workflows/social_publish.yml`).
-- **Bugs Fixed**:
-  - Generic `httpx.HTTPStatusError` messages (e.g., `400 Bad Request`) previously hid Meta Graph API JSON error payloads (`error.type`, `error.code`, `error.message`, `fbtrace_id`) during CI failures like `OAuthException` code `190`.
-- **Breaking Changes**: None (note: `dev` → `main` remains blocked until Task 13.1's owner token refresh and R2 recovery sub-items are completed).
 
 
 

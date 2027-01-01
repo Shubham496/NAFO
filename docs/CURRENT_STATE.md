@@ -14,7 +14,7 @@
   - `mews_9x16` (`1080x1920`, `30 fps`): Single-story Reels/Shorts with Ken Burns stock photos, fail-closed cobalt/navy emphasis cards (hero stat, before-vs-after, 3 key points), optional complete-sentence `english_text` reading strip, flat `NAFO ■` wordmark, and `#FFFFFF` source bar inside Reel safe zones (`220px 80px 380px`).
   - `briefing_16x9` (`1920x1080`, `30 fps`): Cold-open 10-story evening roundup (`skip_intro_card: true`), hard-cut branded cards, slow Ken Burns stock photos, full-sentence `english_text` overlay box, `.srt` captions, and `1280x720` thumbnail.
 - **Ops, Logs & Social Publishing**: Run timings and media/attribution index live in `logs/run_logs.db` ([`../src/run_log/`](../src/run_log/__init__.py)); IG/FB scheduling uses [`../src/meta_uploader/`](../src/meta_uploader/__init__.py) + [`.github/workflows/social_publish.yml`](../.github/workflows/social_publish.yml).
-- **Phase & Task Status**: See [`ROADMAP.md`](ROADMAP.md) (the single canonical source of phase/task completion status).
+- **Task Status**: See [`ROADMAP.md`](ROADMAP.md) (the single canonical source of priority-grouped task completion status).
 - **Language Mode & Guardrails**: See [`../AGENTS.md`](../AGENTS.md).
 
 ---

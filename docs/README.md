@@ -9,7 +9,7 @@ Central index for **TubeProject** governance, architecture, policy, and implemen
 | **[`CURRENT_STATE.md`](CURRENT_STATE.md)** | AI Coding Assistants | Verified `.venv` commands, technical patterns, and session-start protocol. |
 | **[`../Changes_logs.md`](../Changes_logs.md)** | Developers & AI Agents | Active rolling changelog (latest 15 entries only). |
 | **[`Changes_logs_old.md`](Changes_logs_old.md)** | Maintainers | Archived changelog history (Entries 16+). |
-| **[`ROADMAP.md`](ROADMAP.md)** | Product & Engineering | Active phased implementation checklist (Phases 11–13). |
+| **[`ROADMAP.md`](ROADMAP.md)** | Product & Engineering | Priority-grouped implementation checklist (`P0`–`P3`). |
 | **[`architecture.md`](architecture.md)** | Engineers | Stage contracts, JSON data models, and `ffmpeg` assembly architecture. |
 | **[`visuals_workflow.md`](visuals_workflow.md)** | Developers & Channel Owner | Complete Stage 4 (`visuals`) workflow, Vision QA internals, review file list & `10 -> 8` story impact analysis. |
 | **[`AGENT_EFFICIENCY_PLAN.md`](AGENT_EFFICIENCY_PLAN.md)** | Developers & AI Agents | Data-backed plan for operator scripts, subagent delegation, context slimming & `visuals`/`render` speedups. |

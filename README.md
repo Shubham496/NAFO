@@ -3,7 +3,7 @@
 An automated, human-reviewed daily YouTube Shorts / Reels & news briefing pipeline built in Python.  
 Designed around a **6:00 PM gather -> 7:00 PM publish** daily cadence using the active **`nafo_cobalt_redesign`** identity (`#1A3FD4` cobalt, `#0C1747` deep navy, `#FFD23F` signal yellow, `Archivo` fonts), **copyright-safe stock images, fail-closed branded graphics, `ffmpeg` motion/mixing, and expressive Gemini TTS voiceover**.
 
-> **Roadmap & Status**: See [`docs/ROADMAP.md`](docs/ROADMAP.md) for phased build status and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) for verified commands and technical patterns.
+> **Roadmap & Status**: See [`docs/ROADMAP.md`](docs/ROADMAP.md) for prioritized task status (`P0`–`P3`) and [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) for verified commands and technical patterns.
 
 ---
 
@@ -31,7 +31,7 @@ See [`AGENTS.md`](AGENTS.md) for the mandatory default audio/text language rule 
 | **[`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md)** | **Current Technical State** — verified `.venv` commands, technical patterns & session-start protocol |
 | **[`Changes_logs.md`](Changes_logs.md)** | **Recent Change Log** — active rolling log of the latest 15 implemented changes |
 | **[`docs/Changes_logs_old.md`](docs/Changes_logs_old.md)** | **Archived Change Logs** — older implementation records kept out of default AI context |
-| **[`docs/ROADMAP.md`](docs/ROADMAP.md)** | **Implementation Roadmap** — phased build plan (Phases 0–9 & A–G) broken into bounded slices |
+| **[`docs/ROADMAP.md`](docs/ROADMAP.md)** | **Implementation Roadmap** — priority-grouped tasks (`P0`–`P3`) broken into bounded slices |
 | **[`docs/architecture.md`](docs/architecture.md)** | **Pipeline Architecture** — stage contracts, JSON schemas & Pillow-to-`ffmpeg` assembly flow |
 | **[`docs/copyright_and_policy.md`](docs/copyright_and_policy.md)** | **Copyright & YouTube Policy Guide** — safe image sourcing, Reused Content prevention & disclosure rules |
 | **[`docs/README.md`](docs/README.md)** | **Documentation Index** — central hub for all project docs |

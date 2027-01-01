@@ -86,6 +86,8 @@ def run_pipeline(
     reuse_script: bool = False,
     resume_from: Optional[str] = None,
     force_tts: bool = False,
+    reuse_chapters: bool = False,
+    only_chapters: Optional[set[str]] = None,
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     thumbnail_layout: ThumbnailLayout = "auto",
@@ -445,6 +447,8 @@ def run_pipeline(
                         preferred_encoder=preferred_encoder,
                         thumbnail_layout=thumbnail_layout,
                         allow_unapproved=allow_unapproved,
+                        reuse_chapters=reuse_chapters,
+                        only_chapters=only_chapters,
                         runners=active_runners,
                     )
                 elif stage == "social":

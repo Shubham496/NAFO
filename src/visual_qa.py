@@ -359,13 +359,49 @@ class VisionGate:
         except OSError as exc:
             _LOGGER.warning("Could not save vision QA cache: %s", exc)
 
-    def _make_key(
-        self, model: str, image_path: Path, query: str, on_screen_text: str
-    ) -> str:
+    def _make_cache_keys(
+        self, model: str, image_path: Path, query: str
+    ) -> tuple[str, str]:
+        """Return ``(intrinsic_key, topic_key)`` dropping ``on_screen_text``."""
         digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
         norm_query = " ".join(query.lower().split())
-        norm_text = " ".join(on_screen_text.lower().split())
-        return f"{model}|{digest}|{norm_query}|{norm_text}"
+        return (
+            f"intrinsic|{model}|{digest}",
+            f"topic|{model}|{digest}|{norm_query}",
+        )
+
+    def _lookup_cached(
+        self,
+        cache: dict[str, dict[str, object]],
+        intrinsic_key: str,
+        topic_key: str,
+    ) -> Optional[VisualQaVerdict]:
+        """Check Tier 1 intrinsic defect cache, then Tier 2 topic verdict cache."""
+        intrinsic_raw = cache.get(intrinsic_key)
+        if isinstance(intrinsic_raw, dict):
+            src = str(intrinsic_raw.get("source") or "gemini_vision")
+            has_wm = bool(intrinsic_raw.get("has_watermark"))
+            is_mock = bool(intrinsic_raw.get("is_mockup_or_cartoon"))
+            if src != "vision_unavailable" and (has_wm or is_mock):
+                return VisualQaVerdict(
+                    approved=False,
+                    has_watermark=has_wm,
+                    is_mockup_or_cartoon=is_mock,
+                    matches_query=False,
+                    reason=str(intrinsic_raw.get("reason") or "intrinsic defect"),
+                    description=str(intrinsic_raw.get("description") or ""),
+                    source="gemini_vision" if src == "gemini_vision" else "heuristic",
+                )
+
+        topic_raw = cache.get(topic_key)
+        if topic_raw is not None:
+            try:
+                verdict = VisualQaVerdict.model_validate(topic_raw)
+                if verdict.source != "vision_unavailable":
+                    return verdict
+            except ValueError:
+                pass
+        return None
 
     def __call__(
         self, image_path: Path, query: str, on_screen_text: str, cfg: AppConfig
@@ -376,17 +412,12 @@ class VisionGate:
             return _unavailable_verdict(image_path, "no Gemini model configured")
 
         cache = self._ensure_cache(cfg)
-        key = self._make_key(models[0], image_path, query, on_screen_text)
+        intrinsic_key, topic_key = self._make_cache_keys(models[0], image_path, query)
         # Check cache before circuit breaker so verified assets still hit on reruns.
-        cached_raw = cache.get(key)
-        if cached_raw is not None:
-            try:
-                verdict = VisualQaVerdict.model_validate(cached_raw)
-                if verdict.source != "vision_unavailable":
-                    self.cache_hits += 1
-                    return verdict
-            except ValueError:
-                pass
+        cached = self._lookup_cached(cache, intrinsic_key, topic_key)
+        if cached is not None:
+            self.cache_hits += 1
+            return cached
 
         error = "circuit breaker open"
         for idx, model_name in enumerate(models):
@@ -423,8 +454,18 @@ class VisionGate:
                 model_name,
                 verdict.approved,
             )
-            cache[key] = verdict.model_dump()
-            self._save_cache()
+            # Fail closed: never persist unavailable verdicts in either cache tier.
+            if verdict.source != "vision_unavailable":
+                intrinsic_bad = verdict.has_watermark or verdict.is_mockup_or_cartoon
+                cache[intrinsic_key] = {
+                    "has_watermark": verdict.has_watermark,
+                    "is_mockup_or_cartoon": verdict.is_mockup_or_cartoon,
+                    "description": verdict.description,
+                    "reason": verdict.reason if intrinsic_bad else "ok",
+                    "source": verdict.source,
+                }
+                cache[topic_key] = verdict.model_dump()
+                self._save_cache()
             return verdict
 
         self.unavailable_count += 1

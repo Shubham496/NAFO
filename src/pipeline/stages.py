@@ -247,18 +247,26 @@ def _run_render(
     preferred_encoder: VideoEncoder,
     thumbnail_layout: ThumbnailLayout,
     allow_unapproved: bool,
+    reuse_chapters: bool = False,
+    only_chapters: Optional[set[str]] = None,
     runners: PipelineStageRunners,
 ) -> dict[str, str]:
     """Execute Stage 5 video assembly, captions export, and thumbnail generation."""
     script_path = episode_dir / "script.json"
-    manifest, final_mp4, srt_path = runners.assemble_fn(
-        script_path=script_path,
-        cfg=cfg,
-        output_dir=episode_dir,
-        music_path=music_path,
-        preferred_encoder=preferred_encoder,
-        allow_unapproved=allow_unapproved,
-    )
+    assemble_kwargs: dict[str, Any] = {
+        "script_path": script_path,
+        "cfg": cfg,
+        "output_dir": episode_dir,
+        "music_path": music_path,
+        "preferred_encoder": preferred_encoder,
+        "allow_unapproved": allow_unapproved,
+    }
+    # Only pass cache flags when set so fake test runners without them still work.
+    if reuse_chapters:
+        assemble_kwargs["reuse_chapters"] = True
+    if only_chapters is not None:
+        assemble_kwargs["only_chapters"] = only_chapters
+    manifest, final_mp4, srt_path = runners.assemble_fn(**assemble_kwargs)
     thumb_path, _ = runners.thumbnail_fn(
         script_path=script_path,
         cfg=cfg,

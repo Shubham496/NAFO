@@ -141,6 +141,7 @@ TubeProject/
 │   │   ├── captions.py              # BeatSlot, chapter grouping, SRT & English line chunking
 │   │   ├── audio.py                 # Background music lookup, ducking & -14 LUFS loudnorm
 │   │   ├── overlays.py              # Pillow lower-thirds, split panels & English caption strips
+│   │   ├── chapter_cache.py         # Content-hashed chapter cache & --only-chapters/--reuse-chapters
 │   │   └── render.py                # Encoder probe, motion filters, chapter render & concat
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
 │   ├── social_export/                 # Stage 6 package: per-story 9:16 Reels/Shorts & 4:5 IG carousels
@@ -201,8 +202,9 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (24 test files)
+└── tests/                           # Automated pytest suite (25 test files)
     ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
+    ├── test_chapter_cache.py        # Unit tests for content-hashed chapter caching & --only-chapters
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking

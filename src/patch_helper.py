@@ -19,6 +19,11 @@ from pathlib import Path
 from typing import Optional
 
 from src.config_loader import AppConfig, load_config
+from src.episode_ops import (
+    build_episode_digest,
+    find_audio_anomalies,
+    swap_beat_visual,
+)
 from src.gather import resolve_timezone
 from src.schemas import EpisodeScript
 from src.stock_catalog import StockCatalog, StockRecord
@@ -321,6 +326,37 @@ def _build_parser() -> argparse.ArgumentParser:
     resplit_p.add_argument("--no-trim", action="store_true")
     resplit_p.add_argument("--no-concat", action="store_true")
 
+    anom_p = audio_sub.add_parser("anomalies", help="Flag CPS outliers and long holds")
+    anom_p.add_argument("--date", default=None, help="Episode date YYYY-MM-DD")
+    anom_p.add_argument("--output-dir", default=None, help="Explicit episode dir")
+    anom_p.add_argument("--long-hold-sec", type=float, default=5.5)
+
+    ep_p = sub.add_parser("episode", help="Compact episode summary digest")
+    ep_sub = ep_p.add_subparsers(dest="action", required=True)
+    digest_p = ep_sub.add_parser("digest", help="Print compact Markdown episode digest")
+    digest_p.add_argument("--date", default=None, help="Episode date YYYY-MM-DD")
+    digest_p.add_argument("--output-dir", default=None, help="Explicit episode dir")
+    digest_p.add_argument(
+        "--stage",
+        choices=("gather", "script", "visuals", "qa", "all"),
+        default="all",
+    )
+
+    vis_p = sub.add_parser("visual", help="Swap one beat asset atomically")
+    vis_sub = vis_p.add_subparsers(dest="action", required=True)
+    swap_p = vis_sub.add_parser("swap", help="Replace one beat visual in visuals.json")
+    swap_p.add_argument("--date", default=None, help="Episode date YYYY-MM-DD")
+    swap_p.add_argument("--output-dir", default=None, help="Explicit episode dir")
+    swap_p.add_argument("--beat", required=True, help="Target beat_id (e.g. beat_12)")
+    swap_p.add_argument(
+        "--replace-with",
+        required=True,
+        help="'card' or catalog provider key (e.g. unsplash_abc123)",
+    )
+    swap_p.add_argument("--ban-current", action="store_true")
+    swap_p.add_argument("--reason", default="", help="Reason when --ban-current is set")
+    swap_p.add_argument("--stock-root", type=Path, default=None)
+
     return parser
 
 
@@ -359,8 +395,35 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 0
 
     tz = resolve_timezone(cfg.channel.channel.timezone)
-    run_date = date.fromisoformat(args.date) if args.date else datetime.now(tz).date()
-    episode_dir = cfg.project_root / "output" / run_date.isoformat()
+    explicit_dir = getattr(args, "output_dir", None)
+    if explicit_dir:
+        episode_dir = Path(explicit_dir)
+    else:
+        run_date = (
+            date.fromisoformat(args.date) if args.date else datetime.now(tz).date()
+        )
+        episode_dir = cfg.project_root / "output" / run_date.isoformat()
+
+    if args.domain == "episode":
+        print(build_episode_digest(episode_dir, stage=args.stage))
+        return 0
+    if args.domain == "visual":
+        res = swap_beat_visual(
+            episode_dir,
+            args.beat,
+            cfg,
+            replace_with=args.replace_with,
+            ban_current=args.ban_current,
+            ban_reason=args.reason,
+            stock_root=args.stock_root,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+    if args.domain == "audio" and args.action == "anomalies":
+        res = find_audio_anomalies(episode_dir, long_hold_sec=args.long_hold_sec)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        return 0
+
     beat_ids = _parse_csv_arg(args.beats)
     split_points: Optional[list[float]] = None
     if args.split_at:

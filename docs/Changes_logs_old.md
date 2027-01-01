@@ -5,6 +5,24 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 115] - 2026-12-30 (Phase 11 Task 11.13: Gather Reliability — `F24`, `F25`, `F26`)
+- **Feature Added / Modified**:
+  - Updated [`src/gather.py`](src/gather.py):
+    - **`F24`**: Added `_blocked_keyword_match()` using whole-word/phrase boundaries (`(?<![a-z0-9])...(?![a-z0-9])`) with simple plural matching (`s`/`es` and consonant `y`/`ies`), and logged dropped items in `_is_blocked()`.
+    - **`F25`**: Logged failed HTTP fetches in `_fetch_url_text()` and per-feed skips in `gather_news()`, and refused to overwrite an existing `stories.json` when zero stories are gathered (logs warning and returns bundle unchanged).
+    - **`F26`**: Added `_MAX_FUTURE_SKEW = timedelta(minutes=5)`, `_IST_SUFFIX_RE`, `_IST_TZ = +05:30`, and optional `now_utc` kwarg on `parse_entry_timestamp()` (wired through `gather_news()`, `fetch_trending_topics()`, `_parse_google_trends_rss()`, and `_fetch_trend_news_items()`).
+  - Added `test_f24_blocked_keywords_use_word_boundaries_and_log_drops`, `test_f25_logs_failed_fetches_and_preserves_existing_stories_json`, and `test_f26_parse_entry_timestamp_maps_ist_and_rejects_future` in [`tests/test_gather.py`](tests/test_gather.py).
+  - Checked off **Task 11.13** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 100]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/gather.py`, `tests/test_gather.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `parse_entry_timestamp()`, `fetch_trending_topics()`, `_parse_google_trends_rss()`, and `_fetch_trend_news_items()` accept optional `now_utc`; `gather_news()` no longer overwrites an existing `stories.json` on 0 gathered stories.
+- **Bugs Fixed**:
+  - `F24`: Substring keyword blocking previously dropped legitimate stories containing `"factor"`, `"reactor"`, `"contractor"`, or `"tractor"` when `"actor"` was blocked.
+  - `F25`: Feed outages previously failed silently and overwrote a good `stories.json` with an empty list.
+  - `F26`: `"IST"` timestamps fell back to naive UTC and far-future feed dates passed the 24-hour filter.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 114] - 2026-12-30 (Phase 11 Task 11.12: Interactive Review Safety — `F36`, `F37`)
 - **Feature Added / Modified**:
   - Updated [`src/scriptwriter/review.py`](src/scriptwriter/review.py):

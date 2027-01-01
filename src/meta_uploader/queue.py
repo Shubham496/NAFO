@@ -23,6 +23,7 @@ from .models import (
     SocialQueueItem,
     _VIDEO_POLL_INTERVAL_SEC,
     _canonical_item_id,
+    _format_error_detail,
     _item_identity,
     _read_caption,
     _redact_secret,
@@ -251,7 +252,7 @@ def publish_due_items(
                 poll_interval_sec=poll_interval_sec,
             )
         except Exception as exc:  # pragma: no cover - surfaced in queue JSON
-            err_text = _redact_secret(str(exc), meta.page_access_token)
+            err_text = _format_error_detail(exc, meta.page_access_token)
             item.ig_status = "failed"
             item.ig_error = err_text
             item.failed_at_utc = current.isoformat()
@@ -408,7 +409,7 @@ def schedule_social_items(
                         existing_item.fb_error = None
                         dirty = True
                 except Exception as exc:
-                    err_text = _redact_secret(str(exc), meta.page_access_token)
+                    err_text = _format_error_detail(exc, meta.page_access_token)
                     item.fb_status = "failed"
                     item.fb_error = err_text
                     print(
@@ -427,7 +428,7 @@ def schedule_social_items(
                     existing_by_key[key] = item
                     dirty = True
                 except Exception as exc:
-                    err_text = _redact_secret(str(exc), meta.page_access_token)
+                    err_text = _format_error_detail(exc, meta.page_access_token)
                     item.ig_status = "failed"
                     item.ig_error = err_text
                     print(
@@ -475,7 +476,7 @@ def schedule_social_items(
                     item.ig_status = "queued"
                     item.ig_error = None
                 except Exception as exc:
-                    err_text = _redact_secret(str(exc), meta.page_access_token)
+                    err_text = _format_error_detail(exc, meta.page_access_token)
                     item.ig_status = "failed"
                     item.ig_error = err_text
                     print(

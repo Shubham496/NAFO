@@ -9,6 +9,7 @@ import re
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.config_loader import load_config
@@ -21,6 +22,7 @@ _VIDEO_POLL_INTERVAL_SEC = 5.0
 _VIDEO_POLL_MAX_ATTEMPTS = 36
 DEFAULT_FAILED_MEDIA_RETENTION_DAYS = 7
 DEFAULT_QUEUE_HISTORY_RETENTION_DAYS = 30
+_MAX_ERROR_BODY_CHARS = 1000
 _ACCESS_TOKEN_RE = re.compile(r"(access_token=)[^&\s'\"]+", re.IGNORECASE)
 
 
@@ -30,6 +32,21 @@ def _redact_secret(text: str, secret: str = "") -> str:
     if secret:
         cleaned = cleaned.replace(secret, "***")
     return cleaned
+
+
+def _format_error_detail(exc: Exception, secret: str = "") -> str:
+    """Format a redacted exception message including any HTTP response body."""
+    msg = _redact_secret(str(exc), secret)
+    if isinstance(exc, httpx.HTTPStatusError) and " | response=" not in msg:
+        try:
+            body = " ".join(exc.response.text.split())
+        except Exception:
+            body = ""
+        if body:
+            if len(body) > _MAX_ERROR_BODY_CHARS:
+                body = f"{body[:_MAX_ERROR_BODY_CHARS]}..."
+            msg = f"{msg} | response={_redact_secret(body, secret)}"
+    return msg
 
 
 class SocialQueueItem(BaseModel):

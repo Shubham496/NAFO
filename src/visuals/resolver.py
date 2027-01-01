@@ -21,6 +21,7 @@ from src.schemas import (
 from src.scriptwriter import require_approved_script
 from src.stock_catalog import AspectLabel, StockCatalog, StockRecord
 from src.visual_qa import VisionGate, VisionQaFn, run_visual_qa
+from src.visuals.entities import EntityLibrary, has_india_marker
 from src.visuals.providers import (
     DEFAULT_STOCK_FETCH_WORKERS,
     WIKIMEDIA_USER_AGENT,
@@ -314,8 +315,14 @@ def resolve_stock_image_for_beat(
     same_story_assets: Optional[list[VisualAsset]] = None,
     max_workers: int = DEFAULT_STOCK_FETCH_WORKERS,
     prefetched_remote: Optional[tuple[list[StockCandidate], set[str]]] = None,
+    entity_library: Optional[EntityLibrary] = None,
 ) -> VisualAsset:
     """Resolve one photo-eligible beat with story-switching, relevance & QA."""
+    entity_lib = entity_library or EntityLibrary.from_project(cfg.project_root)
+    entity_match = entity_lib.match_beat(beat)
+    if entity_match is not None and entity_match.asset is not None:
+        return entity_match.asset
+    require_india_marker = entity_match is not None
     category = infer_stock_category(beat)
     vis_cfg = cfg.channel.visuals
     limited = rate_limited_providers if rate_limited_providers is not None else set()
@@ -430,6 +437,10 @@ def resolve_stock_image_for_beat(
                 is_public_domain=(cand.provider == "public_domain"),
             )
             if not rel.eligible:
+                continue
+            if require_india_marker and not has_india_marker(
+                cand.title, cand.description, cand.tags
+            ):
                 continue
             existing = catalog.get_by_provider_asset(
                 cand.provider, cand.provider_asset_id
@@ -781,6 +792,7 @@ def resolve_visuals_for_episode(
     aspect, min_w, min_h = target_visual_specs(script, cfg)
 
     resolved_stock_root = stock_root or (cfg.project_root / "assets" / "stock")
+    entity_library = EntityLibrary.from_project(cfg.project_root)
     episode_used_ids: set[int] = set()
     story_used_by_id: dict[str, set[int]] = {}
     story_verified_by_id: dict[str, list[VisualAsset]] = {}
@@ -828,6 +840,8 @@ def resolve_visuals_for_episode(
                         vision_checker=active_checker,
                     )
                     for miss_beat, eff_q in miss_beats:
+                        if entity_library.has_approved_image(miss_beat):
+                            continue
                         prefetch_futures[miss_beat.beat_id] = pool.submit(
                             _run_beat_remote_search,
                             miss_beat,
@@ -869,6 +883,7 @@ def resolve_visuals_for_episode(
                             same_story_assets=story_verified,
                             max_workers=max_workers,
                             prefetched_remote=prefetched,
+                            entity_library=entity_library,
                         )
                         if asset.provider != "local_card":
                             story_verified.append(asset)

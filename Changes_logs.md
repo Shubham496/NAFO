@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 135] - 2027-01-01 (Phase 11 Task 11.15 `F29`: Deterministic Fallbacks for Blank `outro_on_screen` & `visual_query`)
+- **Feature Added / Modified**:
+  - Updated `assemble_episode_script()` in [`src/scriptwriter/validation.py`](src/scriptwriter/validation.py) with module logger warnings and deterministic fallbacks so blank Gemini fields no longer abort the entire script run:
+    - Blank `visual_query` on a `stock_photo` beat now falls back to `story_draft.chapter_title.strip() or story.title.strip()`.
+    - Blank `outro_on_screen` now falls back to `f"Subscribe to {channel.name}"`.
+  - Added regression test `test_assemble_f29_fallbacks_for_blank_outro_and_visual_query()` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) covering blank `outro_on_screen`, blank `visual_query` with chapter title fallback, and blank `visual_query` + blank `chapter_title` falling back to `story.title`.
+  - Checked off **`F29`** under **Task 11.15** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (`F30` P2 and `F31` P3 remain pending) and archived `[Entry 120]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/scriptwriter/validation.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (manifest/schema unchanged; `assemble_episode_script()` now emits warning logs when applying `F29` fallbacks).
+- **Bugs Fixed**:
+  - `F29`: Blank/whitespace `outro_on_screen` or `stock_photo` `visual_query` emitted by Gemini previously failed Pydantic validation (`card.headline` / `stock_query` non-blank constraints) and aborted the full script generation run.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 134] - 2027-01-01 (Phase 12 Task 12.6a: Split `src/qa.py` into `src/qa/` Package)
 - **Feature Added / Modified**:
   - Split [`src/qa.py`](src/qa/) (`1,007` lines — last remaining `src/` file ≥1,000 lines) into a cohesive sibling package following `AGENTS.md` Rule 23 (all submodules `<420` lines), completing **Task 12.6a**:
@@ -206,22 +221,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 120] - 2026-12-31 (Phase 11 Task 11.14: Scriptwriter Batching Integrity — `F27`, `F28`)
-- **Feature Added / Modified**:
-  - Updated [`src/scriptwriter/generation.py`](src/scriptwriter/generation.py):
-    - Extracted `_call_gemini_schema()` (preserving `_call_gemini_structured()` signature and model-chain fallback behavior).
-    - **`F27`**: Added `_LlmEpisodeMetaSummary` and `_synthesize_episode_metadata()` so `_generate_batched_production_draft()` synthesizes `episode_title` and `youtube_description` across all *covered* headlines after merging batches, with a warning + Batch 1 fallback if that call fails.
-    - **`F28`**: Added `_retry_single_story_draft()` so any story still omitted after batch retry is retried individually; logs a clear warning and skips it if it still fails to return.
-  - Updated `test_cold_open_non_numeric_stat_downgrade_and_batching` and added `test_batched_draft_f27_and_f28_retry_omitted_and_synthesize_metadata` and `test_batched_draft_f27_falls_back_when_meta_synthesis_fails` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py).
-  - Checked off **Task 11.14** (and noted Pexels API unavailability under **Task 12.1**) in [`docs/ROADMAP.md`](docs/ROADMAP.md), and archived `[Entry 105]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/scriptwriter/generation.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: New internal helpers `_call_gemini_schema()`, `_LlmEpisodeMetaSummary`, `_synthesize_episode_metadata()`, and `_retry_single_story_draft()` in `src/scriptwriter/generation.py`; batched production runs make 1 extra lightweight metadata synthesis call.
-- **Bugs Fixed**:
-  - `F27`: Merged batched production drafts previously copied `episode_title` and `youtube_description` from Batch 1 only, omitting later batches' top stories.
-  - `F28`: Stories still omitted after a single batch retry were silently dropped with no individual retry and no warning.
-- **Breaking Changes**: None.
 
----
 
 
 

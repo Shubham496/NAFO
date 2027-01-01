@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date
 from typing import Optional
@@ -23,6 +24,8 @@ from src.scriptwriter.models import (
     EpisodeMetadata,
 )
 from src.scriptwriter.prompts import normalize_pronunciation
+
+logger = logging.getLogger(__name__)
 
 
 def is_numeric_stat_value(value: Optional[str]) -> bool:
@@ -176,6 +179,20 @@ def assemble_episode_script(
                 stat_val = None
                 stat_lbl = None
             is_photo = beat_visual_type == "stock_photo"
+            stock_query: Optional[str] = None
+            if is_photo:
+                stock_query = beat_draft.visual_query.strip()
+                if not stock_query:
+                    stock_query = (
+                        story_draft.chapter_title.strip() or story.title.strip()
+                    )
+                    logger.warning(
+                        "Story %r beat %d had blank visual_query; "
+                        "falling back to %r.",
+                        story.id,
+                        idx + 1,
+                        stock_query,
+                    )
             beats.append(
                 ScriptBeat(
                     beat_id=_next_beat_id(),
@@ -193,7 +210,7 @@ def assemble_episode_script(
                     ),
                     on_screen_headline=beat_screen,
                     visual_type=beat_visual_type,
-                    stock_query=beat_draft.visual_query.strip() if is_photo else None,
+                    stock_query=stock_query,
                     card=(
                         None
                         if is_photo
@@ -218,6 +235,12 @@ def assemble_episode_script(
     if is_hinglish:
         validate_hinglish_narration(outro_spoken, label="Outro beat")
     outro_screen = draft.outro_on_screen.strip()
+    if not outro_screen:
+        outro_screen = f"Subscribe to {channel.name}"
+        logger.warning(
+            "Outro beat had blank outro_on_screen; falling back to %r.",
+            outro_screen,
+        )
     outro_source = "Verified Sources Listed in Description"
     beats.append(
         ScriptBeat(

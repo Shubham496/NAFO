@@ -25,9 +25,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - [ ] **(P2)** Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
   - [ ] **(P3)** Replace deprecated `hi_audio_en_text` fixture strings in `tests/test_uploader.py` with `hinglish_audio_en_text` (removes 6 deprecation warnings).
 - [ ] **Task 11.15 (P1 — Validation & Metadata Safety: `F29`, `F30`, `F31`)** (`src/scriptwriter/validation.py`):
-  - **`F29` (P1 — Medium)**: Add deterministic fallbacks for blank `outro_on_screen` (fixed outro text) and blank `visual_query` (chapter title) instead of failing the whole script run.
-  - **`F30` (P2 — Medium)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()`.
-  - **`F31` (P3 — Low)**: Require ≥2 distinct Hinglish function-word markers (preventing false passes on a single word like `par`) and reject Devanagari characters in on-screen text fields.
+  - [x] **`F29` (P1 — Medium)**: Add deterministic fallbacks for blank `outro_on_screen` (fixed outro text) and blank `visual_query` (chapter title) instead of failing the whole script run.
+  - [ ] **`F30` (P2 — Medium)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()`.
+  - [ ] **`F31` (P3 — Low)**: Require ≥2 distinct Hinglish function-word markers (preventing false passes on a single word like `par`) and reject Devanagari characters in on-screen text fields.
 - [ ] **Task 11.16 (P2 — Pacing, Pronunciation & Hook Check: `F32`, `F33`, `F34`)** (`src/scriptwriter/prompts.py`, `src/scriptwriter/validation.py`, `config/pronunciation.json`):
   - **`F32` (P2 — Medium)**: Derive prompt word targets from the actual story/chunk count and `min/max_beats_per_story × beat word bounds` so single-batch, 3-story chunk, and 10-story prompts do not contradict each other.
   - **`F33` (P3 — Low)**: Allow digit-adjacent units/currency (`500MW`, `100km`, `Rs500`) in `normalize_pronunciation()` and add `"Rs."` to `config/pronunciation.json` so `"Rs. 500"` no longer becomes `"rupees. 500"`.

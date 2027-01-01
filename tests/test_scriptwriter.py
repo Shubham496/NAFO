@@ -1173,3 +1173,31 @@ def test_prompt_localizes_india_visual_queries(tmp_path: Path) -> None:
     assert "Supreme Court of India" in prompt
     assert "government office building" in prompt
     assert "voting ballot box" in prompt
+
+
+def test_assemble_f29_fallbacks_for_blank_outro_and_visual_query(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 11.15 F29: blank outro_on_screen and visual_query fall back cleanly."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    selected = [stories[0], stories[2]]
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    draft.outro_on_screen = "   "
+    draft.stories[0].beats[0].visual_query = "   "
+    # Second story: chapter_title is also blank, so fallback reaches story.title.
+    draft.stories[1].chapter_title = "   "
+    draft.stories[1].beats[1].visual_query = ""
+
+    with caplog.at_level("WARNING", logger="src.scriptwriter.validation"):
+        script = assemble_episode_script(draft, selected, date(2026, 12, 31), cfg)
+
+    expected_outro = f"Subscribe to {cfg.channel.channel.name}"
+    assert script.beats[-1].on_screen_headline == expected_outro
+    assert script.beats[-1].card is not None
+    assert script.beats[-1].card.headline == expected_outro
+    assert script.beats[0].stock_query == "India-EU FTA Signed"
+    assert script.beats[3].stock_query == stories[2].title
+    assert any("blank visual_query" in r.message for r in caplog.records)
+    assert any("blank outro_on_screen" in r.message for r in caplog.records)

@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 142] - 2027-01-01 (Phase 14 Task 14.3 Complete: Batched 2x2 Grid Vision QA)
+- **Feature Added / Modified**:
+  - Added [`src/visual_qa_batch.py`](src/visual_qa_batch.py) (`384` lines; kept `src/visual_qa.py` untouched per Rule 23) implementing `BatchCandidate`, `build_vision_grid()` (1024×1024 JPEG with separate 32px header strips so `TL`/`TR`/`BL`/`BR` labels never cover corner watermarks), `check_visuals_batch_with_gemini()`, and `evaluate_batch_with_gate()` (heuristics → two-tier cache lookup → dedup by `(sha256, norm_query)` → single-image delegation for 1 item or 2–4 item batched Gemini calls sharing `VisionGate` pacing, breaker, model fallback chain, and atomic two-tier cache persistence).
+  - Strictly fail-closed per slot: missing or duplicate slots return `source="vision_unavailable"`, never get cached in either tier, and never ban assets in `catalog.db`, while valid sibling slots are still preserved and cached.
+  - Wired batched evaluation into [`src/visuals/resolver.py`](src/visuals/resolver.py) via `_apply_visual_qa_verdict()` and `_select_verified_local_record()` across local pool lookup (Step 1), remote download batches (Step 2), and cross-story fallback (Step 3) whenever `isinstance(vision_checker, VisionGate)`; custom test/mock callables keep the exact single-item path untouched.
+  - Added [`tests/test_visual_qa_batch.py`](tests/test_visual_qa_batch.py) (`6/6` passed) verifying grid bounds, 4-to-1 batch call + two-tier cache reuse, missing/duplicate slot fail-closed isolation, outage + intrinsic watermark short-circuiting, single-item delegation, and resolver batching.
+  - Checked off **Task 14.3** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) (`27` → `28` test files + new modules), and archived `[Entry 127]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/visual_qa_batch.py` (new), `src/visuals/resolver.py`, `tests/test_visual_qa_batch.py` (new), `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (uses existing `logs/vision_qa_cache.json` two-tier format and `VisualsManifest` counters; `vision_qa_checked` continues counting unique images verified).
+- **Bugs Fixed**: None (performance optimization cutting `visuals` Gemini Vision calls and 5s pacing delays up to ~75% while preserving fail-closed semantics).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 141] - 2027-01-01 (Phase 14 Task 14.3 Partial: `pipeline doctor` & `patch_helper script check`)
 - **Feature Added / Modified**:
   - Added [`src/doctor.py`](src/doctor.py) (`436` lines) and wired `python -m src.pipeline doctor [--date YYYY-MM-DD] [--offline] [--json]` into [`src/pipeline/stages.py`](src/pipeline/stages.py) (`VALID_TARGETS`) and [`src/pipeline/cli.py`](src/pipeline/cli.py): read-only preflight check covering API keys (without printing secrets), optional HTTP reachability probes (`unsplash`, `pixabay`, `pexels` when not in `low_priority_providers`, `meta_ig` quota with token redaction), stale `logs/run_logs.db` `running` rows (`>120` min), `output/` disk usage (`warn >= 2048 MB`), and `run.json` / `script.json` resume state. Exits `0` when no `error`, `1` otherwise.
@@ -208,22 +222,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - GitHub Actions **Instagram Scheduled Publisher** (`publish-due`) crashed with `ModuleNotFoundError: No module named 'feedparser'` because `src/meta_uploader/cli.py` eagerly imported `src.video_review` -> `src.gather` (`feedparser`, `bs4`, `google-genai`) and `src.qa` (`imageio-ffmpeg`) at module load time, even though `publish-due` never calls `require_video_review_signoff()`.
 - **Breaking Changes**: None (note: GitHub Actions runs from `main`, so `dev` must be merged to `main` for scheduled runs to pick up the fix).
 
----
-
-## [Entry 127] - 2026-12-31 (Phase 12 Task 12.6a: Split `src/gather.py` into `src/gather/` Package)
-- **Feature Added / Modified**:
-  - Split [`src/gather.py`](src/gather/) (`1,185` lines) into a cohesive sibling package following `AGENTS.md` Rule 23 (all submodules `<360` lines):
-    - `src/gather/fetching.py` (`237` lines): HTTP fetch helper, timezone/timestamp parsing, HTML cleanup, article text extraction, similarity scoring, and keyword/domain/script filters.
-    - `src/gather/trends.py` (`353` lines): `TrendingTopic`, trends24 HTML & Google Trends RSS parsers, `fetch_trending_topics()`, story matching, and trend news search.
-    - `src/gather/clustering.py` (`260` lines): `_EventClusterGroup`, `_EventGroupingResponse`, Gemini event grouper, and `cluster_and_rank_stories()`.
-    - `src/gather/dedup.py` (`124` lines): `load_recent_published_stories()` and `apply_cross_day_dedup()`.
-    - `src/gather/cli.py` (`289` lines): `gather_news()` orchestrator and CLI `main()`.
-    - `src/gather/__init__.py` (`106` lines) & `src/gather/__main__.py` (`8` lines): full backwards-compatible facade re-exports (`__all__`) and `python -m src.gather` entrypoint.
-  - Checked off `src/gather.py` under **Task 12.6a** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) Resource Map, and archived `[Entry 112]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/gather.py` (deleted), `src/gather/{__init__,__main__,fetching,trends,clustering,dedup,cli}.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Pure structural refactor; all existing imports (`from src.gather import ...`) and `python -m src.gather` CLI usage remain unchanged.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
 
 ---
 

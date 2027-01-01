@@ -113,8 +113,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [x] **Task 14.2 (P1 — Incremental Render & Two-Tier Vision QA Cache)**:
   - [x] **`(P1)`** Add content-hashed chapter caching and `--only-chapters` / `--reuse-chapters` to `src/assembler/chapter_cache.py`, `src/assembler/__init__.py`, and `src/pipeline/cli.py` so single-beat patches re-render in `~15–30s` instead of `~195s`.
   - [x] **`(P1)`** Split `src/visual_qa.py` cache into *intrinsic* (`intrinsic|model|sha256(img)`) and *topic* (`topic|model|sha256(img)|norm_query`, dropping `on_screen_text`) to eliminate redundant `5.0s` Vision QA calls on reused stock photos.
-- [ ] **Task 14.3 (P2 — Batched Vision QA, Preflight Doctor & Fact-Check Script)**:
-  - [ ] **`(P2)`** Add batched `2×2` grid Vision QA (`2–4` candidates per Gemini call) in `src/visual_qa.py` / `src/visuals/resolver.py` to cut `visuals` runtime ~60–70%.
+- [x] **Task 14.3 (P2 — Batched Vision QA, Preflight Doctor & Fact-Check Script)**:
+  - [x] **`(P2)`** Add batched `2×2` grid Vision QA (`2–4` candidates per Gemini call) in `src/visual_qa_batch.py` / `src/visuals/resolver.py` to cut `visuals` runtime ~60–70%.
   - [x] **`(P2)`** Add `python -m src.pipeline doctor` preflight check (`src/doctor.py`: keys, provider reachability, Meta token health with secret redaction, stale `run_logs.db` `running` rows, `output/` disk usage, `run.json` resume state).
   - [x] **`(P2)`** Add `patch_helper script check` (`src/script_check.py`) pairing claims/numbers/dates with source snippets + Hinglish/Devanagari/hook checks before Human Gate #1 (pairs with `F18`/`F38`).
 - [ ] **Task 14.4 (P2 — Lean Production Runbook & Doc Slimming)**:

@@ -136,6 +136,7 @@ TubeProject/
 │   │   └── resolver.py              # Local-first resolution, Vision QA gating, card fallback & visuals.json
 │   ├── cards.py                     # Stage 4: Pillow cobalt/navy cards (adaptive compact sizing with english_text)
 │   ├── visual_qa.py                 # Stage 4: Pixel heuristic & Gemini Vision QA filter for stock
+│   ├── visual_qa_batch.py           # Stage 4: Batched 2x2 grid Vision QA helper (2-4 candidates/call)
 │   ├── caption_timing.py            # Optional faster-whisper Hinglish karaoke alignment + fallback
 │   ├── assembler/                   # Stage 5 package: ffmpeg Ken Burns, overlays, ducking, SRT & final.mp4
 │   │   ├── __init__.py              # Facade: merge_stage_manifests, assemble_episode, main & re-exports
@@ -204,11 +205,12 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (27 test files)
+└── tests/                           # Automated pytest suite (28 test files)
     ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_chapter_cache.py        # Unit tests for content-hashed chapter caching & --only-chapters
     ├── test_doctor.py               # Unit tests for `python -m src.pipeline doctor` preflight checks
     ├── test_script_check.py         # Unit tests for `patch_helper script check` claim pairing & Hinglish
+    ├── test_visual_qa_batch.py      # Unit tests for batched 2x2 grid Vision QA & resolver batching
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking

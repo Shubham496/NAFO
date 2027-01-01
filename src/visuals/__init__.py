@@ -101,6 +101,15 @@ def main() -> None:
         f"Resolved {len(visuals_manifest.assets)} visual assets ({stock_count} "
         f"stock/PD, {len(assets) - stock_count} local cards) -> {visuals_path}"
     )
+    from src.qa import check_image_gaps
+
+    gap_res = check_image_gaps(episode_dir, cfg, assets=assets)
+    for warn in gap_res.warnings:
+        print(f"[visuals] WARN: {warn}")
+    if not gap_res.passed:
+        raise RuntimeError(
+            "Post-visuals image-gap gate failed: " + "; ".join(gap_res.errors)
+        )
 
 
 if __name__ == "__main__":

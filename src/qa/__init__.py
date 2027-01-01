@@ -25,6 +25,11 @@ from src.qa.content import (
     check_duration_sanity,
     check_source_citations,
 )
+from src.qa.image_gaps import (
+    check_image_gaps,
+    estimate_beat_durations,
+    evaluate_image_gaps,
+)
 from src.qa.media import (
     _AUDIO_RE,
     _DURATION_RE,
@@ -79,9 +84,12 @@ __all__ = [
     "_parse_duration_sec",
     "build_arg_parser",
     "check_duration_sanity",
+    "check_image_gaps",
     "check_loudness_range",
     "check_source_citations",
     "check_stream_integrity",
+    "estimate_beat_durations",
+    "evaluate_image_gaps",
     "format_qa_report",
     "main",
     "measure_audio_loudness",

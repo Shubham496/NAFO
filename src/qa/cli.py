@@ -10,6 +10,7 @@ from typing import Optional
 from src.config_loader import AppConfig, load_config
 from src.gather import resolve_timezone
 from src.qa.content import check_duration_sanity, check_source_citations
+from src.qa.image_gaps import check_image_gaps
 from src.qa.media import check_loudness_range, check_stream_integrity
 from src.qa.models import LoudnessFn, PrePublishQaReport, StreamProbeFn
 from src.schemas import StylePreset
@@ -51,8 +52,9 @@ def run_prepublish_qa(
         allow_unapproved=allow_unapproved,
         max_stories=cfg.channel.channel.stories_per_episode,
     )
+    gap_res = check_image_gaps(episode_dir, cfg)
 
-    checks = [stream_res, loudness_res, duration_res, citation_res]
+    checks = [stream_res, loudness_res, duration_res, citation_res, gap_res]
     all_errors = [err for chk in checks for err in chk.errors]
     all_warnings = [warn for chk in checks for warn in chk.warnings]
 

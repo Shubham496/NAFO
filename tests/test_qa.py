@@ -207,6 +207,7 @@ def test_prepublish_qa_passes_valid_episode_and_writes_report(
         "loudness_range",
         "duration_sanity",
         "source_citations",
+        "image_gaps",
     ]
     assert report_path.is_file()
 
@@ -548,3 +549,186 @@ def test_check_source_citations_enforces_max_stories(tmp_path: Path) -> None:
     assert any("11 stories" in e and "max_stories=10" in e for e in res_fail.errors)
     res_ok = check_source_citations(ep_dir, allow_unapproved=True, max_stories=11)
     assert res_ok.passed is True
+
+
+def _make_gap_beat(
+    beat_id: str,
+    *,
+    section: str = "story",
+    visual_type: str = "stock_photo",
+    narration: str = "Aaj desh mein ek bada economic update aaya hai.",
+    story_id: str | None = "s1",
+) -> ScriptBeat:
+    kwargs: dict[str, object] = {
+        "beat_id": beat_id,
+        "section": section,
+        "narration": narration,
+        "on_screen_text": f"Headline {beat_id}",
+        "visual_type": visual_type,
+        "on_screen_source": "Source: PIB",
+    }
+    if section in {"story", "context"}:
+        kwargs["story_id"] = story_id or "s1"
+        kwargs["source_url"] = "https://example.com/s1"
+    if visual_type == "stock_photo":
+        kwargs["visual_query"] = "new delhi parliament"
+    elif visual_type == "stat_card":
+        kwargs["stat_value"] = "6.5%"
+        kwargs["stat_label"] = "Repo Rate"
+    return ScriptBeat(**kwargs)  # type: ignore[arg-type]
+
+
+def _make_gap_asset(beat_id: str, provider: str = "unsplash") -> VisualAsset:
+    return VisualAsset(
+        beat_id=beat_id,
+        local_path=f"{beat_id}.png",
+        provider=provider,  # type: ignore[arg-type]
+        license="Original Branded Card" if provider == "local_card" else "Unsplash",
+        source_url="local" if provider == "local_card" else f"https://u.test/{beat_id}",
+        width=1920,
+        height=1080,
+        story_source_url="https://example.com/s1",
+    )
+
+
+def _gap_script(beats: list[ScriptBeat]) -> EpisodeScript:
+    return EpisodeScript(
+        run_date=date(2027, 1, 1),
+        approved=True,
+        episode_title="Gap Test",
+        stories_used=[
+            StorySourceRef(
+                story_id="s1",
+                title="Story 1",
+                source_name="PIB",
+                url="https://example.com/s1",
+            )
+        ],
+        beats=beats,
+    )
+
+
+def test_f43_opening_window_fails_even_for_exempt_card() -> None:
+    """F43: any card inside the opening 5s fails with zero exemptions."""
+    from src.qa import evaluate_image_gaps
+
+    beats = [
+        _make_gap_beat("b0", section="story", visual_type="stat_card"),
+        _make_gap_beat("b1"),
+    ]
+    res = evaluate_image_gaps(
+        _gap_script(beats),
+        {"b0": _make_gap_asset("b0", "local_card"), "b1": _make_gap_asset("b1")},
+        {"b0": 4.0, "b1": 40.0},
+    )
+    assert res.passed is False
+    assert res.details["opening_card_beat_ids"] == ["b0"]
+    assert any("Opening image gap" in e for e in res.errors)
+
+
+def test_f43_consecutive_card_limit_and_f42_non_stock_fallback() -> None:
+    """F43/F42: consecutive >6s non-exempt cards fail; headline_card warns too."""
+    from src.qa import evaluate_image_gaps
+
+    beats = [
+        _make_gap_beat("b0"),
+        _make_gap_beat("b1", section="context", visual_type="headline_card"),
+        _make_gap_beat("b2", section="context", visual_type="stock_photo"),
+        _make_gap_beat("b3"),
+    ]
+    assets = {
+        "b0": _make_gap_asset("b0", "unsplash"),
+        "b1": _make_gap_asset("b1", "local_card"),
+        "b2": _make_gap_asset("b2", "local_card"),
+        "b3": _make_gap_asset("b3", "unsplash"),
+    }
+    res_fail = evaluate_image_gaps(
+        _gap_script(beats),
+        assets,
+        {"b0": 10.0, "b1": 3.5, "b2": 3.0, "b3": 80.0},
+    )
+    assert res_fail.passed is False
+    assert res_fail.details["fallback_beat_ids"] == ["b1", "b2"]
+    assert any("b1" in w and "headline_card" in w for w in res_fail.warnings)
+    assert any("Consecutive non-photo gap 6.50s" in e for e in res_fail.errors)
+
+    res_ok = evaluate_image_gaps(
+        _gap_script(beats),
+        assets,
+        {"b0": 10.0, "b1": 3.0, "b2": 3.0, "b3": 80.0},
+    )
+    assert res_ok.passed is True
+
+
+def test_f43_share_limit_fails_over_10_pct_and_exempts_stat_and_outro() -> None:
+    """F43: >10% non-exempt cards fail; stat_card and outro are exempt after 5s."""
+    from src.qa import evaluate_image_gaps
+
+    beats = [
+        _make_gap_beat("b0"),
+        _make_gap_beat("b1", section="context", visual_type="quote_card"),
+        _make_gap_beat("b2"),
+        _make_gap_beat("b3", section="context", visual_type="stock_photo"),
+        _make_gap_beat("b4", section="context", visual_type="stat_card"),
+        _make_gap_beat(
+            "b5", section="outro", visual_type="chapter_card", story_id=None
+        ),
+    ]
+    assets = {
+        "b0": _make_gap_asset("b0", "unsplash"),
+        "b1": _make_gap_asset("b1", "local_card"),
+        "b2": _make_gap_asset("b2", "unsplash"),
+        "b3": _make_gap_asset("b3", "local_card"),
+        "b4": _make_gap_asset("b4", "local_card"),
+        "b5": _make_gap_asset("b5", "local_card"),
+    }
+    # Non-exempt fallbacks: 6 + 6 = 12s / 100s = 12% -> fail.
+    res_fail = evaluate_image_gaps(
+        _gap_script(beats),
+        assets,
+        {"b0": 35.0, "b1": 6.0, "b2": 33.0, "b3": 6.0, "b4": 12.0, "b5": 8.0},
+    )
+    assert res_fail.passed is False
+    assert any("Non-photo share 12.0%" in e for e in res_fail.errors)
+    assert res_fail.details["exempt_card_beat_ids"] == ["b4", "b5"]
+
+    # Non-exempt fallbacks: 5 + 5 = 10s / 100s = 10% (stat + outro = 20s) -> pass!
+    res_ok = evaluate_image_gaps(
+        _gap_script(beats),
+        assets,
+        {"b0": 35.0, "b1": 5.0, "b2": 35.0, "b3": 5.0, "b4": 12.0, "b5": 8.0},
+    )
+    assert res_ok.passed is True
+    assert res_ok.details["non_photo_share_pct"] == 10.0
+
+
+def test_f43_post_visuals_stage_fails_closed_with_estimated_durations(
+    tmp_path: Path,
+) -> None:
+    """F43: _run_visuals hard-fails before render when visuals.json fails gap gate."""
+    import pytest
+
+    from src.pipeline.stages import PipelineStageRunners, _run_visuals
+    from src.schemas import VisualsManifest
+
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2027-01-01"
+    (ep_dir / "visuals").mkdir(parents=True)
+    beats = [_make_gap_beat("b0"), _make_gap_beat("b1")]
+    (ep_dir / "script.json").write_text(
+        _gap_script(beats).model_dump_json(indent=2), encoding="utf-8"
+    )
+    assets = [_make_gap_asset("b0", "local_card"), _make_gap_asset("b1", "unsplash")]
+    vis_path = ep_dir / "visuals" / "visuals.json"
+    vis_path.write_text(
+        VisualsManifest(run_date=date(2027, 1, 1), assets=assets).model_dump_json(
+            indent=2
+        ),
+        encoding="utf-8",
+    )
+
+    runners = PipelineStageRunners(
+        visuals_fn=lambda **_kw: (assets, None, vis_path)
+    )
+    with pytest.raises(RuntimeError, match="Post-visuals image-gap gate failed"):
+        _run_visuals(cfg, ep_dir, allow_unapproved=False, runners=runners)

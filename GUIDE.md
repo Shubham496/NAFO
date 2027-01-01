@@ -154,6 +154,7 @@ TubeProject/
 │   │   ├── models.py                # QA probe, loudness, check & report schemas
 │   │   ├── media.py                 # Stream probing, ebur128 loudness & companion artifacts
 │   │   ├── content.py               # Duration parity, stat-card numbers & citation checks
+│   │   ├── image_gaps.py            # Zero-AI image-gap QA gate & fallback tracking (F42/F43)
 │   │   └── cli.py                   # QA report runner, formatter & CLI main()
 │   ├── video_review.py              # Stage 6: Human Gate #2 video_review.json sign-off & QA gate
 │   ├── run_log/                       # SQLite run, timing & media_files log package (logs/run_logs.db)

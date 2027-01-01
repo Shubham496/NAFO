@@ -5,6 +5,22 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 133] - 2027-01-01 (Phase 12 Task 12.6a: Split `src/social_export.py` into `src/social_export/` Package)
+- **Feature Added / Modified**:
+  - Split [`src/social_export.py`](src/social_export/) (`1,028` lines — largest remaining `src/` file) into a cohesive sibling package following `AGENTS.md` Rule 23 (all submodules `<360` lines):
+    - `src/social_export/models.py` (`164` lines): export schemas, constants, `extract_story_groups()`, `_write_story_caption()`, `_parse_story_ids()`, and `_merge_social_report()`.
+    - `src/social_export/shorts.py` (`339` lines): `_select_beats_for_shorts_cap()`, WAV silence helpers, `_build_shorts_outro_beat()`, and `export_story_short()`.
+    - `src/social_export/carousel.py` (`356` lines): slide footer, photo/stat/source carousel renderers, and `export_story_carousel()`.
+    - `src/social_export/cli.py` (`215` lines): `export_episode_social()` concurrent orchestrator and CLI `main()`.
+    - `src/social_export/__init__.py` (`69` lines) & `src/social_export/__main__.py` (`8` lines): full backwards-compatible facade re-exports (`__all__`) and `python -m src.social_export` entrypoint.
+  - Checked off `src/social_export.py` under **Task 12.6a** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) Resource Map, and archived `[Entry 118]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/social_export.py` (deleted), `src/social_export/{__init__,__main__,models,shorts,carousel,cli}.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Pure structural refactor; all existing imports (`from src.social_export import ...`) and `python -m src.social_export` CLI usage remain unchanged.
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 132] - 2027-01-01 (Cleanup: Output Caches, Obsolete Docs & Doc Index Sync)
 - **Feature Added / Modified**:
   - **Code audit**: Verified `flake8 src tests` clean (0 issues), all 13 top-level `src/` modules actively referenced, and `pytest` baseline **188/188 passed**.
@@ -206,22 +222,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
   - HTTP `401 Unauthorized` from Pexels was not included in provider skip codes and logged nothing, causing every beat and broadened/tail retry to repeat failing API calls.
   - Pixabay `largeImageURL` HTTP `429` download throttling could exhaust the top-5 download slice and strand valid fallback candidates from Unsplash/other providers.
 - **Breaking Changes**: None (owner still needs to regenerate/fix `PEXELS_API_KEY` in `.env` to restore Pexels results).
-
----
-
-## [Entry 118] - 2026-12-31 (Fix Silent TTS Batch-Split Merging & Duplication via Marker Accounting & Bisection Recovery)
-- **Feature Added / Modified**:
-  - Updated `group_beats_into_batches()` in [`src/tts/splitting.py`](src/tts/splitting.py) to count `_BATCH_PAUSE_MARKER` (`28` chars/gap) against `max_chars_per_batch` and lowered `max_beats_per_batch` from `18` to `16` so actual sent prompts stay within cap instead of reaching `2,000–2,250` chars (`90–105s` monolithic turns).
-  - Added `detect_batch_split_anomalies()` in [`src/tts/splitting.py`](src/tts/splitting.py) (re-exported in [`src/tts/__init__.py`](src/tts/__init__.py)) flagging beats whose speaking rate (`chars/sec`) deviates sharply from batch/reference median (`ratio < 0.66` or `> 1.65`, `min_chars=25`). Verified `3/3` hits across real corrupted episodes (`2026-12-31` `beat_15` `0.52`, `2026-12-26` `beat_62` `0.61`, `2026-12-29` `beat_06` `0.65`) with `0` false positives across all 6 production episodes.
-  - Added `_synthesize_and_split_batch()` and `max_split_recovery_calls: int = 6` in [`src/tts/__init__.py`](src/tts/__init__.py) so anomalous batches automatically retry via bounded recursive bisection (writing `batch_XX_a.wav` / `batch_XX_b.wav`), and unrecovered anomalous beats are never poisoned into `audio/tts_cache.json`.
-  - Added regression tests `test_group_beats_into_batches_counts_pause_marker_overhead`, `test_detect_batch_split_anomalies_flags_merged_and_allows_normal`, and `test_generate_tts_auto_recovers_corrupted_batch_split_via_bisection` in [`tests/test_tts.py`](tests/test_tts.py).
-  - Recorded the durable TTS batch-size/duplication gotcha in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) and archived `[Entry 103]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/tts/splitting.py`, `src/tts/__init__.py`, `tests/test_tts.py`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `group_beats_into_batches()` adds `marker_len: int = len(_BATCH_PAUSE_MARKER)` and defaults `max_beats_per_batch=16`; `generate_tts_for_episode()` adds `max_split_recovery_calls: int = 6`; new public helper `detect_batch_split_anomalies()`.
-- **Bugs Fixed**:
-  - `group_beats_into_batches()` previously ignored `_BATCH_PAUSE_MARKER` characters, allowing oversized `2,000–2,250` char single-turn requests (`90–105s` audio) to Gemini 3.8 TTS. On `2026-12-31` `batch_00.wav` (`90.000s` exact), `gemini-3.8-flash-tts` duplicated the final line (`beat_17`) verbatim (19 spoken lines for 18 beats), forcing `split_pcm_by_dp_silences()` to merge `beat_15`+`beat_16` into `beat_15.wav` (`8.12s`, `0.52×` median CPS) and place duplicate `beat_17` into both `beat_16.wav` and `beat_17.wav`.
-  - `generate_tts_for_episode()` previously lacked post-split anomaly detection/recovery and permanently cached shifted/merged splits (also uncovered on `2026-12-26` `beat_62` `0.61×` and `2026-12-29` `beat_06` `0.65×`).
-- **Breaking Changes**: None.
 
 ---
 

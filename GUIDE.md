@@ -141,7 +141,13 @@ TubeProject/
 │   │   ├── overlays.py              # Pillow lower-thirds, split panels & English caption strips
 │   │   └── render.py                # Encoder probe, motion filters, chapter render & concat
 │   ├── thumbnail.py                 # Stage 6: 1280x720 thumbnail generator
-│   ├── social_export.py             # Stage 6: Per-story 9:16 Reels/Shorts & 4:5 IG carousels
+│   ├── social_export/                 # Stage 6 package: per-story 9:16 Reels/Shorts & 4:5 IG carousels
+│   │   ├── __init__.py              # Facade: public/test re-exports
+│   │   ├── __main__.py              # `python -m src.social_export` CLI entrypoint
+│   │   ├── models.py                # Export schemas, story grouping, captions & merge helpers
+│   │   ├── shorts.py                # 9:16 Shorts cap, silence padding, outro & MP4 export
+│   │   ├── carousel.py              # 4:5 photo, stat & source PNG carousel slide renderer
+│   │   └── cli.py                   # Concurrent episode exporter & CLI main()
 │   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
 │   ├── video_review.py              # Stage 6: Human Gate #2 video_review.json sign-off & QA gate
 │   ├── run_log/                       # SQLite run, timing & media_files log package (logs/run_logs.db)

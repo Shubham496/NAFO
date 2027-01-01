@@ -1,0 +1,215 @@
+"""Episode-level social export orchestrator and CLI entrypoint."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
+from pathlib import Path
+from typing import Callable, Iterable, Optional
+
+from src.assembler import assemble_episode
+from src.cards import _resolve_active_theme
+from src.config_loader import AppConfig, load_config
+from src.gather import resolve_timezone
+from src.schemas import (
+    EpisodeManifest,
+    EpisodeScript,
+    ScriptBeat,
+    StorySourceRef,
+    VideoEncoder,
+)
+from src.scriptwriter import require_approved_script
+from src.tts import TtsTimingsReport
+from src.video_review import require_video_review_signoff
+
+from .carousel import export_story_carousel
+from .models import (
+    DEFAULT_SOCIAL_EXPORT_WORKERS,
+    SocialExportReport,
+    StoryPostExport,
+    StoryShortExport,
+    _merge_social_report,
+    _parse_story_ids,
+    extract_story_groups,
+)
+from .shorts import export_story_short
+
+
+def export_episode_social(
+    script_path: Path,
+    cfg: AppConfig,
+    *,
+    output_dir: Optional[Path] = None,
+    include_shorts: bool = True,
+    include_posts: bool = True,
+    story_ids: Optional[Iterable[str]] = None,
+    music_path: Optional[Path] = None,
+    preferred_encoder: VideoEncoder = "h264_amf",
+    allow_unapproved: bool = False,
+    allow_unreviewed: bool = False,
+    max_workers: int = DEFAULT_SOCIAL_EXPORT_WORKERS,
+    assemble_fn: Callable[..., tuple[EpisodeManifest, Path, Path]] = assemble_episode,
+) -> tuple[SocialExportReport, Path]:
+    """Export per-story Reels/Shorts MP4s and 4:5 Instagram carousels for an episode."""
+    if allow_unapproved:
+        if not script_path.is_file():
+            raise FileNotFoundError(f"Script file not found: {script_path}")
+        script = EpisodeScript.model_validate_json(
+            script_path.read_text(encoding="utf-8")
+        )
+    else:
+        script = require_approved_script(script_path)
+
+    ep_dir = output_dir or script_path.parent
+    if not allow_unapproved and not allow_unreviewed:
+        require_video_review_signoff(ep_dir, require_qa_report=True)
+    manifest_path = ep_dir / "manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"Episode manifest not found: {manifest_path}")
+    manifest = EpisodeManifest.model_validate_json(
+        manifest_path.read_text(encoding="utf-8")
+    )
+
+    timings_path = ep_dir / "audio" / "timings.json"
+    timings_report = (
+        TtsTimingsReport.model_validate_json(timings_path.read_text(encoding="utf-8"))
+        if timings_path.is_file()
+        else None
+    )
+
+    social_dir = ep_dir / "social"
+    social_dir.mkdir(parents=True, exist_ok=True)
+    theme = _resolve_active_theme(cfg)
+    story_groups = extract_story_groups(script)
+    selected_ids = _parse_story_ids(story_ids)
+    order_by_id = {ref.story_id: idx for idx, (ref, _) in enumerate(story_groups, 1)}
+    if selected_ids is not None:
+        unknown = [sid for sid in selected_ids if sid not in order_by_id]
+        if unknown:
+            raise ValueError(
+                f"Unknown story_id(s) for social export: {', '.join(unknown)}"
+            )
+        selected_set = set(selected_ids)
+        indexed_groups = [
+            (idx, group)
+            for idx, group in enumerate(story_groups, start=1)
+            if group[0].story_id in selected_set
+        ]
+    else:
+        indexed_groups = list(enumerate(story_groups, start=1))
+
+    def _export_one_story(
+        item: tuple[int, tuple[StorySourceRef, list[ScriptBeat]]],
+    ) -> tuple[Optional[StoryShortExport], Optional[StoryPostExport]]:
+        idx, (ref, beats) = item
+        short_out: Optional[StoryShortExport] = None
+        post_out: Optional[StoryPostExport] = None
+        if include_shorts:
+            short_out = export_story_short(
+                idx,
+                ref,
+                beats,
+                script,
+                manifest,
+                timings_report,
+                cfg,
+                social_dir,
+                music_path=music_path,
+                preferred_encoder=preferred_encoder,
+                assemble_fn=assemble_fn,
+            )
+        if include_posts:
+            post_out = export_story_carousel(
+                idx,
+                ref,
+                beats,
+                manifest,
+                cfg,
+                social_dir,
+                theme=theme,
+            )
+        return short_out, post_out
+
+    workers = max(1, min(max_workers, len(indexed_groups))) if indexed_groups else 1
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            pair_results = list(pool.map(_export_one_story, indexed_groups))
+    else:
+        pair_results = [_export_one_story(item) for item in indexed_groups]
+
+    shorts = [s for s, _ in pair_results if s is not None]
+    posts = [p for _, p in pair_results if p is not None]
+
+    report_path = social_dir / "social_export.json"
+    if selected_ids is not None:
+        shorts, posts = _merge_social_report(
+            report_path, script.run_date, order_by_id, shorts, posts
+        )
+
+    report = SocialExportReport(
+        run_date=script.run_date,
+        social_dir=str(social_dir),
+        shorts=shorts,
+        posts=posts,
+    )
+    report_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    return report, report_path
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """CLI entrypoint for per-story Reels/Shorts & Instagram carousel export."""
+    parser = argparse.ArgumentParser(
+        description="TubeProject: Per-story Reels/Shorts & Instagram carousel exporter"
+    )
+    parser.add_argument("--date", default=None, help="Episode date YYYY-MM-DD")
+    parser.add_argument("--shorts-only", action="store_true")
+    parser.add_argument("--posts-only", action="store_true")
+    parser.add_argument(
+        "--encoder",
+        choices=("h264_amf", "libx264", "h264_nvenc", "h264_qsv"),
+        default="h264_amf",
+    )
+    parser.add_argument("--music", default=None)
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=DEFAULT_SOCIAL_EXPORT_WORKERS,
+        help="Concurrent worker threads for per-story exports (default 2)",
+    )
+    parser.add_argument(
+        "--story-ids",
+        action="append",
+        default=None,
+        help="Optional story_id(s) to re-export (comma-separated or repeatable)",
+    )
+    parser.add_argument("--allow-unapproved", action="store_true")
+    parser.add_argument(
+        "--allow-unreviewed",
+        action="store_true",
+        help="Skip qa_report.json and video_review.json gate (dev testing only)",
+    )
+    args = parser.parse_args(argv)
+
+    cfg = load_config()
+    tz = resolve_timezone(cfg.channel.channel.timezone)
+    run_date = date.fromisoformat(args.date) if args.date else datetime.now(tz).date()
+    ep_dir = cfg.project_root / "output" / run_date.isoformat()
+    report, report_path = export_episode_social(
+        ep_dir / "script.json",
+        cfg,
+        output_dir=ep_dir,
+        include_shorts=not args.posts_only,
+        include_posts=not args.shorts_only,
+        story_ids=args.story_ids,
+        music_path=Path(args.music) if args.music else None,
+        preferred_encoder=args.encoder,  # type: ignore[arg-type]
+        allow_unapproved=args.allow_unapproved,
+        allow_unreviewed=args.allow_unreviewed,
+        max_workers=args.workers,
+    )
+    print(
+        f"[social] exported {len(report.shorts)} shorts, "
+        f"{len(report.posts)} carousels -> {report_path}"
+    )
+    return 0

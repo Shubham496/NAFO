@@ -5,6 +5,22 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 136] - 2027-01-01 (Docs: Validate `F1`–`F43` Code Review Findings Against `dev` & Update Roadmap)
+- **Feature Added / Modified**:
+  - Audited all 43 findings (`F1`–`F43`) in `NAFO code review findings – Findings.md` directly against `dev` @ `4b9ab90` (accounting for the `src/gather/`, `src/qa/`, `src/social_export/`, and `src/meta_uploader/` package splits).
+  - Confirmed **fixed on `dev`**: `F1`–`F15`, `F24`–`F29`, and `F35`–`F37` (including `F2` retry/halt, `F3` tombstones, `F4` R2 ETag merge, `F7` non-zero exit, `F8` container poll retry, `F9` review gate across YT/IG/social, `F10` `--max-per-run 2`, `F24` word-boundary blocking, `F25` feed error logging & overwrite guard, `F26` IST/future timestamp checks, `F27`–`F28` batch metadata & single-story retry, `F29` blank-field fallbacks, and `F35`–`F37` review edit safety).
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md):
+    - Added **Task 11.19 (`P1` — `F38`, `F39`, `F40`)**: non-interactive `--approve` Hinglish check (`P1`), overwrite guard/`--force` (`P2`), and `--stories` `1..10` validation (`P3`).
+    - Added **Task 12.7 (`P1` — `F41`, `F42`, `F43`)**: two-pass same-story photo reuse (`P1`), expanded fallback QA (`P2`), and deterministic no-AI image-gap gate (`P1`), plus unscoped owner ideas.
+    - Added minor `F25` empty-new-file edge case (`P3`) under **Task 11.18**, updated stale module paths (`src/qa.py` → `src/qa/content.py`, `src/gather.py` → `src/gather/cli.py`), converted Task 11.8/11.9/11.18 bullets to checkboxes, and refreshed drifted line counts in Task 12.6 (`resolver.py` `842`, `relevance.py` `710`, `providers.py` `648` moved to `12.6b`).
+  - Archived `[Entry 121]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation/roadmap validation only; zero code changes).
+- **Bugs Fixed**: None (cataloged validated open findings; confirmed zero pending `P0` blockers).
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 135] - 2027-01-01 (Phase 11 Task 11.15 `F29`: Deterministic Fallbacks for Blank `outro_on_screen` & `visual_query`)
 - **Feature Added / Modified**:
   - Updated `assemble_episode_script()` in [`src/scriptwriter/validation.py`](src/scriptwriter/validation.py) with module logger warnings and deterministic fallbacks so blank Gemini fields no longer abort the entire script run:
@@ -207,19 +223,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 121] - 2026-12-31 (Roadmap Cleanup, Branch-First Workflow & `P0` `dev` → `main` Merge Gate)
-- **Feature Added / Modified**:
-  - Updated [`AGENTS.md`](AGENTS.md) (TL;DR Rule 4, Section 2 item 2, and Section 3 Step 6):
-    - Required **all improvements to be implemented on a separate branch first** (branched from `dev`), verified, and **merged into `dev` first** before pushing `dev`.
-    - Added the **`P0` Merge Gate**: if there are any pending (`[ ]`) `P0` tasks in [`docs/ROADMAP.md`](docs/ROADMAP.md), **`dev` must NOT be merged into `main`**.
-  - Cleared completed old tasks from [`docs/ROADMAP.md`](docs/ROADMAP.md) (removed completed **Phases 8–10**, completed **Phase 11** tasks `11.1`–`11.7`, `11.11`–`11.14`, and the completed `src/meta_uploader/` split sub-item of `11.10`) while preserving all pending `[ ]` Phase 11 tasks and all of **Phase 12** (latest phase; **Task 12.1 (P0)** remains open on owner `.env` `PEXELS_API_KEY` action, currently blocking `dev` → `main` merge).
-  - Archived `[Entry 106]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `AGENTS.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Process/governance update only (no code or schema changes).
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
 
----
 
 
 

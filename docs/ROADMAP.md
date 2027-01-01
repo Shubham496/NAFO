@@ -11,15 +11,15 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ## Phase 11: Code Review Hardening *(pending P1/P2 items only)*
 
-> Source: verified against `dev` (`NAFO code review findings – Findings.md`, updated `2026-12-30`). Completed items (`11.1`–`11.7`, `11.11`–`11.14`) were cleared above.
+> Source: verified against `dev` @ `4b9ab90` (`NAFO code review findings – Findings.md`, updated `2026-12-30` + `2027-01-01` missing-images addendum). Verified **fixed on `dev`**: `F1`–`F15`, `F24`–`F29`, `F35`–`F37` (minor `F25` edge case noted below). Completed items (`11.1`–`11.7`, `11.11`–`11.14`) were cleared above.
 
 - [ ] **Task 11.8 (P2 — Credits Truncation & Resume: `F16`, `F17`)**:
-  - **`F17` (P2 — Medium)**: Ensure `description[:5000]` truncation in `build_video_insert_body()` (`src/uploader.py`) cannot drop source credits (check length in `src/qa.py` and/or trim summary instead of sources).
-  - **`F16` (P3 — Low)**: Emit `--stage upload` in `format_failure_next_step()` (`src/run_state.py`) for upload failures, and make `resume_from == "auto"` (`src/pipeline/__init__.py`) rerun every stage after the earliest stale stage (including `tts`/`visuals` after `script`).
+  - [ ] **`F17` (P2 — Medium)**: Ensure `description[:5000]` truncation in `build_video_insert_body()` (`src/uploader.py`) cannot drop source credits (check length in `src/qa/content.py` and/or trim summary instead of sources).
+  - [ ] **`F16` (P3 — Low)**: Emit `--stage upload` in `format_failure_next_step()` (`src/run_state.py`) for upload failures, and make `resume_from == "auto"` (`src/pipeline/__init__.py`) rerun every stage after the earliest stale stage (including `tts`/`visuals` after `script`).
 - [ ] **Task 11.9 (P2 — Fact, Vision & Licence QA: `F18`, `F19`, `F20`)**:
-  - **`F18` (P2 — Medium)**: Flag numbers in narration/stat cards missing from the source article text in `verify_script_grounding()` (`src/scriptwriter/review.py`) / `src/qa.py` and surface them at script approval.
-  - **`F19` (P3 — Low)**: Treat missing `GEMINI_API_KEY` as Vision QA unavailable (`vision_qa_unavailable_count` + warning / fail-closed policy) instead of silently passing pixel heuristics (`src/visual_qa.py`, `src/visuals/resolver.py`).
-  - **`F20` (P3 — Low)**: Enforce allowed `va.provider` and non-empty `va.license` checks in `check_source_citations()` (`src/qa.py`).
+  - [ ] **`F18` (P2 — Medium)**: Flag numbers in narration/stat cards missing from the source article text in `verify_script_grounding()` (`src/scriptwriter/review.py`) / `src/qa/content.py` and surface them at script approval.
+  - [ ] **`F19` (P3 — Low)**: Treat missing `GEMINI_API_KEY` as Vision QA unavailable (`vision_qa_unavailable_count` + warning / fail-closed policy) instead of silently passing pixel heuristics (`src/visual_qa.py`, `src/visuals/resolver.py`).
+  - [ ] **`F20` (P3 — Low)**: Enforce allowed `va.provider` and non-empty `va.license` checks in `check_source_citations()` (`src/qa/content.py`).
 - [ ] **Task 11.10 (P2 — Modularity & Hygiene)**: Follow-ups discovered during Phase 11 slices.
   - [ ] **(P2)** Guard `r2.save_queue()` in `publish_due_items()`'s failure `except` branch so an R2 outage does not abort remaining items or cleanup.
   - [ ] **(P2)** Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written.
@@ -36,10 +36,15 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - **`F21` (P3 — Low)**: Wire in or remove the 9 unused config/env settings (`tts_retry_max`, `tts_retry_backoff_sec`, `caption_style`, `max_beats_per_short`, `reuse_cooldown_days`, `gather_time`, `CHANNEL_TIMEZONE`, `GATHER_TIME_LOCAL`, `PUBLISH_TIME_LOCAL`).
   - **`F22` (P3 — Low)**: Resolve timezone during config load (rejecting typos like `Asia/Kolkatta`) and enforce `min_beats_per_story <= max_beats_per_story` and `test_min_beats_per_story <= test_max_beats_per_story`.
   - **`F23` (P3 — Low)**: Reject duplicate `beat_id` values in `EpisodeScript`'s model validator.
-- [ ] **Task 11.18 (P2 — `2026-12-30` Live-Run Follow-Up)** *(separate from `F1`–`F37`)*:
-  - **(P2)** Prevent Tier-2 trend items (celebrity/movie buzz, empty sports box scores, headline-only Google News redirects) from displacing Tier-1 full-text stories (`src/gather.py`, `config/sources.yaml`).
-  - **(P2)** Fix *Economic Times - Tech* full-text extraction pulling sidebar/related-article links instead of article body copy.
-  - **(P3)** Tighten/log single-beat Hinglish retry when Gemini emits Devanagari twice (observed on Story `516243c77e76` beat 3).
+- [ ] **Task 11.18 (P2 — `2026-12-30` Live-Run Follow-Up)** *(separate from `F1`–`F43`)*:
+  - [ ] **(P2)** Prevent Tier-2 trend items (celebrity/movie buzz, empty sports box scores, headline-only Google News redirects) from displacing Tier-1 full-text stories (`src/gather/cli.py`, `config/sources.yaml`).
+  - [ ] **(P2)** Fix *Economic Times - Tech* full-text extraction pulling sidebar/related-article links instead of article body copy (`src/gather/fetching.py`).
+  - [ ] **(P3)** Tighten/log single-beat Hinglish retry when Gemini emits Devanagari twice (observed on Story `516243c77e76` beat 3).
+  - [ ] **`F25` edge case (P3 — Low)**: Avoid writing an empty `stories.json` (`stories: []`) when 0 stories are gathered and no prior `stories.json` exists yet (`src/gather/cli.py:257-266`; existing files are already protected).
+- [ ] **Task 11.19 (P1 — Script Approval & Overwrite Safety: `F38`, `F39`, `F40`)** (`src/scriptwriter/review.py`, `src/scriptwriter/generation.py`, `src/scriptwriter/__init__.py`):
+  - [ ] **`F38` (P1 — Medium)**: Run `check_hinglish_narration()` in the non-interactive `approve_script(..., approve=True)` (`--review --approve`) path so Devanagari/English narration can never be approved (enforces hardline Hinglish rule).
+  - [ ] **`F39` (P2 — Medium)**: Guard `generate_script_and_metadata()` / CLI against overwriting an existing approved or edited `script.json` unless `--force` is passed.
+  - [ ] **`F40` (P3 — Low)**: Validate `--stories` is strictly within `1..10` (and stop `story_count or default_count` from silently treating `0` as default).
 
 ---
 
@@ -72,13 +77,19 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
     - [x] **(P2)** `src/qa.py` (`1,007` lines) → `src/qa/` package (`models.py`, `media.py`, `content.py`, `cli.py`, `__init__.py`, `__main__.py`)
   - [ ] **12.6b (P2 — `src/` 600–999 lines, split next)**:
     - [ ] **(P2)** `src/cards.py` (`942` lines)
-    - [ ] **(P2)** `src/visuals/resolver.py` (`753` lines) *(split ahead of/with Tasks 12.3–12.4)*
-    - [ ] **(P2)** `src/visuals/relevance.py` (`637` lines) *(split ahead of/with Task 12.3)*
+    - [ ] **(P2)** `src/visuals/resolver.py` (`842` lines)
+    - [ ] **(P2)** `src/visuals/relevance.py` (`710` lines)
+    - [ ] **(P2)** `src/visuals/providers.py` (`648` lines)
     - [ ] **(P2)** `src/thumbnail.py` (`630` lines)
   - [ ] **12.6c (P3 — `src/` 501–599 lines, trim/split on touch)**:
-    - [ ] **(P3)** `src/assembler/overlays.py` (`567`), `src/visual_qa.py` (`566`), `src/visuals/providers.py` (`553`), `src/assembler/render.py` (`551`), `src/stock_catalog.py` (`536`), `src/pipeline/__init__.py` (`528`), `src/meta_uploader/queue.py` (`521`), `src/uploader.py` (`516`), `src/schemas.py` (`514`), `src/tts/splitting.py` (`505`)
+    - [ ] **(P3)** `src/assembler/overlays.py` (`567`), `src/visual_qa.py` (`566`), `src/assembler/render.py` (`551`), `src/stock_catalog.py` (`536`), `src/pipeline/__init__.py` (`528`), `src/meta_uploader/queue.py` (`522`), `src/uploader.py` (`516`), `src/schemas.py` (`515`), `src/tts/splitting.py` (`505`)
   - [ ] **12.6d (P3 — `tests/` >1,000 lines, split on touch)**:
     - [ ] **(P3)** `tests/test_visuals.py` (`1,893`), `tests/test_meta_uploader.py` (`1,573`), `tests/test_scriptwriter.py` (`1,162`), `tests/test_assembler.py` (`1,022`) *(550–976 range: `test_gather.py` `976`, `test_pipeline.py` `921`, `test_tts.py` `661`, `test_social_export.py` `599`, `test_qa.py` `550`)*
+- [ ] **Task 12.7 (P1 — Eliminate Missing-Image Gaps: `F41`, `F42`, `F43`)** *(from `2027-01-01` addendum)* (`src/visuals/resolver.py`, `src/qa/content.py`, `config/channel.yaml`):
+  - [ ] **`F41` (P1 — High)**: Add a second pass in `resolve_visuals_for_episode()` so photo-eligible `local_card` beats can borrow verified photos from *any* beat of the same story (not only earlier beats), respecting `MAX_SAME_STORY_ASSET_USES` and avoiding back-to-back repeats while leaving intentional cards untouched.
+  - [ ] **`F42` (P2 — Medium)**: Expand fallback reporting in `check_source_citations()` (`src/qa/content.py`) beyond `stock_photo` beats to cover every photo-eligible beat (folded into `F43`'s gate).
+  - [ ] **`F43` (P1 — High)**: Add a deterministic (no-AI) image-gap gate on beat timings and visual providers (configurable defaults to confirm with owner: fail on card in first 5s, >6s consecutive without photo, or >10% of video without photo; exempt intentional `stat_card` beats except opening). Run right after `visuals` (using estimated durations if needed) and in `src/qa/content.py`, with one test per limit plus exemption.
+  - *Ideas (unscoped, not yet committed)*: curated local Indian civic/institution fallback photo library (`GODL`/CC/PD with recorded licence) tried before text cards; single contact-sheet AI mismatch check per episode.
 
 ---
 

@@ -1,6 +1,6 @@
 # NAFO — Official Future Design Guide (`docs/DESIGN_GUIDE.md`)
 
-> **Source of truth**: Extracted directly from [`NAFO redesign.html`](NAFO%20redesign.html) (added 26 Dec 2026).  
+> **Source of truth**: Extracted from `NAFO redesign.html` (added 26 Dec 2026; raw HTML removed after extraction).  
 > **Status**: **Target design system for all future redesign slices.** Replaces the earlier `nafo_crimson_wire` (maroon/red/black) direction when implementing visual updates in `config/theme.yaml`, `src/cards.py`, `src/social_export.py`, and `src/thumbnail.py`.
 
 ---

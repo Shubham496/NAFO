@@ -5,6 +5,20 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 149] - 2027-01-02 (Docs: Add `2027-01-02` Log-Audit Bottlenecks to `docs/ROADMAP.md`)
+- **Feature Added / Modified**:
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) with the 3 selected findings from the `2027-01-02` production log audit:
+    - Promoted **`11.18`** (*tighten Devanagari single-beat retry / per-story fallback*) from `P3` → **`P2`** with `2027-01-02` timing evidence (`118.2s` wasted across 2 failed runs: `fc062ff3cf5a` beat 2 `85.2s`, `73ec543002eb` beat 4 `33.0s`).
+    - Added **`14.6` (`P2`)**: populate `api_calls`, `tokens_in`, and `tokens_out` in `logs/run_logs.db` `activity_logs` across Gemini stages (`2027-01-02` recorded `NULL` for all three).
+    - Added **`14.7` (`P3`)**: audit the 6 `2027-01-02` `stat_card` number-mismatch warnings (`beat_09`, `beat_13`, `beat_15`, `beat_16`, `beat_40`, `beat_46`) and tighten `check_source_citations()` normalization or prompt guidance.
+  - Archived `[Entry 134]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (roadmap and changelog update only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 148] - 2027-01-02 (Visuals: Wikipedia `pageimages`, Commons Busy Retry & Legal/Size Guards)
 - **Feature Added / Modified**:
   - Added [`src/visuals/wikimedia.py`](src/visuals/wikimedia.py) (keeping `src/visuals/providers.py` under soft cap per Rule #23) implementing:
@@ -212,21 +226,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 134] - 2027-01-01 (Phase 12 Task 12.6a: Split `src/qa.py` into `src/qa/` Package)
-- **Feature Added / Modified**:
-  - Split [`src/qa.py`](src/qa/) (`1,007` lines — last remaining `src/` file ≥1,000 lines) into a cohesive sibling package following `AGENTS.md` Rule 23 (all submodules `<420` lines), completing **Task 12.6a**:
-    - `src/qa/models.py` (`67` lines): `StreamProbeInfo`, `LoudnessMetrics`, `QaCheckResult`, `PrePublishQaReport`, and callback aliases.
-    - `src/qa/media.py` (`385` lines): `ffmpeg` stream/FPS/decode probing (`_FPS_RE`), `ebur128` loudness measurement, companion artifact checks, `check_stream_integrity()`, and `check_loudness_range()`.
-    - `src/qa/content.py` (`416` lines): word/digit number parsing, `_check_stat_card_numbers()`, `check_duration_sanity()`, and `check_source_citations()`.
-    - `src/qa/cli.py` (`165` lines): `run_prepublish_qa()`, `format_qa_report()`, `build_arg_parser()`, and CLI `main()`.
-    - `src/qa/__init__.py` (`90` lines) & `src/qa/__main__.py` (`8` lines): full backwards-compatible facade re-exports (`__all__`) and `python -m src.qa` entrypoint.
-  - Checked off `src/qa.py` and **Task 12.6a** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) Resource Map, and archived `[Entry 119]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/qa.py` (deleted), `src/qa/{__init__,__main__,models,media,content,cli}.py`, `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: Pure structural refactor; all existing imports (`from src.qa import ...`) and `python -m src.qa` CLI usage remain unchanged.
-- **Bugs Fixed**: None.
-- **Breaking Changes**: None.
 
----
 
 
 

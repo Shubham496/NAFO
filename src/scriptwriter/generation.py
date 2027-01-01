@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 from typing import Callable, Literal, Optional, TypeVar
@@ -407,6 +408,41 @@ def _repair_hinglish_draft(
     return draft.model_copy(update=updates) if updates else draft
 
 
+def _script_sha_path(script_path: Path) -> Path:
+    """Return sidecar path storing the SHA-256 of the last generated script."""
+    return script_path.with_name(f"{script_path.name}.sha256")
+
+
+def _guard_existing_script(script_path: Path, *, force: bool) -> None:
+    """Refuse to overwrite an approved, edited, or pre-existing ``script.json``."""
+    if force or not script_path.is_file():
+        return
+    try:
+        existing = EpisodeScript.model_validate_json(
+            script_path.read_text(encoding="utf-8")
+        )
+    except ValueError as exc:
+        raise FileExistsError(
+            f"Refusing to overwrite unparseable existing script {script_path}. "
+            "Pass --force to overwrite."
+        ) from exc
+    if existing.approved:
+        raise FileExistsError(
+            f"Refusing to overwrite approved script {script_path}. "
+            "Pass --force to overwrite."
+        )
+    sha_path = _script_sha_path(script_path)
+    if sha_path.is_file():
+        recorded = sha_path.read_text(encoding="utf-8").strip()
+        current = hashlib.sha256(script_path.read_bytes()).hexdigest()
+        if recorded == current:
+            return
+    raise FileExistsError(
+        f"Refusing to overwrite edited or pre-existing script {script_path}. "
+        "Pass --force to overwrite."
+    )
+
+
 def generate_script_and_metadata(
     stories_path: Path,
     cfg: AppConfig,
@@ -416,10 +452,15 @@ def generate_script_and_metadata(
     client: Optional[genai.Client] = None,
     draft_generator: Optional[Callable[[str, AppConfig], _LlmEpisodeDraft]] = None,
     beat_rewriter: Optional[Callable[[str, str, str, AppConfig], str]] = None,
+    force: bool = False,
 ) -> tuple[EpisodeScript, EpisodeMetadata, Path, Path]:
     """Generate and persist ``script.json`` and ``metadata.json`` from Stage 1."""
     if not stories_path.is_file():
         raise FileNotFoundError(f"Stage 1 stories file not found: {stories_path}")
+
+    target_dir = output_dir or stories_path.parent
+    script_path = target_dir / "script.json"
+    _guard_existing_script(script_path, force=force)
 
     bundle = StoriesBundle.model_validate_json(stories_path.read_text(encoding="utf-8"))
     active_mode = mode or cfg.channel.channel.default_run_mode
@@ -473,11 +514,12 @@ def generate_script_and_metadata(
     script = assemble_episode_script(draft, selected, bundle.run_date, cfg)
     metadata = build_episode_metadata(draft, script, cfg)
 
-    target_dir = output_dir or stories_path.parent
     target_dir.mkdir(parents=True, exist_ok=True)
-    script_path = target_dir / "script.json"
     metadata_path = target_dir / "metadata.json"
 
     script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+    _script_sha_path(script_path).write_text(
+        hashlib.sha256(script_path.read_bytes()).hexdigest(), encoding="utf-8"
+    )
     metadata_path.write_text(metadata.model_dump_json(indent=2), encoding="utf-8")
     return script, metadata, script_path, metadata_path

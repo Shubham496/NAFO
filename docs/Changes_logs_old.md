@@ -5,6 +5,18 @@ Do **not** ingest this file by default; consult it only when historical context 
 
 ---
 
+## [Entry 131] - 2027-01-01 (Close Phase 13 Task 13.1 `P0`: Verified Account Recovery & Cleared `P0` Gate)
+- **Feature Added / Modified**:
+  - Closed **Task 13.1 (`P0`)** in [`docs/ROADMAP.md`](docs/ROADMAP.md) after confirming the `2026-12-31` outage was a temporary Meta account pause (no `META_PAGE_ACCESS_TOKEN` regeneration required).
+  - Read-only live verification passed (`GET /content_publishing_limit` HTTP `200`, `quota_usage=20/100`, `IG_ME` HTTP `200`, R2 media HTTP `200`, `2027-01-01` publishing resumed cleanly through `17:00 UTC`). Per owner decision, left all 13 failed `2026-12-31` items untouched on R2 to age out under automatic retention (`7d` media / `30d` record).
+  - Archived `[Entry 116]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved). Zero pending `P0` tasks remain in `docs/ROADMAP.md`.
+- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (docs/roadmap closure only).
+- **Bugs Fixed**: None (live recovery confirmed; code fix shipped in `[Entry 130]`).
+- **Breaking Changes**: None (note: `main` still awaits explicit owner approval to merge `dev` → `main` so GitHub Actions picks up `[Entry 128]` and `[Entry 130]`).
+
+---
+
 ## [Entry 130] - 2027-01-01 (Phase 13 Task 13.1 Code Fix: Log Redacted Meta Graph API Error Bodies)
 - **Feature Added / Modified**:
   - Added `_MAX_ERROR_BODY_CHARS = 1000` and `_format_error_detail(exc, secret="")` in [`src/meta_uploader/models.py`](src/meta_uploader/models.py) to redact secrets and append collapsed HTTP response bodies (`| response=...`) for `httpx.HTTPStatusError` without duplicating when already attached.

@@ -24,10 +24,10 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ## P1 — High (Reliability & Safety)
 
-### Pending
-- [ ] **`F38` (P1 — `11.19`)**: Run `check_hinglish_narration()` in the non-interactive `approve_script(..., approve=True)` (`--review --approve`) path so Devanagari/English narration can never be approved (enforces hardline Hinglish rule) (`src/scriptwriter/review.py`).
+*Pending: **None**.*
 
 ### Completed
+- [x] **`F38` (P1 — `11.19`)**: Run `check_hinglish_narration()` in the non-interactive `approve_script(..., approve=True)` (`--review --approve`) path so Devanagari/English narration can never be approved (enforces hardline Hinglish rule) (`src/scriptwriter/review.py`).
 - [x] **`F29` (P1 — `11.15`)**: Deterministic fallbacks for blank `outro_on_screen` (`f"Subscribe to {channel.name}"`) and blank `visual_query` (chapter title) instead of failing the whole script run (`src/scriptwriter/validation.py`).
 - [x] **`12.2` (P1)**: Keep `unsplash` as `primary_provider` for general B-roll and localize `stock_query` generation for Indian stories (`config/channel.yaml`, `src/scriptwriter/prompts.py`).
 - [x] **`12.3` (P1)**: Harden `public_domain` guards (exact `"white house"` phrase match, `Rep.`/`Rep` in `_PD_OFFICIAL_NAME_RE`, `india`/`indian` country match on Indian civic/parliament queries), cap Step 3.5 same-story reuse, and scope `wikimedia_pd` to landmark/entity queries (`src/visuals/relevance.py`, `src/visuals/resolver.py`).
@@ -46,7 +46,6 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 - [ ] **`F18` (P2 — `11.9`)**: Flag numbers in narration/stat cards missing from the source article text in `verify_script_grounding()` (`src/scriptwriter/review.py`) / `src/qa/content.py` and surface them at script approval.
 - [ ] **`F30` (P2 — `11.15`)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()` (`src/scriptwriter/validation.py`).
 - [ ] **`F32` (P2 — `11.16`)**: Derive prompt word targets from the actual story/chunk count and `min/max_beats_per_story × beat word bounds` so single-batch, 3-story chunk, and 10-story prompts do not contradict each other (`src/scriptwriter/prompts.py`).
-- [ ] **`F39` (P2 — `11.19`)**: Guard `generate_script_and_metadata()` / CLI against overwriting an existing approved or edited `script.json` unless `--force` is passed (`src/scriptwriter/generation.py`, `src/scriptwriter/__init__.py`).
 - [ ] **`11.10` (P2)**: Guard `r2.save_queue()` in `publish_due_items()`'s failure `except` branch so an R2 outage does not abort remaining items or cleanup (`src/meta_uploader/queue.py`).
 - [ ] **`11.10` (P2)**: Write `meta_uploader schedule --dry-run` preview to `social_queue.dry_run.json` (parity with `F13`) so existing `social_queue.json` is never touched on dry run and preview output is always written (`src/meta_uploader/`).
 - [ ] **`11.18` (P2)**: Prevent Tier-2 trend items (celebrity/movie buzz, empty sports box scores, headline-only Google News redirects) from displacing Tier-1 full-text stories (`src/gather/cli.py`, `config/sources.yaml`).
@@ -63,6 +62,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 > *Unscoped visual ideas (not yet committed)*: curated local Indian civic/institution fallback photo library (`GODL`/CC/PD with recorded licence) tried before text cards; single contact-sheet AI mismatch check per episode.
 
 ### Completed
+- [x] **`F39` (P2 — `11.19`)**: Guard `generate_script_and_metadata()` / CLI against overwriting an existing approved, edited, or pre-existing `script.json` (tracked via `script.json.sha256` sidecar) unless `--force` is passed (`src/scriptwriter/generation.py`, `src/scriptwriter/__init__.py`).
 - [x] **`12.1` (P2)**: Deprioritize Pexels via `visuals.low_priority_providers: ["pexels"]` across `_provider_order()`, local pool selection, and remote candidate ranking (`config/channel.yaml`, `src/visuals/resolver.py`).
 - [x] **`12.1` (P2)**: Fail fast and warn on HTTP `401` (per-run `skip_providers` across pooled prefetch beats), generalize single-provider fallback slot reservation, and run a bounded second download pass when HTTP `429` throttles a provider (`src/visuals/providers.py`, `src/visuals/resolver.py`).
 - [x] **`12.6a` (P2)**: Split `src/` ≥1,000-line modules into packages: `src/gather/` (`1,185` lines), `src/social_export/` (`1,028` lines), and `src/qa/` (`1,007` lines).

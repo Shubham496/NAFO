@@ -131,6 +131,11 @@ def main() -> None:
         action="store_true",
         help="Non-interactively mark script.json approved=False (use with --review)",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite an existing approved or edited script.json",
+    )
     args = parser.parse_args()
     if args.approve and args.reject:
         parser.error("Cannot specify both --approve and --reject")
@@ -168,6 +173,7 @@ def main() -> None:
         output_dir=episode_dir,
         story_count=args.stories,
         mode=args.mode,
+        force=args.force,
     )
     elapsed = time.monotonic() - t0
     iso = run_date.isoformat()

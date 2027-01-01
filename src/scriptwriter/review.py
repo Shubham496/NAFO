@@ -201,6 +201,17 @@ def _edit_english_and_stat_fields(
     return changed
 
 
+def _check_script_hinglish(script: EpisodeScript) -> list[str]:
+    """Return per-beat Hinglish validation errors for Hinglish-mode scripts."""
+    if script.language_mode != "hinglish_audio_en_text":
+        return []
+    return [
+        f"Beat {b.beat_id!r}: {err}"
+        for b in script.beats
+        if (err := check_hinglish_narration(b.narration)) is not None
+    ]
+
+
 def approve_script(
     script_path: Path,
     *,
@@ -232,6 +243,12 @@ def approve_script(
         )
 
     if approve is True:
+        hinglish_errors = _check_script_hinglish(script)
+        if hinglish_errors:
+            raise ValueError(
+                "Cannot approve — Hinglish check failed:\n- "
+                + "\n- ".join(hinglish_errors)
+            )
         script.approved = True
         script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
         return script
@@ -254,18 +271,13 @@ def approve_script(
                 raise ValueError(
                     "Script failed fact-grounding check:\n- " + "\n- ".join(post_errors)
                 )
-            if script.language_mode == "hinglish_audio_en_text":
-                hinglish_errors = [
-                    f"Beat {b.beat_id!r}: {err}"
-                    for b in script.beats
-                    if (err := check_hinglish_narration(b.narration)) is not None
-                ]
-                if hinglish_errors:
-                    output_fn(
-                        "Cannot approve — Hinglish check failed:\n- "
-                        + "\n- ".join(hinglish_errors)
-                    )
-                    continue
+            hinglish_errors = _check_script_hinglish(script)
+            if hinglish_errors:
+                output_fn(
+                    "Cannot approve — Hinglish check failed:\n- "
+                    + "\n- ".join(hinglish_errors)
+                )
+                continue
             script.approved = True
             script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
             output_fn(f"Approved script saved -> {script_path}")

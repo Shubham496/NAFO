@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 146] - 2027-01-02 (F38 & F39: Non-Interactive Hinglish Approval Guard & `script.json` Overwrite Protection)
+- **Feature Added / Modified**:
+  - **`F38` (`P1`)** ([`src/scriptwriter/review.py`](src/scriptwriter/review.py)): extracted `_check_script_hinglish()` and enforced it in the non-interactive `approve_script(..., approve=True)` (`--review --approve`) path (raising `ValueError` without mutating `script.json`), while reusing the helper in the interactive `[a]pprove` loop. Explicit `en_audio_en_text` mode remains exempt.
+  - **`F39` (`P2`)** ([`src/scriptwriter/generation.py`](src/scriptwriter/generation.py), [`src/scriptwriter/__init__.py`](src/scriptwriter/__init__.py)): added `_script_sha_path()` (`script.json.sha256` sidecar), `_guard_existing_script()`, and `force: bool = False` on `generate_script_and_metadata()` (plus `--force` CLI flag). Refuses to overwrite an approved, edited, unparseable, or pre-existing (no sidecar) `script.json` *before* calling Gemini, while still allowing unapproved, unedited drafts to regenerate cleanly.
+  - Added regression tests in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py): `test_f38_non_interactive_approve_rejects_non_hinglish`, `test_f39_generate_script_guards_approved_and_edited_unless_force`, and `test_f39_cli_passes_force_flag`.
+  - Checked off **`F38`** and **`F39`** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (no pending `P0` or `P1` tasks remain) and archived `[Entry 131]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/scriptwriter/review.py`, `src/scriptwriter/generation.py`, `src/scriptwriter/__init__.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: `generate_script_and_metadata()` adds optional `force: bool = False`; Stage 2 CLI adds `--force` and writes `output/YYYY-MM-DD/script.json.sha256` sidecar alongside `script.json` (no `EpisodeScript` JSON schema change).
+- **Bugs Fixed**:
+  - `F38`: `approve_script(..., approve=True)` bypassed `check_hinglish_narration()`, allowing Devanagari or pure-English narration to be approved non-interactively.
+  - `F39`: Re-running Stage 2 silently overwrote approved or human-edited `script.json` files without confirmation or `--force`.
+- **Breaking Changes**: None (regenerating an approved, edited, or legacy `script.json` without a `.sha256` sidecar now requires `--force`).
+
+---
+
 ## [Entry 145] - 2027-01-02 (Docs: Redesign `docs/ROADMAP.md` to Group Tasks by Priority Only)
 - **Feature Added / Modified**:
   - Redesigned [`docs/ROADMAP.md`](docs/ROADMAP.md) to remove all phase headings and labels, grouping every pending and completed task/subtask strictly under **`P0`**, **`P1`**, **`P2`**, and **`P3`** (with `### Pending` first and `### Completed` underneath each priority tier).
@@ -206,18 +221,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: None (cleanup & documentation sync only).
 - **Bugs Fixed**: Removed dead links to deleted docs and synced `GUIDE.md` test-file count (`19` → `21`).
 - **Breaking Changes**: None.
-
----
-
-## [Entry 131] - 2027-01-01 (Close Phase 13 Task 13.1 `P0`: Verified Account Recovery & Cleared `P0` Gate)
-- **Feature Added / Modified**:
-  - Closed **Task 13.1 (`P0`)** in [`docs/ROADMAP.md`](docs/ROADMAP.md) after confirming the `2026-12-31` outage was a temporary Meta account pause (no `META_PAGE_ACCESS_TOKEN` regeneration required).
-  - Read-only live verification passed (`GET /content_publishing_limit` HTTP `200`, `quota_usage=20/100`, `IG_ME` HTTP `200`, R2 media HTTP `200`, `2027-01-01` publishing resumed cleanly through `17:00 UTC`). Per owner decision, left all 13 failed `2026-12-31` items untouched on R2 to age out under automatic retention (`7d` media / `30d` record).
-  - Archived `[Entry 116]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved). Zero pending `P0` tasks remain in `docs/ROADMAP.md`.
-- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (docs/roadmap closure only).
-- **Bugs Fixed**: None (live recovery confirmed; code fix shipped in `[Entry 130]`).
-- **Breaking Changes**: None (note: `main` still awaits explicit owner approval to merge `dev` → `main` so GitHub Actions picks up `[Entry 128]` and `[Entry 130]`).
 
 
 

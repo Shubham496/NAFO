@@ -157,6 +157,11 @@ def main() -> None:
         print(f"Review complete (approved={reviewed.approved}) -> {script_path}")
         return
 
+    import time
+
+    from src.cli_summary import print_stage_summary
+
+    t0 = time.monotonic()
     script, metadata, script_path, meta_path = generate_script_and_metadata(
         stories_path=stories_path,
         cfg=cfg,
@@ -164,9 +169,25 @@ def main() -> None:
         story_count=args.stories,
         mode=args.mode,
     )
+    elapsed = time.monotonic() - t0
+    iso = run_date.isoformat()
     print(
         f"Generated script ({len(script.beats)} beats, "
         f"{len(script.stories_used)} stories, approved={script.approved}) "
         f"-> {script_path}"
     )
     print(f"Generated metadata ({metadata.title!r}) -> {meta_path}")
+    print_stage_summary(
+        "script",
+        status="OK",
+        duration_sec=elapsed,
+        run_date=iso,
+        counts={
+            "beats": len(script.beats),
+            "stories": len(script.stories_used),
+            "approved": script.approved,
+        },
+        warnings=0,
+        artifact=script_path,
+        next_cmd=f"python -m src.patch_helper script check --date {iso}",
+    )

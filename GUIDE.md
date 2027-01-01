@@ -105,6 +105,7 @@ TubeProject/
 │   ├── doctor.py                    # Preflight health check for `python -m src.pipeline doctor`
 │   ├── script_check.py              # Pre-Gate #1 claim-to-source pairing & Hinglish/hook checks
 │   ├── review_pack.py               # Automated beat-level ffmpeg contact sheets & review_digest.md (Rule #22)
+│   ├── cli_summary.py               # Shared 5-6 line [SUMMARY] stdout formatter for all 7 stage CLIs
 │   ├── gather/                      # Stage 1 package: RSS/API fetch (last 24h), dedup & ranking
 │   │   ├── __init__.py              # Facade: public/test re-exports
 │   │   ├── __main__.py              # `python -m src.gather` CLI entrypoint
@@ -205,9 +206,10 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (28 test files)
+└── tests/                           # Automated pytest suite (29 test files)
     ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_chapter_cache.py        # Unit tests for content-hashed chapter caching & --only-chapters
+    ├── test_cli_summary.py          # Unit tests for compact [SUMMARY] blocks across stage CLIs
     ├── test_doctor.py               # Unit tests for `python -m src.pipeline doctor` preflight checks
     ├── test_script_check.py         # Unit tests for `patch_helper script check` claim pairing & Hinglish
     ├── test_visual_qa_batch.py      # Unit tests for batched 2x2 grid Vision QA & resolver batching

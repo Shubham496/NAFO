@@ -278,12 +278,30 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    import time
+
+    from src.cli_summary import print_stage_summary
+
     cfg = load_config()
     parsed_date = date.fromisoformat(args.date) if args.date else None
+    t0 = time.monotonic()
     bundle, out_path = gather_news(
         cfg,
         run_date=parsed_date,
         fetch_full_text=args.full_text,
     )
+    elapsed = time.monotonic() - t0
     print(f"Gathered {len(bundle.stories)} stories -> {out_path}")
+    iso = bundle.run_date.isoformat()
+    updates = sum(1 for s in bundle.stories if s.is_update)
+    print_stage_summary(
+        "gather",
+        status="OK" if bundle.stories else "WARN",
+        duration_sec=elapsed,
+        run_date=iso,
+        counts={"stories": len(bundle.stories), "updates": updates},
+        warnings=0 if bundle.stories else 1,
+        artifact=out_path,
+        next_cmd=f"python -m src.pipeline script --date {iso}",
+    )
     return 0

@@ -394,6 +394,11 @@ def main() -> None:
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     script_path = episode_dir / "script.json"
 
+    import time
+
+    from src.cli_summary import print_stage_summary
+
+    t0 = time.monotonic()
     report, timings_path = generate_tts_for_episode(
         script_path=script_path,
         cfg=cfg,
@@ -402,8 +407,24 @@ def main() -> None:
         allow_unapproved=args.allow_unapproved,
         force=args.force,
     )
+    elapsed = time.monotonic() - t0
+    iso = run_date.isoformat()
     print(
         f"Generated {len(report.beats)} beat WAVs "
         f"(total {report.total_duration_sec:.2f}s, voice={report.voice_id}) "
         f"-> {timings_path}"
+    )
+    print_stage_summary(
+        "tts",
+        status="OK",
+        duration_sec=elapsed,
+        run_date=iso,
+        counts={
+            "beats": len(report.beats),
+            "audio_sec": f"{report.total_duration_sec:.1f}",
+            "voice": report.voice_id,
+        },
+        warnings=0,
+        artifact=timings_path,
+        next_cmd=f"python -m src.patch_helper audio anomalies --date {iso}",
     )

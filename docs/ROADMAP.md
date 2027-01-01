@@ -119,5 +119,5 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
   - [x] **`(P2)`** Add `patch_helper script check` (`src/script_check.py`) pairing claims/numbers/dates with source snippets + Hinglish/Devanagari/hook checks before Human Gate #1 (pairs with `F18`/`F38`).
 - [x] **Task 14.4 (P2 — Lean Production Runbook & Doc Slimming)**:
   - [x] **`(P2)`** Update `.agents/skills/daily-news-runbook/SKILL.md` to separate lean **Production Chat Mode** (Runbook Quick Card + subagent Fact-Check / Visual QA / Audio / Debugger roles) from Development Slice Mode, and split `docs/CURRENT_STATE.md` line 73 (`2,945` chars) into compact per-stage bullets.
-- [ ] **Task 14.5 (P3 — Stage CLI Summaries)**:
-  - [ ] **`(P3)`** Emit a compact 5–8 line `[SUMMARY]` stdout block at the end of all 7 stage CLIs (`gather`, `script`, `tts`, `visuals`, `render`, `qa`, `social_export`) so agents don't inspect large JSON outputs just to verify completion.
+- [x] **Task 14.5 (P3 — Stage CLI Summaries)**:
+  - [x] **`(P3)`** Emit a compact 5–8 line `[SUMMARY]` stdout block at the end of all 7 stage CLIs (`gather`, `script`, `tts`, `visuals`, `render`, `qa`, `social_export`) so agents don't inspect large JSON outputs just to verify completion.

@@ -90,12 +90,18 @@ def main() -> None:
     episode_dir = cfg.project_root / "output" / run_date.isoformat()
     script_path = episode_dir / "script.json"
 
+    import time
+
+    from src.cli_summary import print_stage_summary
+
+    t0 = time.monotonic()
     assets, visuals_manifest, visuals_path = resolve_visuals_for_episode(
         script_path=script_path,
         cfg=cfg,
         output_dir=episode_dir,
         allow_unapproved=args.allow_unapproved,
     )
+    elapsed = time.monotonic() - t0
     stock_count = sum(1 for a in assets if a.provider != "local_card")
     print(
         f"Resolved {len(visuals_manifest.assets)} visual assets ({stock_count} "
@@ -106,6 +112,26 @@ def main() -> None:
     gap_res = check_image_gaps(episode_dir, cfg, assets=assets)
     for warn in gap_res.warnings:
         print(f"[visuals] WARN: {warn}")
+    iso = run_date.isoformat()
+    counts: dict[str, int | str] = {
+        "assets": len(assets),
+        "stock": stock_count,
+        "cards": len(assets) - stock_count,
+    }
+    if visuals_manifest.vision_qa_checked is not None:
+        counts["vision_checked"] = visuals_manifest.vision_qa_checked
+    if visuals_manifest.vision_qa_cache_hits is not None:
+        counts["cache_hits"] = visuals_manifest.vision_qa_cache_hits
+    print_stage_summary(
+        "visuals",
+        status="FAIL" if not gap_res.passed else ("WARN" if gap_res.warnings else "OK"),
+        duration_sec=elapsed,
+        run_date=iso,
+        counts=counts,
+        warnings=len(gap_res.warnings),
+        artifact=visuals_path,
+        next_cmd=f"python -m src.pipeline render --date {iso}",
+    )
     if not gap_res.passed:
         raise RuntimeError(
             "Post-visuals image-gap gate failed: " + "; ".join(gap_res.errors)

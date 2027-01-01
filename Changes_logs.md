@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 147] - 2027-01-02 (Docs: Codify Efficiency-by-Design Rules for Future Code)
+- **Feature Added / Modified**:
+  - Added TL;DR #11, Golden Rule #24 (**Efficiency-by-Design for New Code**), and a Step 3 lifecycle reminder in [`AGENTS.md`](AGENTS.md) requiring future features, stages, and CLIs to adopt the Phase 14 efficiency patterns (offloaded CLI digests/ops, compact `[SUMMARY]` output via `src/cli_summary.py`, atomic caching & incremental reruns, batched multimodal/LLM calls with fail-closed isolation, and offline validation before paid API spend).
+  - Added a concise **Efficiency & Agent-Offloading Patterns** subsection to [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) mapping each rule directly to the reusable helper modules (`src/cli_summary.py`, `src/episode_ops.py`, `src/patch_helper.py`, `src/review_pack.py`, `src/doctor.py`, `src/script_check.py`, `src/assembler/chapter_cache.py`, `src/visual_qa.py`, `src/visual_qa_batch.py`) and linking [`docs/AGENT_EFFICIENCY_PLAN.md`](docs/AGENT_EFFICIENCY_PLAN.md).
+  - Added an efficiency check bullet under Step 3 (**Edit Surgically**) in [`.agents/skills/slice-workflow/SKILL.md`](.agents/skills/slice-workflow/SKILL.md).
+  - Archived `[Entry 132]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `AGENTS.md`, `docs/CURRENT_STATE.md`, `.agents/skills/slice-workflow/SKILL.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (documentation and agent directive updates only).
+- **Bugs Fixed**: None.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 146] - 2027-01-02 (F38 & F39: Non-Interactive Hinglish Approval Guard & `script.json` Overwrite Protection)
 - **Feature Added / Modified**:
   - **`F38` (`P1`)** ([`src/scriptwriter/review.py`](src/scriptwriter/review.py)): extracted `_check_script_hinglish()` and enforced it in the non-interactive `approve_script(..., approve=True)` (`--review --approve`) path (raising `ValueError` without mutating `script.json`), while reusing the helper in the interactive `[a]pprove` loop. Explicit `en_audio_en_text` mode remains exempt.
@@ -208,22 +221,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: Pure structural refactor; all existing imports (`from src.social_export import ...`) and `python -m src.social_export` CLI usage remain unchanged.
 - **Bugs Fixed**: None.
 - **Breaking Changes**: None.
-
----
-
-## [Entry 132] - 2027-01-01 (Cleanup: Output Caches, Obsolete Docs & Doc Index Sync)
-- **Feature Added / Modified**:
-  - **Code audit**: Verified `flake8 src tests` clean (0 issues), all 13 top-level `src/` modules actively referenced, and `pytest` baseline **188/188 passed**.
-  - **Output cleanup (`1,806.13 MB` freed; `6,426.64 MB` → `4,620.51 MB`)**: Deleted git-ignored benchmark/test directories (`output/2026-12-31-pd-test`, `output/2026-12-31-pd-test-2`, `output/india-image-benchmark`) and intermediate `render/` folders across `output/2026-12-26` through `output/2027-01-01` while preserving all `final.mp4`, `audio/`, `social/`, `visuals/`, manifests, and `design_kit/`.
-  - **Docs cleanup**: Removed completed/superseded docs (`docs/CRITICAL_REVIEW.md`, `docs/NAFO redesign.html`, `docs/tasks/NAFO Video Review 26 December 2026.txt`, `docs/tasks/TASK_structure_and_hinglish_fixes.md`) and updated broken/stale references in [`docs/DESIGN_GUIDE.md`](docs/DESIGN_GUIDE.md), [`docs/README.md`](docs/README.md), and [`GUIDE.md`](GUIDE.md) (`19` → `21` test files, adding `test_video_review.py` and `test_visual_qa_fail_closed.py`). Kept `docs/visuals_workflow.md` (committed with its `docs/README.md` link), `docs/archive/`, `docs/tasks/TASK_efficiency.md`, and `docs/tasks/nafo_reels_improvement_tasks.md`.
-  - Archived `[Entry 117]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `GUIDE.md`, `docs/README.md`, `docs/DESIGN_GUIDE.md`, `docs/visuals_workflow.md`, `docs/CRITICAL_REVIEW.md` (deleted), `docs/NAFO redesign.html` (deleted), `docs/tasks/NAFO Video Review 26 December 2026.txt` (deleted), `docs/tasks/TASK_structure_and_hinglish_fixes.md` (deleted), `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (cleanup & documentation sync only).
-- **Bugs Fixed**: Removed dead links to deleted docs and synced `GUIDE.md` test-file count (`19` → `21`).
-- **Breaking Changes**: None.
-
-
-
 
 ---
 

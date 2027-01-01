@@ -20,7 +20,12 @@ from src.schemas import (
 )
 from src.scriptwriter import require_approved_script
 from src.stock_catalog import AspectLabel, StockCatalog, StockRecord
-from src.visual_qa import VisionGate, VisionQaFn, run_visual_qa
+from src.visual_qa import VisionGate, VisionQaFn, VisualQaVerdict, run_visual_qa
+from src.visual_qa_batch import (
+    MAX_BATCH_SIZE,
+    BatchCandidate,
+    evaluate_batch_with_gate,
+)
 from src.visuals.entities import EntityLibrary, has_india_marker
 from src.visuals.providers import (
     DEFAULT_STOCK_FETCH_WORKERS,
@@ -111,6 +116,38 @@ def _can_run_vision_qa(
     )
 
 
+def _apply_visual_qa_verdict(
+    verdict: VisualQaVerdict,
+    catalog: StockCatalog,
+    record_id: int,
+    episode_used_ids: set[int],
+    *,
+    require_vision: bool = False,
+) -> Optional[bool]:
+    """Apply fail-closed catalog rules for one QA verdict; ``None`` means unverified."""
+    if verdict.source == "vision_unavailable":
+        # Unverified is not defective: never ban or mark used in this episode.
+        return None
+    if require_vision and verdict.source != "gemini_vision":
+        # Openverse Flickr hits require confirmed Gemini Vision QA approval.
+        return None
+    if verdict.description:
+        catalog.update_description(record_id, verdict.description)
+    if verdict.approved:
+        return True
+    # Only permanently reject intrinsic quality defects (watermark/mockup/corrupt);
+    # keep clean photos usable for future stories whose query/description matches.
+    is_intrinsic_defect = (
+        verdict.source == "heuristic"
+        or verdict.has_watermark
+        or verdict.is_mockup_or_cartoon
+    )
+    if is_intrinsic_defect:
+        catalog.mark_rejected(record_id, verdict.reason)
+    episode_used_ids.add(record_id)
+    return False
+
+
 def _passes_visual_qa(
     image_path: Path,
     beat: ScriptBeat,
@@ -145,27 +182,86 @@ def _passes_visual_qa(
         enable_vision=enable_vision_qa,
         vision_checker=vision_checker,
     )
-    if verdict.source == "vision_unavailable":
-        # Unverified is not defective: never ban or mark used in this episode.
-        return None
-    if require_vision and verdict.source != "gemini_vision":
-        # Openverse Flickr hits require confirmed Gemini Vision QA approval.
-        return None
-    if verdict.description:
-        catalog.update_description(record_id, verdict.description)
-    if verdict.approved:
-        return True
-    # Only permanently reject intrinsic quality defects (watermark/mockup/corrupt);
-    # keep clean photos usable for future stories whose query/description matches.
-    is_intrinsic_defect = (
-        verdict.source == "heuristic"
-        or verdict.has_watermark
-        or verdict.is_mockup_or_cartoon
+    return _apply_visual_qa_verdict(
+        verdict,
+        catalog,
+        record_id,
+        episode_used_ids,
+        require_vision=require_vision,
     )
-    if is_intrinsic_defect:
-        catalog.mark_rejected(record_id, verdict.reason)
-    episode_used_ids.add(record_id)
-    return False
+
+
+def _select_verified_local_record(
+    pool: list[tuple[StockRecord, float]],
+    beat: ScriptBeat,
+    catalog: StockCatalog,
+    cfg: AppConfig,
+    episode_used_ids: set[int],
+    *,
+    enable_qa: bool,
+    enable_vision_qa: bool,
+    vision_checker: Optional[VisionQaFn],
+    query_override: str,
+    can_vision: bool,
+) -> tuple[Optional[StockRecord], bool]:
+    """Evaluate local pool in score order (2x2 batched when using ``VisionGate``)."""
+    on_screen_ctx = f"{beat.chapter_title or ''} — {beat.on_screen_text or ''}".strip(
+        " —"
+    )
+    if isinstance(vision_checker, VisionGate) and enable_qa and enable_vision_qa:
+        eligible = [
+            rec
+            for rec, _ in pool
+            if not (rec.provider == "openverse" and not can_vision)
+        ]
+        for start in range(0, len(eligible), MAX_BATCH_SIZE):
+            chunk = eligible[start : start + MAX_BATCH_SIZE]
+            items = [
+                BatchCandidate(
+                    path=catalog.stock_root / rec.rel_path,
+                    query=query_override,
+                    on_screen_text=on_screen_ctx,
+                )
+                for rec in chunk
+            ]
+            verdicts = evaluate_batch_with_gate(vision_checker, items, cfg)
+            for rec, verdict in zip(chunk, verdicts):
+                qa_ok = _apply_visual_qa_verdict(
+                    verdict,
+                    catalog,
+                    rec.id,
+                    episode_used_ids,
+                    require_vision=(rec.provider == "openverse"),
+                )
+                if qa_ok is None:
+                    return None, True
+                if qa_ok:
+                    return rec, False
+        return None, False
+
+    for chosen_rec, _ in pool:
+        is_openverse = chosen_rec.provider == "openverse"
+        src_file = catalog.stock_root / chosen_rec.rel_path
+        qa_ok = _passes_visual_qa(
+            src_file,
+            beat,
+            catalog,
+            chosen_rec.id,
+            cfg,
+            episode_used_ids,
+            enable_qa=enable_qa,
+            enable_vision_qa=enable_vision_qa,
+            vision_checker=vision_checker,
+            query_override=query_override,
+            require_vision=is_openverse,
+        )
+        if qa_ok is None:
+            if is_openverse and not can_vision:
+                continue
+            return None, True
+        if qa_ok:
+            return chosen_rec, False
+    return None, False
 
 
 def _download_candidate_bytes(
@@ -359,29 +455,20 @@ def resolve_stock_image_for_beat(
 
     # Reuse locally whenever enough relevant matches exist (ignoring prior use_count).
     if len(local_pool) >= vis_cfg.min_local_pool_size:
-        for chosen_rec, _ in local_pool:
-            is_openverse = chosen_rec.provider == "openverse"
+        chosen_rec, vision_unavailable = _select_verified_local_record(
+            local_pool,
+            beat,
+            catalog,
+            cfg,
+            episode_used_ids,
+            enable_qa=enable_qa,
+            enable_vision_qa=enable_vision_qa,
+            vision_checker=vision_checker,
+            query_override=effective_query,
+            can_vision=can_vision,
+        )
+        if chosen_rec is not None:
             src_file = catalog.stock_root / chosen_rec.rel_path
-            qa_ok = _passes_visual_qa(
-                src_file,
-                beat,
-                catalog,
-                chosen_rec.id,
-                cfg,
-                episode_used_ids,
-                enable_qa=enable_qa,
-                enable_vision_qa=enable_vision_qa,
-                vision_checker=vision_checker,
-                query_override=effective_query,
-                require_vision=is_openverse,
-            )
-            if qa_ok is None:
-                if is_openverse and not can_vision:
-                    continue
-                vision_unavailable = True
-                break
-            if not qa_ok:
-                continue
             catalog.mark_used(chosen_rec.id)
             episode_used_ids.add(chosen_rec.id)
             story_seen.add(chosen_rec.id)
@@ -473,6 +560,59 @@ def resolve_stock_image_for_beat(
             # Download bytes concurrently; keep disk writes and catalog.db on main.
             prefetched = _prefetch_candidates(batch_to_try, http_client, max_workers)
             saw_rate_limit = False
+            use_batch = (
+                isinstance(vision_checker, VisionGate)
+                and enable_qa
+                and enable_vision_qa
+            )
+            staged_remote: list[tuple[StockCandidate, Path, StockRecord]] = []
+            on_screen_ctx = (
+                f"{beat.chapter_title or ''} — {beat.on_screen_text or ''}".strip(" —")
+            )
+
+            def _flush_remote_batch() -> Optional[VisualAsset]:
+                nonlocal vision_unavailable
+                if not staged_remote:
+                    return None
+                batch_slice = list(staged_remote)
+                staged_remote.clear()
+                items = [
+                    BatchCandidate(
+                        path=t_path,
+                        query=effective_query,
+                        on_screen_text=on_screen_ctx,
+                    )
+                    for _, t_path, _ in batch_slice
+                ]
+                assert isinstance(vision_checker, VisionGate)
+                verdicts = evaluate_batch_with_gate(vision_checker, items, cfg)
+                for (b_cand, b_target, b_rec), verdict in zip(batch_slice, verdicts):
+                    qa_ok = _apply_visual_qa_verdict(
+                        verdict,
+                        catalog,
+                        b_rec.id,
+                        episode_used_ids,
+                        require_vision=(b_cand.provider == "openverse"),
+                    )
+                    if qa_ok is None:
+                        vision_unavailable = True
+                        return None
+                    if qa_ok:
+                        catalog.mark_used(b_rec.id)
+                        episode_used_ids.add(b_rec.id)
+                        story_seen.add(b_rec.id)
+                        return VisualAsset(
+                            beat_id=beat.beat_id,
+                            local_path=str(b_target.resolve()),
+                            provider=b_rec.provider,  # type: ignore[arg-type]
+                            license=b_rec.license,
+                            source_url=b_rec.source_url,
+                            width=b_rec.width,
+                            height=b_rec.height,
+                            catalog_asset_id=b_rec.id,
+                            story_source_url=beat.source_url,
+                        )
+                return None
 
             for cand, raw_bytes, hit_rate_limit in prefetched:
                 if cand.provider in limited:
@@ -526,6 +666,17 @@ def resolve_stock_image_for_beat(
                         license_name=cand.license_name,
                         source_url=cand.source_url,
                     )
+                    if use_batch:
+                        if cand.provider == "openverse" and not can_vision:
+                            continue
+                        staged_remote.append((cand, target, rec))
+                        if len(staged_remote) >= MAX_BATCH_SIZE:
+                            chosen_asset = _flush_remote_batch()
+                            if chosen_asset is not None:
+                                return chosen_asset
+                            if vision_unavailable:
+                                break
+                        continue
                     qa_ok = _passes_visual_qa(
                         target,
                         beat,
@@ -563,6 +714,11 @@ def resolve_stock_image_for_beat(
                 except (httpx.HTTPError, ValueError):
                     continue
 
+            if use_batch and not vision_unavailable and staged_remote:
+                chosen_asset = _flush_remote_batch()
+                if chosen_asset is not None:
+                    return chosen_asset
+
             if not saw_rate_limit or vision_unavailable:
                 break
             batch_to_try = [
@@ -593,40 +749,32 @@ def resolve_stock_image_for_beat(
                 story_context=story_ctx,
             )
 
-        for chosen_rec, _ in fallback_pool:
-            is_openverse = chosen_rec.provider == "openverse"
-            src_file = catalog.stock_root / chosen_rec.rel_path
-            qa_ok = _passes_visual_qa(
-                src_file,
-                beat,
-                catalog,
-                chosen_rec.id,
-                cfg,
-                episode_used_ids,
-                enable_qa=enable_qa,
-                enable_vision_qa=enable_vision_qa,
-                vision_checker=vision_checker,
-                query_override=effective_query,
-                require_vision=is_openverse,
-            )
-            if qa_ok is None:
-                if is_openverse and not can_vision:
-                    continue
-                break
-            if not qa_ok:
-                continue
-            catalog.mark_used(chosen_rec.id)
-            episode_used_ids.add(chosen_rec.id)
-            story_seen.add(chosen_rec.id)
+        chosen_fb, _ = _select_verified_local_record(
+            fallback_pool,
+            beat,
+            catalog,
+            cfg,
+            episode_used_ids,
+            enable_qa=enable_qa,
+            enable_vision_qa=enable_vision_qa,
+            vision_checker=vision_checker,
+            query_override=effective_query,
+            can_vision=can_vision,
+        )
+        if chosen_fb is not None:
+            src_file = catalog.stock_root / chosen_fb.rel_path
+            catalog.mark_used(chosen_fb.id)
+            episode_used_ids.add(chosen_fb.id)
+            story_seen.add(chosen_fb.id)
             return VisualAsset(
                 beat_id=beat.beat_id,
                 local_path=str(src_file.resolve()),
-                provider=chosen_rec.provider,  # type: ignore[arg-type]
-                license=chosen_rec.license,
-                source_url=chosen_rec.source_url,
-                width=chosen_rec.width,
-                height=chosen_rec.height,
-                catalog_asset_id=chosen_rec.id,
+                provider=chosen_fb.provider,  # type: ignore[arg-type]
+                license=chosen_fb.license,
+                source_url=chosen_fb.source_url,
+                width=chosen_fb.width,
+                height=chosen_fb.height,
+                catalog_asset_id=chosen_fb.id,
                 story_source_url=beat.source_url,
             )
 

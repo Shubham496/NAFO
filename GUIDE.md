@@ -148,7 +148,13 @@ TubeProject/
 │   │   ├── shorts.py                # 9:16 Shorts cap, silence padding, outro & MP4 export
 │   │   ├── carousel.py              # 4:5 photo, stat & source PNG carousel slide renderer
 │   │   └── cli.py                   # Concurrent episode exporter & CLI main()
-│   ├── qa.py                        # Stage 6: Automated pre-publish QA checks
+│   ├── qa/                            # Stage 6 package: automated pre-publish QA checks
+│   │   ├── __init__.py              # Facade: public/test re-exports
+│   │   ├── __main__.py              # `python -m src.qa` CLI entrypoint
+│   │   ├── models.py                # QA probe, loudness, check & report schemas
+│   │   ├── media.py                 # Stream probing, ebur128 loudness & companion artifacts
+│   │   ├── content.py               # Duration parity, stat-card numbers & citation checks
+│   │   └── cli.py                   # QA report runner, formatter & CLI main()
 │   ├── video_review.py              # Stage 6: Human Gate #2 video_review.json sign-off & QA gate
 │   ├── run_log/                       # SQLite run, timing & media_files log package (logs/run_logs.db)
 │   │   ├── __init__.py              # Facade: RunLogDB, CLI & schema re-exports

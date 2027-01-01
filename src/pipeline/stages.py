@@ -58,6 +58,7 @@ VALID_TARGETS: tuple[str, ...] = (
     "all",
     "run",
     "cleanup",
+    "doctor",
 )
 
 

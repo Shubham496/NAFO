@@ -102,6 +102,8 @@ TubeProject/
 │   ├── stock_catalog.py             # SQLite + FTS5 reusable stock media catalog & nomenclature
 │   ├── patch_helper.py              # CLI helper: catalog lookup/ban, beat re-split, digest, swap & audio anomalies
 │   ├── episode_ops.py               # Episode digest, audio CPS anomaly scan & atomic visual-swap helpers
+│   ├── doctor.py                    # Preflight health check for `python -m src.pipeline doctor`
+│   ├── script_check.py              # Pre-Gate #1 claim-to-source pairing & Hinglish/hook checks
 │   ├── review_pack.py               # Automated beat-level ffmpeg contact sheets & review_digest.md (Rule #22)
 │   ├── gather/                      # Stage 1 package: RSS/API fetch (last 24h), dedup & ranking
 │   │   ├── __init__.py              # Facade: public/test re-exports
@@ -202,9 +204,11 @@ TubeProject/
 │       ├── social/                  # Per-story Reels/Shorts MP4s & 4:5 IG carousels
 │       └── final.mp4                # Ready-to-upload master render
 │
-└── tests/                           # Automated pytest suite (25 test files)
+└── tests/                           # Automated pytest suite (27 test files)
     ├── test_caption_timing.py       # Unit tests for faster-whisper Hinglish karaoke alignment & fallback
     ├── test_chapter_cache.py        # Unit tests for content-hashed chapter caching & --only-chapters
+    ├── test_doctor.py               # Unit tests for `python -m src.pipeline doctor` preflight checks
+    ├── test_script_check.py         # Unit tests for `patch_helper script check` claim pairing & Hinglish
     ├── test_config_loader.py        # Unit tests for config validation & env settings
     ├── test_config_and_schemas.py   # Unit tests for core pipeline schemas & config defaults
     ├── test_gather.py               # Unit tests for 24h RSS filtering, clustering & ranking

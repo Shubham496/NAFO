@@ -5,6 +5,19 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 141] - 2027-01-01 (Phase 14 Task 14.3 Partial: `pipeline doctor` & `patch_helper script check`)
+- **Feature Added / Modified**:
+  - Added [`src/doctor.py`](src/doctor.py) (`436` lines) and wired `python -m src.pipeline doctor [--date YYYY-MM-DD] [--offline] [--json]` into [`src/pipeline/stages.py`](src/pipeline/stages.py) (`VALID_TARGETS`) and [`src/pipeline/cli.py`](src/pipeline/cli.py): read-only preflight check covering API keys (without printing secrets), optional HTTP reachability probes (`unsplash`, `pixabay`, `pexels` when not in `low_priority_providers`, `meta_ig` quota with token redaction), stale `logs/run_logs.db` `running` rows (`>120` min), `output/` disk usage (`warn >= 2048 MB`), and `run.json` / `script.json` resume state. Exits `0` when no `error`, `1` otherwise.
+  - Added [`src/script_check.py`](src/script_check.py) (`238` lines) and wired `python -m src.patch_helper script check [--date YYYY-MM-DD] [--output-dir ...] [--max-hook-words 10] [--json]` into [`src/patch_helper.py`](src/patch_helper.py) (`477` lines): reuses `verify_script_grounding()`, `check_hinglish_narration()`, `_DEVANAGARI_RE`, and `check_reel_hook_words()`, and pairs numeric/currency/unit claims from beats against `StoryItem.title` + `summary_text` (comma-tolerant) with short source snippets and explicit `unverified_numbers` warnings.
+  - Added unit tests [`tests/test_doctor.py`](tests/test_doctor.py) and [`tests/test_script_check.py`](tests/test_script_check.py); verified live against `output/2027-01-01/` (`doctor --offline` surfaced `4620.5 MB` in `output/`; `script check` matched `34/34` claims with `0` errors).
+  - Checked off the `doctor` and `script check` subtasks under **Task 14.3** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (batched `2×2` grid Vision QA remains pending), updated [`GUIDE.md`](GUIDE.md) (`25` → `27` test files + new modules), and archived `[Entry 126]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/doctor.py` (new), `src/script_check.py` (new), `src/pipeline/stages.py`, `src/pipeline/cli.py`, `src/patch_helper.py`, `tests/test_doctor.py` (new), `tests/test_script_check.py` (new), `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Adds `doctor` target (`--offline`, `--json`) to `python -m src.pipeline` and `script check` subcommand to `python -m src.patch_helper`.
+- **Bugs Fixed**: Caught during testing that `StoryItem` stores article body text in `summary_text` (not `summary`/`full_text`); updated `_story_corpus()` in `src/script_check.py` to match the real schema.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 140] - 2027-01-01 (Phase 14 Task 14.2: Incremental Chapter Cache & Two-Tier Vision QA Cache)
 - **Feature Added / Modified**:
   - **Task 14.2a (`P1` — Content-Hashed Chapter Cache)**:
@@ -214,20 +227,7 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 126] - 2026-12-31 (Phase 12 Task 12.4: Add Openverse Flickr CC Provider with Mandatory Vision QA)
-- **Feature Added / Modified**:
-  - Added `"openverse"` to `AssetProvider` in [`src/schemas.py`](src/schemas.py) and to `VisualsConfig` (`primary_provider`, `fallback_provider`, `low_priority_providers`) plus `enable_openverse_search: bool = True` and optional `OPENVERSE_API_TOKEN: Optional[SecretStr] = None` in [`src/config_loader.py`](src/config_loader.py).
-  - Enabled `enable_openverse_search: true` in [`config/channel.yaml`](config/channel.yaml) (keeping `unsplash` primary and `pixabay` fallback) and documented optional `OPENVERSE_API_TOKEN=` in [`.env.example`](.env.example).
-  - Added `_format_openverse_license()` and `_search_openverse()` in [`src/visuals/providers.py`](src/visuals/providers.py) calling `https://api.openverse.org/v1/images/` restricted strictly to `source=flickr`, `license_type=commercial`, `license=cc0,by,by-sa`, and `aspect_ratio=wide` (`tall` for `9x16`), sending `Authorization: Bearer <token>` when `OPENVERSE_API_TOKEN` is configured, double-checking `source == "flickr"` and `license in {"cc0", "by", "by-sa"}` client-side, and storing full CC attribution (`Openverse Flickr (CC ...) — by <creator>`) plus `foreign_landing_url` as `source_url`. Ordered `"openverse"` after `"unsplash"`/`"pixabay"` in `_provider_order()`, wired anonymous HTTP `429` skip handling, and added `allow_openverse: bool = True` on `fetch_remote_candidates()` (skipping anonymous broadened retries to save rate-limit quota).
-  - Enforced mandatory Vision QA on Openverse hits in [`src/visuals/resolver.py`](src/visuals/resolver.py): added `_can_run_vision_qa()` and `require_vision: bool = False` on `_passes_visual_qa()`, rejecting/skipping Openverse whenever Vision QA is disabled, unavailable, or returns `source="heuristic"` instead of `"gemini_vision"` (while allowing non-Openverse fallbacks to proceed when Vision QA was simply disabled).
-  - Added `test_openverse_flickr_cc_filters_preserves_attribution_and_uses_token` and `test_openverse_requires_vision_qa_and_skips_429` in [`tests/test_visuals.py`](tests/test_visuals.py), and extended `test_load_repo_configs_with_isolated_env` in [`tests/test_config_loader.py`](tests/test_config_loader.py).
-  - Checked off **Task 12.4** in [`docs/ROADMAP.md`](docs/ROADMAP.md), recorded the durable gotcha in [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md), and archived `[Entry 111]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/schemas.py`, `src/config_loader.py`, `config/channel.yaml`, `.env.example`, `src/visuals/providers.py`, `src/visuals/resolver.py`, `tests/test_config_loader.py`, `tests/test_visuals.py`, `docs/ROADMAP.md`, `docs/CURRENT_STATE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: `AssetProvider` adds `"openverse"`; `VisualsConfig` adds `enable_openverse_search: bool = True`; `EnvSettings` adds optional `OPENVERSE_API_TOKEN`; `fetch_remote_candidates()` adds `allow_openverse: bool = True`; `_passes_visual_qa()` adds `require_vision: bool = False`.
-- **Bugs Fixed**: None (new provider expansion with fail-closed Vision QA gating).
-- **Breaking Changes**: None (anonymous Openverse hits may hit HTTP `429` limits; set `OPENVERSE_API_TOKEN` in `.env` to raise limits).
 
----
 
 
 

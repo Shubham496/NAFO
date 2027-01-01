@@ -1201,3 +1201,180 @@ def test_assemble_f29_fallbacks_for_blank_outro_and_visual_query(
     assert script.beats[3].stock_query == stories[2].title
     assert any("blank visual_query" in r.message for r in caplog.records)
     assert any("blank outro_on_screen" in r.message for r in caplog.records)
+
+
+def test_f38_non_interactive_approve_rejects_non_hinglish(tmp_path: Path) -> None:
+    """F38: approve_script(..., approve=True) blocks Devanagari/English narration."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    selected = [stories[0], stories[2]]
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+    script_path = ep_dir / "script.json"
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    script = assemble_episode_script(draft, selected, date(2026, 12, 31), cfg)
+
+    for bad_text in (
+        "भारत ने बड़ा समझौता किया है।",
+        "India signed a major trade deal today in Brussels.",
+    ):
+        tampered = script.model_copy(deep=True)
+        tampered.approved = False
+        tampered.beats[0].narration = bad_text
+        script_path.write_text(tampered.model_dump_json(indent=2), encoding="utf-8")
+
+        with pytest.raises(ValueError, match="Hinglish check failed"):
+            approve_script(script_path, approve=True)
+
+        reloaded = EpisodeScript.model_validate_json(
+            script_path.read_text(encoding="utf-8")
+        )
+        assert reloaded.approved is False
+
+    # Explicit English mode bypasses the Hinglish narration guard.
+    en_script = script.model_copy(deep=True)
+    en_script.language_mode = "en_audio_en_text"
+    en_script.beats[0].narration = "India signed a major trade deal today."
+    script_path.write_text(en_script.model_dump_json(indent=2), encoding="utf-8")
+    approved_en = approve_script(script_path, approve=True)
+    assert approved_en.approved is True
+
+
+def test_f39_generate_script_guards_approved_and_edited_unless_force(
+    tmp_path: Path,
+) -> None:
+    """F39: block overwriting approved/edited/legacy script.json without force."""
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    bundle = StoriesBundle(
+        run_date=date(2026, 12, 31),
+        cutoff_utc=datetime(2026, 12, 30, 6, 0, tzinfo=timezone.utc),
+        stories=[stories[0], stories[2]],
+    )
+    ep_dir = tmp_path / "output" / "2026-12-31"
+    ep_dir.mkdir(parents=True)
+    stories_path = ep_dir / "stories.json"
+    stories_path.write_text(bundle.model_dump_json(indent=2), encoding="utf-8")
+
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    calls = 0
+
+    def _gen(_prompt: str, _cfg: AppConfig) -> _LlmEpisodeDraft:
+        nonlocal calls
+        calls += 1
+        return draft
+
+    # 1. Initial generation creates script.json + .sha256 sidecar.
+    _, _, script_path, _ = generate_script_and_metadata(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=ep_dir,
+        story_count=2,
+        draft_generator=_gen,
+    )
+    sha_path = ep_dir / "script.json.sha256"
+    assert sha_path.is_file()
+    assert calls == 1
+
+    # 2. Unapproved & unedited draft can be regenerated without --force.
+    generate_script_and_metadata(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=ep_dir,
+        story_count=2,
+        draft_generator=_gen,
+    )
+    assert calls == 2
+
+    # 3. Edited (still unapproved) script.json is blocked without force.
+    edited = EpisodeScript.model_validate_json(script_path.read_text(encoding="utf-8"))
+    edited.beats[0].narration = "Human ne is line ko edit kiya hai."
+    script_path.write_text(edited.model_dump_json(indent=2), encoding="utf-8")
+    with pytest.raises(FileExistsError, match="--force"):
+        generate_script_and_metadata(
+            stories_path=stories_path,
+            cfg=cfg,
+            output_dir=ep_dir,
+            story_count=2,
+            draft_generator=_gen,
+        )
+    assert calls == 2
+    assert "edit kiya hai" in script_path.read_text(encoding="utf-8")
+
+    # 4. force=True overwrites edited script and refreshes sidecar.
+    generate_script_and_metadata(
+        stories_path=stories_path,
+        cfg=cfg,
+        output_dir=ep_dir,
+        story_count=2,
+        draft_generator=_gen,
+        force=True,
+    )
+    assert calls == 3
+    assert "edit kiya hai" not in script_path.read_text(encoding="utf-8")
+
+    # 5. Approved script.json is blocked without force.
+    approve_script(script_path, approve=True)
+    with pytest.raises(FileExistsError, match="approved"):
+        generate_script_and_metadata(
+            stories_path=stories_path,
+            cfg=cfg,
+            output_dir=ep_dir,
+            story_count=2,
+            draft_generator=_gen,
+        )
+    assert calls == 3
+
+    # 6. Pre-existing script.json without sidecar is blocked without force.
+    approved = EpisodeScript.model_validate_json(
+        script_path.read_text(encoding="utf-8")
+    )
+    approved.approved = False
+    script_path.write_text(approved.model_dump_json(indent=2), encoding="utf-8")
+    sha_path.unlink()
+    with pytest.raises(FileExistsError, match="--force"):
+        generate_script_and_metadata(
+            stories_path=stories_path,
+            cfg=cfg,
+            output_dir=ep_dir,
+            story_count=2,
+            draft_generator=_gen,
+        )
+    assert calls == 3
+
+
+def test_f39_cli_passes_force_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F39: scriptwriter CLI forwards --force to generate_script_and_metadata."""
+    import src.scriptwriter as sw_mod
+
+    cfg = _make_app_config(tmp_path)
+    stories = _sample_stories()
+    draft = _sample_llm_draft(["st_india_01", "st_tech_01"])
+    script = assemble_episode_script(
+        draft, [stories[0], stories[2]], date(2026, 12, 31), cfg
+    )
+    meta = sw_mod.build_episode_metadata(draft, script, cfg)
+    captured: list[bool] = []
+
+    def _fake_generate(**kwargs: object):
+        captured.append(bool(kwargs["force"]))
+        return (
+            script,
+            meta,
+            tmp_path / "script.json",
+            tmp_path / "metadata.json",
+        )
+
+    monkeypatch.setattr(sw_mod, "load_config", lambda: cfg)
+    monkeypatch.setattr(sw_mod, "generate_script_and_metadata", _fake_generate)
+
+    for argv, expected in (
+        (["scriptwriter", "--date", "2026-12-31"], False),
+        (["scriptwriter", "--date", "2026-12-31", "--force"], True),
+    ):
+        monkeypatch.setattr("sys.argv", argv)
+        sw_mod.main()
+        assert captured[-1] is expected

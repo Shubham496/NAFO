@@ -44,7 +44,7 @@ def _draw_english_caption_strip(
     box_w = max(120, x_right - x_left)
     pad_x = max(18, int(round(box_w * 0.028)))
     pad_y = max(14, int(round((y_bottom - y_top) * 0.12)))
-    accent_w = 7
+    accent_w = 5
     inner_x = x_left + accent_w + pad_x
     max_text_w = max(80, x_right - inner_x - pad_x)
 
@@ -70,11 +70,9 @@ def _draw_english_caption_strip(
     draw.rectangle(
         [(x_left, box_top), (x_right, box_bottom)],
         fill=theme.rgba("bg_stat", bg_alpha),
-        outline=theme.rgba("accent_secondary", 160),
-        width=2,
     )
     draw.rectangle(
-        [(x_left, box_top), (x_left + accent_w, box_bottom)],
+        [(x_left, box_top), (x_left + 5, box_bottom)],
         fill=theme.rgba("accent_primary", 255),
     )
 
@@ -194,25 +192,13 @@ def _render_lower_third_overlay(
             theme.rgb("gradient_mid"),
             theme.rgb("gradient_end"),
         )
-        draw.rectangle(
-            [(56, panel_top + 28), (196, panel_top + 80)],
-            fill=theme.rgba("badge_bg", 255),
-            outline=theme.rgba("badge_border", 255),
-            width=3,
-        )
-        draw.text(
-            (126, panel_top + 54),
-            theme.brand.badge_text,
-            font=theme.font("display", 30),
-            fill=theme.rgba("accent_primary", 255),
-            anchor="mm",
-        )
-        draw.text(
-            (218, panel_top + 54),
-            (beat.category or theme.brand.tagline).upper(),
-            font=theme.font("mono", 22),
-            fill=theme.rgba("accent_primary", 255),
-            anchor="lm",
+        _draw_brand_badge(
+            draw,
+            theme,
+            56,
+            panel_top + 28,
+            beat.category or theme.brand.tagline,
+            badge_h=48,
         )
         headline = (beat.on_screen_text or beat.chapter_title or "").strip().upper()
         hl_size = 44 if english_line else scale.headline

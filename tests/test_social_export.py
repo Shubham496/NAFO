@@ -818,3 +818,179 @@ def test_export_episode_social_separate_reel_and_post_ids(tmp_path: Path) -> Non
     )
     assert [s.story_id for s in report.shorts] == ["s1"]
     assert [p.story_id for p in report.posts] == ["s2"]
+
+
+def test_ig4_reel_cover_gate_skips_cards_promotes_and_dedups(tmp_path: Path) -> None:
+    """IG-4: skips text-only/duplicate covers, promotes unique later beat photo."""
+    from src.qa import PrePublishQaReport
+    from src.video_review import record_video_review
+
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2027-01-02"
+    audio_dir = ep_dir / "audio"
+    vis_dir = ep_dir / "visuals"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    vis_dir.mkdir(parents=True, exist_ok=True)
+
+    photo_a = vis_dir / "a.jpg"
+    photo_b = vis_dir / "b.jpg"
+    card_png = vis_dir / "card.png"
+    _photo_jpg(photo_a)
+    _photo_jpg(photo_b)
+    Image.new("RGB", (1280, 720), (12, 23, 71)).save(card_png, format="PNG")
+
+    wavs = {}
+    for bid in ("b1", "b2", "b3", "b4", "b5"):
+        w = audio_dir / f"{bid}.wav"
+        _tone_wav(w, 0.8, 440.0)
+        wavs[bid] = w
+
+    def _ref(sid: str, title: str) -> StorySourceRef:
+        return StorySourceRef(
+            story_id=sid,
+            title=title,
+            source_name="The Hindu",
+            url=f"https://example.com/{sid}",  # type: ignore[arg-type]
+        )
+
+    def _beat(bid: str, sid: str, vtype: str = "stock_photo") -> ScriptBeat:
+        return ScriptBeat(
+            beat_id=bid,
+            story_id=sid,
+            section="story",
+            narration="Aaj badi khabar aayi hai.",
+            on_screen_text=f"Headline {bid}",
+            on_screen_source="Source: The Hindu",
+            source_url=f"https://example.com/{sid}",  # type: ignore[arg-type]
+            visual_type=vtype,  # type: ignore[arg-type]
+            visual_query="india street scene",
+        )
+
+    # s1: opener photo_a (kept)
+    # s2: opener card + beat 2 unique photo_b (promoted to Reel cover!)
+    # s3: opener duplicate photo_a only (skipped!)
+    # s4: opener local_card only (skipped!)
+    script = EpisodeScript(
+        run_date=date(2027, 1, 2),
+        episode_title="IG-4 Test",
+        stories_used=[
+            _ref("s1", "Story 1"),
+            _ref("s2", "Story 2"),
+            _ref("s3", "Story 3"),
+            _ref("s4", "Story 4"),
+        ],
+        beats=[
+            _beat("b1", "s1"),
+            _beat("b2", "s2", "headline_card"),
+            _beat("b3", "s2", "stock_photo"),
+            _beat("b4", "s3"),
+            _beat("b5", "s4", "headline_card"),
+        ],
+        approved=True,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    def _va(bid: str, path: Path, provider: str = "unsplash") -> VisualAsset:
+        return VisualAsset(
+            beat_id=bid,
+            local_path=str(path),
+            provider=provider,  # type: ignore[arg-type]
+            license="Unsplash" if provider != "local_card" else "Original",
+            source_url=(
+                "https://unsplash.com/x" if provider != "local_card" else "local"
+            ),
+            width=1280,
+            height=720,
+        )
+
+    manifest = EpisodeManifest(
+        run_date=date(2027, 1, 2),
+        total_duration_sec=4.0,
+        beats=[
+            BeatTiming(
+                beat_id="b1",
+                audio_path=str(wavs["b1"]),
+                duration_sec=0.8,
+                visual_asset=_va("b1", photo_a),
+            ),
+            BeatTiming(
+                beat_id="b2",
+                audio_path=str(wavs["b2"]),
+                duration_sec=0.8,
+                visual_asset=_va("b2", card_png, "local_card"),
+            ),
+            BeatTiming(
+                beat_id="b3",
+                audio_path=str(wavs["b3"]),
+                duration_sec=0.8,
+                visual_asset=_va("b3", photo_b),
+            ),
+            BeatTiming(
+                beat_id="b4",
+                audio_path=str(wavs["b4"]),
+                duration_sec=0.8,
+                visual_asset=_va("b4", photo_a),
+            ),
+            BeatTiming(
+                beat_id="b5",
+                audio_path=str(wavs["b5"]),
+                duration_sec=0.8,
+                visual_asset=_va("b5", card_png, "local_card"),
+            ),
+        ],
+    )
+    (ep_dir / "manifest.json").write_text(
+        manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+    (ep_dir / "qa_report.json").write_text(
+        PrePublishQaReport(
+            run_date=date(2027, 1, 2), episode_dir=str(ep_dir), passed=True
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    record_video_review(ep_dir, approve=True)
+
+    captured_s2_cover: dict[str, str] = {}
+
+    def _fake_assemble(
+        story_script_path: Path,
+        _cfg: object,
+        *,
+        output_dir: Path | None = None,
+        **_kw: object,
+    ) -> tuple[EpisodeManifest, Path, Path]:
+        assert output_dir is not None
+        sm = EpisodeManifest.model_validate_json(
+            (output_dir / "manifest.json").read_text(encoding="utf-8")
+        )
+        if output_dir.name == "02_s2":
+            captured_s2_cover["path"] = sm.beats[0].visual_asset.local_path
+            captured_s2_cover["provider"] = sm.beats[0].visual_asset.provider
+        mp4 = output_dir / "final.mp4"
+        srt = output_dir / "captions.srt"
+        mp4.write_bytes(b"mp4")
+        srt.write_text("", encoding="utf-8")
+        return sm, mp4, srt
+
+    report, _ = export_episode_social(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        include_posts=False,
+        assemble_fn=_fake_assemble,
+    )
+    assert [s.story_id for s in report.shorts] == ["s1", "s2"]
+    assert captured_s2_cover["provider"] == "unsplash"
+    assert Path(captured_s2_cover["path"]).resolve() == photo_b.resolve()
+
+    # Override flag allows exporting all 4 stories when explicitly requested.
+    report_all, _ = export_episode_social(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        include_posts=False,
+        require_photo_cover=False,
+        assemble_fn=_fake_assemble,
+    )
+    assert [s.story_id for s in report_all.shorts] == ["s1", "s2", "s3", "s4"]

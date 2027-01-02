@@ -118,6 +118,7 @@ def export_story_short(
     cfg: AppConfig,
     social_dir: Path,
     *,
+    cover_visual_override: Optional[VisualAsset] = None,
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     assemble_fn: Callable[..., tuple[EpisodeManifest, Path, Path]] = assemble_episode,
@@ -145,6 +146,28 @@ def export_story_short(
     visuals_dir.mkdir(parents=True, exist_ok=True)
 
     outro_beat = _build_shorts_outro_beat(cfg)
+    if cover_visual_override is not None and capped_beats:
+        # Promote a unique verified story photo onto the Reel opener without
+        # mutating the parent episode script or manifest.
+        src_beat = next(
+            (b for b in capped_beats if b.beat_id == cover_visual_override.beat_id),
+            capped_beats[0],
+        )
+        promo_query = (
+            capped_beats[0].stock_query
+            or src_beat.stock_query
+            or capped_beats[0].visual_query
+            or capped_beats[0].on_screen_text
+            or "news briefing"
+        )
+        promoted_first = capped_beats[0].model_copy(
+            update={
+                "visual_type": "stock_photo",
+                "card": None,
+                "stock_query": promo_query,
+            }
+        )
+        capped_beats = [promoted_first, *capped_beats[1:]]
     short_beats = [*capped_beats, outro_beat]
 
     story_script = EpisodeScript(
@@ -184,7 +207,12 @@ def export_story_short(
             beat_dur = parent_bt.duration_sec
         beat_wav_pairs.append((beat, wav_path))
 
-        visual = parent_bt.visual_asset.model_copy(deep=True)
+        if idx == 0 and cover_visual_override is not None:
+            visual = cover_visual_override.model_copy(
+                deep=True, update={"beat_id": beat.beat_id}
+            )
+        else:
+            visual = parent_bt.visual_asset.model_copy(deep=True)
         if visual.provider == "local_card" or beat.visual_type != "stock_photo":
             # Re-render cards natively at 9:16 instead of cropping 16:9 episode cards.
             card_path = visuals_dir / f"{beat.beat_id}.png"

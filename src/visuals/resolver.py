@@ -729,8 +729,15 @@ def resolve_stock_image_for_beat(
             ][:3]
 
     # Step 3: Allow cross-story reuse only for strict same-query local matches.
-    # Never broaden to loose single-word matches; fail closed to a branded card.
-    if not vision_unavailable:
+    # On 9x16 story openers, never reuse another story's photo (IG-4 cover
+    # uniqueness); 16x9 preserves strict same-query reuse for F43 coverage.
+    block_opener_reuse = (
+        aspect == "9x16"
+        and bool(beat.story_id)
+        and same_story_assets is not None
+        and not same_story_assets
+    )
+    if not vision_unavailable and not block_opener_reuse:
         fallback_pool = local_pool
         if not fallback_pool:
             strict_raw = catalog.search_local(

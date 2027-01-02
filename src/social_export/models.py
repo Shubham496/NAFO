@@ -9,7 +9,13 @@ from typing import Iterable, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.schemas import EpisodeScript, ScriptBeat, StorySourceRef
+from src.schemas import (
+    BeatTiming,
+    EpisodeScript,
+    ScriptBeat,
+    StorySourceRef,
+    VisualAsset,
+)
 
 _POST_W = 1080
 _POST_H = 1350
@@ -254,6 +260,54 @@ def _write_story_caption(
 
     path.write_text("\n\n".join(blocks).strip() + "\n", encoding="utf-8")
     return path
+
+
+def _cover_photo_key(asset: Optional[VisualAsset]) -> Optional[str]:
+    """Return a canonical dedup key for a real cover photo, else ``None``."""
+    if (
+        asset is None
+        or asset.provider == "local_card"
+        or not (asset.local_path or "").strip()
+    ):
+        return None
+    p = Path(asset.local_path)
+    if not p.is_file():
+        return None
+    if asset.catalog_asset_id is not None:
+        return f"cat:{asset.catalog_asset_id}"
+    return f"path:{p.resolve().as_posix().lower()}"
+
+
+def _select_reel_cover_beat(
+    beats: list[ScriptBeat],
+    timing_by_id: dict[str, BeatTiming],
+    reserved_cover_keys: set[str],
+) -> tuple[Optional[ScriptBeat], Optional[str], bool, Optional[str]]:
+    """Select a unique non-card cover photo for an IG Reel.
+
+    Returns ``(cover_beat, cover_key, promoted, skip_reason)``.
+    ``promoted`` is True when a later beat supplies the unique photo because the
+    opening beat was a text-only fallback card or duplicated another Reel cover.
+    """
+    if not beats:
+        return None, None, False, "no_beats"
+    first_bt = timing_by_id.get(beats[0].beat_id)
+    first_key = _cover_photo_key(first_bt.visual_asset if first_bt else None)
+    if first_key is not None and first_key not in reserved_cover_keys:
+        return beats[0], first_key, False, None
+
+    for beat in beats[1:]:
+        bt = timing_by_id.get(beat.beat_id)
+        cand_key = _cover_photo_key(bt.visual_asset if bt else None)
+        if cand_key is not None and cand_key not in reserved_cover_keys:
+            return beat, cand_key, True, None
+
+    reason = (
+        "duplicate_photo_cover"
+        if first_key is not None and first_key in reserved_cover_keys
+        else "missing_photo_cover"
+    )
+    return None, first_key, False, reason
 
 
 def _parse_story_ids(raw_values: Optional[Iterable[str]]) -> Optional[list[str]]:

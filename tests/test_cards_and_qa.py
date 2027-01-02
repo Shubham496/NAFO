@@ -186,8 +186,8 @@ def test_render_beat_cards_16x9_and_9x16_all_variants(tmp_path: Path) -> None:
         corner_px = intro_img.getpixel((96, 96))
         assert corner_px[0] < 30 and corner_px[2] > 50
     with Image.open(tmp_path / "mews_9x16" / "beat_01.png") as hl_img:
-        # Full-bleed Cobalt Blue (#1A3FD4) opening card backdrop in margin.
-        assert hl_img.getpixel((980, 300)) == (26, 63, 212)
+        # IG-4: Deep Navy (#0C1747) headline fallback instead of loud bright blue.
+        assert hl_img.getpixel((980, 300)) == (12, 23, 71)
         # High-contrast white source strip inside 440px safe zone (bottom y=1480).
         strip_px = hl_img.getpixel((980, 1455))
         assert strip_px == (255, 255, 255)

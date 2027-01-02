@@ -5,6 +5,27 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 154] - 2027-01-02 (`SEP-1` & `SEP-2`: Standalone `src.carousels` Pipeline & Shared `social_common.py`)
+- **Feature Added / Modified**:
+  - **`SEP-1` ([`src/social_common.py`](src/social_common.py))**: extracted zero-video shared export schemas (`StoryShortExport`, `StoryPostExport`, `SocialExportReport`, plus standalone `ReelsExportReport` -> `social/reels_export.json` and `CarouselsExportReport` -> `social/carousels_export.json`), `build_plain_hashtags()` (adds weak-verb stopwords `issues`/`forms`/`does`/`attaches`/`gets`/`makes`/`takes`/`hits`/`sets` and splits slash/ampersand categories like `Business/Banking`), `write_plain_story_caption()`, `_parse_story_ids()`, `merge_post_exports()`, and `merge_short_exports()`. Re-exported shared symbols in [`src/social_export/models.py`](src/social_export/models.py) for backward compatibility.
+  - **`SEP-2` ([`src/carousels/`](src/carousels/))**: added standalone 4:5 Instagram carousel package & CLI (`python -m src.carousels --date YYYY-MM-DD`) reading directly from `stories.json` with zero dependency on video `script.json`, `manifest.json`, `tts`, `ffmpeg`, `assembler`, `video_review.json`, or `src.reels`:
+    - `models.py`: pure Pydantic slide/deck schemas (`CarouselSlideDraft`, `CarouselDeckDraft`, `CarouselSlidePlan`, `CarouselDeck`).
+    - `writer.py`: category-balanced story selection, strict fact-grounded English prompt builder, Gemini structured output with model fallback, and SHA-256 `story_fingerprint()` caching to `deck.json` (`--force` to bypass).
+    - `visuals.py`: copyright-safe stock photo lookup for `1080x740` landscape photo zones (`aspect="16x9"`) with cross-story cover deduplication and fail-closed navy fallback.
+    - `renderer.py`: standalone `1080x1350` PNG renderer (`cover`, `detail`, `stat`, `sources`) + clean IG `caption.txt`.
+    - `cli.py`, `__init__.py`, `__main__.py`: offline validation before paid API calls, partial `--story-ids` merge into `social/carousels_export.json`, `--no-stock` / `--no-vision-qa` flags, and compact `[SUMMARY]` output via `src/cli_summary.py`.
+  - **[`src/visuals/resolver.py`](src/visuals/resolver.py)**: moved `from src.scriptwriter import require_approved_script` inside `resolve_visuals_for_episode()` so importing `src.visuals` or `src.carousels` never loads `src.scriptwriter`.
+  - Added [`tests/test_carousels.py`](tests/test_carousels.py) covering hashtag cleanup/category splitting, story selection & unknown-ID errors, `deck.json` fingerprint caching, end-to-end video-free generation & partial merge, and subprocess import isolation.
+  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) (added `SEP-1`–`SEP-5`, checked off `SEP-1` & `SEP-2`) and archived `[Entry 139]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/social_common.py` (new), `src/social_export/models.py`, `src/carousels/__init__.py` (new), `src/carousels/__main__.py` (new), `src/carousels/models.py` (new), `src/carousels/writer.py` (new), `src/carousels/visuals.py` (new), `src/carousels/renderer.py` (new), `src/carousels/cli.py` (new), `src/visuals/resolver.py`, `tests/test_carousels.py` (new), `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: New standalone CLI `python -m src.carousels` writing `social/posts/<idx>_<story_id>/deck.json`, `slide_*.png`, `caption.txt`, and `social/carousels_export.json`; legacy `src.social_export` and `social/social_export.json` remain intact and unchanged.
+- **Bugs Fixed**:
+  - Weak headline verbs (`#issues`, `#forms`, `#does`) and merged slash categories (`#businessbanking`) leaked into IG hashtags; filtered and split in `build_plain_hashtags()`.
+  - Top-level `require_approved_script` import in `src/visuals/resolver.py` transitively loaded `src.scriptwriter` whenever `src.visuals` was imported; moved inline into `resolve_visuals_for_episode()` so `src.carousels` stays isolated.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 153] - 2027-01-02 (`IG-4`: 9:16 Reels Photo-Required Cover Gate & Lighter Visual Packaging)
 - **Feature Added / Modified**:
   - **`src/social_export/models.py` & `src/social_export/__init__.py`**: added `_cover_photo_key()` and `_select_reel_cover_beat()` helpers to identify unique non-card cover photos and detect duplicate/missing cover fallbacks (promoting a unique later story photo when the opener is a card or duplicates an earlier Reel cover).
@@ -208,22 +229,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 - **Important Pipeline / Schema Changes**: New `output/YYYY-MM-DD/render/chapter_hashes.json` manifest; new `--reuse-chapters` and `--only-chapters` flags on `python -m src.assembler` and `python -m src.pipeline`. `logs/vision_qa_cache.json` now uses `intrinsic|` and `topic|` keys (dropping `on_screen_text`).
 - **Bugs Fixed**: Caught during testing that `ScriptBeat` auto-populates `tts_text` and `caption_text` from `narration`; excluded all three audio/SRT-only fields from `compute_chapter_hash()` so narration wording edits without duration changes do not falsely invalidate rendered chapter pixels.
 - **Breaking Changes**: None (legacy flat `logs/vision_qa_cache.json` keys simply miss once and repopulate into the two-tier format).
-
----
-
-## [Entry 139] - 2027-01-01 (Phase 14 Task 14.1: `src/review_pack.py` & `patch_helper` Episode Ops)
-- **Feature Added / Modified**:
-  - Added [`src/review_pack.py`](src/review_pack.py) (`python -m src.review_pack --date YYYY-MM-DD [--only-chapters ch_00,ch_03]`) automating `AGENTS.md` Rule #22: extracts 1 mid-beat frame per beat plus card/photo boundary cut frames (`CUT prev_beat>beat`) via fast `ffmpeg` input seeking, draws color-coded borders (green=photo/entity, yellow=fallback card, red=hold `>5.5s`, cyan=cut) and compact tile labels, stitches paginated PNG contact sheets, and writes compact `review/review_digest.md` (or `patch_digest.md`).
-  - Added [`src/episode_ops.py`](src/episode_ops.py) and wired thin CLI subcommands into [`src/patch_helper.py`](src/patch_helper.py) (keeping all modules `<460` lines):
-    - `episode digest --date ... [--stage gather|script|visuals|qa|all]`: compact Markdown summary (~35 lines, ~2.5 KB vs ~546 KB raw JSON on `2027-01-01`).
-    - `visual swap --date ... --beat ... --replace-with card|<provider_key> [--ban-current --reason ...]`: atomically updates `visuals/visuals.json`, optionally marks old asset rejected in `catalog.db`, re-renders card PNG when `card`, checks zero-AI image gaps, and prints the owning `chapter_id`.
-    - `audio anomalies --date ... [--long-hold-sec 5.5]`: flags CPS outliers (`0.66–1.65×` median CPS) and long visual holds.
-  - Added unit tests [`tests/test_review_pack.py`](tests/test_review_pack.py) and [`tests/test_episode_ops.py`](tests/test_episode_ops.py); verified live against `output/2027-01-01/`.
-  - Checked off **Task 14.1** in [`docs/ROADMAP.md`](docs/ROADMAP.md), updated [`GUIDE.md`](GUIDE.md) (`22` → `24` test files + new modules), and archived `[Entry 124]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/review_pack.py` (new), `src/episode_ops.py` (new), `src/patch_helper.py`, `tests/test_review_pack.py` (new), `tests/test_episode_ops.py` (new), `GUIDE.md`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: No manifest/config schema changes; adds `python -m src.review_pack` and new `patch_helper` subcommands (`episode digest`, `visual swap`, `audio anomalies`).
-- **Bugs Fixed**: None (new operator automation eliminating ad-hoc `ffmpeg` contact sheets and raw `408 KB` JSON reads).
-- **Breaking Changes**: None.
 
 ---
 

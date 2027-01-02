@@ -18,7 +18,6 @@ from src.schemas import (
     VisualAsset,
     VisualsManifest,
 )
-from src.scriptwriter import require_approved_script
 from src.stock_catalog import AspectLabel, StockCatalog, StockRecord
 from src.visual_qa import VisionGate, VisionQaFn, VisualQaVerdict, run_visual_qa
 from src.visual_qa_batch import (
@@ -939,6 +938,8 @@ def resolve_visuals_for_episode(
             script_path.read_text(encoding="utf-8")
         )
     else:
+        from src.scriptwriter import require_approved_script
+
         script = require_approved_script(script_path)
 
     target_dir = output_dir or script_path.parent

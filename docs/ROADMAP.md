@@ -24,9 +24,12 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ## P1 — High (Reliability & Safety)
 
-*Pending: **None**.*
+### Pending
+- [ ] **`SEP-3` (P1)**: Build standalone `src/reels/` package & CLI (`python -m src.reels --date YYYY-MM-DD`) reading directly from `stories.json` — own Hinglish/Hindi `<=60s` Reel script generator (`Puck`, Rule #18), own TTS, own `9x16` visuals + `IG-4` unique cover gate, `mews_9x16` render into `social/shorts/<idx>_<story_id>/` + `social/reels_export.json` with zero dependency on 16:9 video or `src.carousels`.
 
 ### Completed
+- [x] **`SEP-2` (P1)**: Built standalone `src/carousels/` package & CLI (`python -m src.carousels --date YYYY-MM-DD`) reading directly from `stories.json` — own Gemini slide-writer (`writer.py`, fact-grounded English copy + source/stat slides + stock queries, fingerprinted `deck.json` cache), copyright-safe stock photo resolver (`visuals.py`), `1080x1350` PNG renderer (`renderer.py`), writing `social/posts/<idx>_<story_id>/` + `social/carousels_export.json` with zero dependency on `script.json`, `manifest.json`, `tts`, `ffmpeg`, `assembler`, `video_review.json`, or `src.reels`; moved `require_approved_script` import inside `resolve_visuals_for_episode()` (`src/visuals/resolver.py`) to eliminate transitive `src.scriptwriter` imports.
+- [x] **`SEP-1` (P1)**: Extracted shared zero-video social utilities & standalone manifest schemas (`src/social_common.py`: `ReelsExportReport` -> `social/reels_export.json`, `CarouselsExportReport` -> `social/carousels_export.json`, `build_plain_hashtags` with slash-split categories & weak-verb stopwords, `write_plain_story_caption`, `merge_post_exports`, `merge_short_exports`) while keeping `src/social_export/models.py` re-exports backward-compatible.
 - [x] **`IG-2` (P1)**: Separate Reels vs. Posts production & scheduling — added disjoint `--reel-story-ids` / `--post-story-ids` (`short_story_ids` / `post_story_ids`) selectors to `export_episode_social()` (`src/social_export/cli.py`), updated `build_social_queue()` (`src/meta_uploader/queue.py`) to default to `120`m spacing (`DEFAULT_STEP_MINUTES`) with `media_filter` (`--reels-only` / `--posts-only` in `src/meta_uploader/cli.py`) and avoid adjacent same-`story_id` slots when overlapping stories exist. *(See [`docs/research/instagram_live_audit_and_plan_2027-01-02.md`](research/instagram_live_audit_and_plan_2027-01-02.md).)*
 - [x] **`IG-1` (P1)**: Rewrite Instagram captions in `_write_story_caption()` (`src/social_export/models.py`, `shorts.py`, `carousel.py`) — remove raw unclickable URLs, `•` bullet spam, and `#Shorts`, emit concise narrative copy (`english_text` preferred) + `Source: <name>` + up to 5 lowercase topic hashtags (`#nafo` prioritized).
 - [x] **`F38` (P1 — `11.19`)**: Run `check_hinglish_narration()` in the non-interactive `approve_script(..., approve=True)` (`--review --approve`) path so Devanagari/English narration can never be approved (enforces hardline Hinglish rule) (`src/scriptwriter/review.py`).
@@ -44,6 +47,8 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 ## P2 — Medium (Quality, Speed & Modularity)
 
 ### Pending
+- [ ] **`SEP-4` (P2)**: Update `src/meta_uploader` (`cli.py`, `queue.py`) to read standalone `social/reels_export.json` and `social/carousels_export.json` independently (preserving legacy `social/social_export.json` compatibility) and decouple standalone carousel scheduling from 16:9 `video_review.json`.
+- [ ] **`SEP-5` (P2)**: Update `GUIDE.md`, `docs/CURRENT_STATE.md`, and `.agents/skills/daily-news-runbook/SKILL.md` for the 3-track post-`gather` workflow (`src.pipeline` / `src.reels` / `src.carousels`), mark `src.social_export` deprecated (kept until owner approves removal), and add cross-track import isolation tests.
 - [ ] **`IG-5` (P2 — Owner Action)**: Fix `@news_and_facts_only` bio link (`Watch Full Briefing 👇` currently has no link), add 2–3 Story Highlights (*Daily Briefing*, *Explainers*, *How We Verify*), and confirm Facebook Page Reels cross-posting status.
 - [ ] **`F17` (P2 — `11.8`)**: Ensure `description[:5000]` truncation in `build_video_insert_body()` (`src/uploader.py`) cannot drop source credits (check length in `src/qa/content.py` and/or trim summary instead of sources).
 - [ ] **`F18` (P2 — `11.9`)**: Flag numbers in narration/stat cards missing from the source article text in `verify_script_grounding()` (`src/scriptwriter/review.py`) / `src/qa/content.py` and surface them at script approval.

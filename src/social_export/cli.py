@@ -44,6 +44,8 @@ def export_episode_social(
     include_shorts: bool = True,
     include_posts: bool = True,
     story_ids: Optional[Iterable[str]] = None,
+    short_story_ids: Optional[Iterable[str]] = None,
+    post_story_ids: Optional[Iterable[str]] = None,
     music_path: Optional[Path] = None,
     preferred_encoder: VideoEncoder = "h264_amf",
     allow_unapproved: bool = False,
@@ -83,13 +85,41 @@ def export_episode_social(
     theme = _resolve_active_theme(cfg)
     story_groups = extract_story_groups(script)
     selected_ids = _parse_story_ids(story_ids)
+    reel_ids = _parse_story_ids(short_story_ids)
+    carousel_ids = _parse_story_ids(post_story_ids)
+    separate_mode = reel_ids is not None or carousel_ids is not None
+    if selected_ids is not None and separate_mode:
+        raise ValueError("Do not combine story_ids with short_story_ids/post_story_ids")
+    if reel_ids is not None and carousel_ids is not None:
+        overlap = [sid for sid in reel_ids if sid in set(carousel_ids)]
+        if overlap:
+            raise ValueError(
+                "Reels and Posts must use separate stories "
+                f"(overlap: {', '.join(overlap)})"
+            )
+
     order_by_id = {ref.story_id: idx for idx, (ref, _) in enumerate(story_groups, 1)}
-    if selected_ids is not None:
-        unknown = [sid for sid in selected_ids if sid not in order_by_id]
+    checked_ids: list[str] = []
+    for group_ids in (selected_ids, reel_ids, carousel_ids):
+        if group_ids is not None:
+            checked_ids.extend(group_ids)
+    if checked_ids:
+        unknown = [sid for sid in dict.fromkeys(checked_ids) if sid not in order_by_id]
         if unknown:
             raise ValueError(
                 f"Unknown story_id(s) for social export: {', '.join(unknown)}"
             )
+
+    reel_set = set(reel_ids) if reel_ids is not None else None
+    post_set = set(carousel_ids) if carousel_ids is not None else None
+    if separate_mode:
+        union_set = (reel_set or set()) | (post_set or set())
+        indexed_groups = [
+            (idx, group)
+            for idx, group in enumerate(story_groups, start=1)
+            if group[0].story_id in union_set
+        ]
+    elif selected_ids is not None:
         selected_set = set(selected_ids)
         indexed_groups = [
             (idx, group)
@@ -105,7 +135,13 @@ def export_episode_social(
         idx, (ref, beats) = item
         short_out: Optional[StoryShortExport] = None
         post_out: Optional[StoryPostExport] = None
-        if include_shorts:
+        want_short = include_shorts and (
+            not separate_mode or (reel_set is not None and ref.story_id in reel_set)
+        )
+        want_post = include_posts and (
+            not separate_mode or (post_set is not None and ref.story_id in post_set)
+        )
+        if want_short:
             short_out = export_story_short(
                 idx,
                 ref,
@@ -119,7 +155,7 @@ def export_episode_social(
                 preferred_encoder=preferred_encoder,
                 assemble_fn=assemble_fn,
             )
-        if include_posts:
+        if want_post:
             post_out = export_story_carousel(
                 idx,
                 ref,
@@ -142,7 +178,7 @@ def export_episode_social(
     posts = [p for _, p in pair_results if p is not None]
 
     report_path = social_dir / "social_export.json"
-    if selected_ids is not None:
+    if selected_ids is not None or separate_mode:
         shorts, posts = _merge_social_report(
             report_path, script.run_date, order_by_id, shorts, posts
         )
@@ -183,6 +219,18 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=None,
         help="Optional story_id(s) to re-export (comma-separated or repeatable)",
     )
+    parser.add_argument(
+        "--reel-story-ids",
+        action="append",
+        default=None,
+        help="Story IDs exported as Reels only (disjoint from --post-story-ids)",
+    )
+    parser.add_argument(
+        "--post-story-ids",
+        action="append",
+        default=None,
+        help="Story IDs exported as 4:5 Posts only (disjoint from --reel-story-ids)",
+    )
     parser.add_argument("--allow-unapproved", action="store_true")
     parser.add_argument(
         "--allow-unreviewed",
@@ -207,6 +255,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         include_shorts=not args.posts_only,
         include_posts=not args.shorts_only,
         story_ids=args.story_ids,
+        short_story_ids=args.reel_story_ids,
+        post_story_ids=args.post_story_ids,
         music_path=Path(args.music) if args.music else None,
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         allow_unapproved=args.allow_unapproved,

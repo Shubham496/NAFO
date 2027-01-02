@@ -1704,3 +1704,72 @@ def test_format_error_detail_appends_body_for_raw_http_status_error() -> None:
     assert '"code":190' in detail
     assert secret not in detail
     assert "access_token=***" in detail
+
+
+def test_build_social_queue_avoids_adjacent_same_story_and_filters(
+    tmp_path: Path,
+) -> None:
+    """IG-2: overlapping stories never sit back-to-back; default gap is 120m."""
+    shorts: list[StoryShortExport] = []
+    posts: list[StoryPostExport] = []
+    for sid in ("s1", "s2", "s3"):
+        s_dir = tmp_path / "shorts" / sid
+        p_dir = tmp_path / "posts" / sid
+        s_dir.mkdir(parents=True)
+        p_dir.mkdir(parents=True)
+        vid = s_dir / "final.mp4"
+        vid.write_bytes(b"mp4")
+        srt = s_dir / "captions.srt"
+        srt.write_text("", encoding="utf-8")
+        scap = s_dir / "caption.txt"
+        scap.write_text(f"Reel {sid}", encoding="utf-8")
+        slide = p_dir / "slide_01.png"
+        slide.write_bytes(b"png")
+        pcap = p_dir / "caption.txt"
+        pcap.write_text(f"Post {sid}", encoding="utf-8")
+        shorts.append(
+            StoryShortExport(
+                story_id=sid,
+                title=f"Title {sid}",
+                output_dir=str(s_dir),
+                video_path=str(vid),
+                captions_path=str(srt),
+                caption_text_path=str(scap),
+                duration_sec=30.0,
+            )
+        )
+        posts.append(
+            StoryPostExport(
+                story_id=sid,
+                title=f"Title {sid}",
+                output_dir=str(p_dir),
+                slide_paths=[str(slide)],
+                caption_text_path=str(pcap),
+            )
+        )
+
+    export = SocialExportReport(
+        run_date=date(2027, 1, 2),
+        social_dir=str(tmp_path),
+        shorts=shorts,
+        posts=posts,
+    )
+    start = datetime(2027, 1, 2, 3, 0, tzinfo=timezone.utc)
+    queue = build_social_queue(export, start_local=start, timezone_name="Asia/Kolkata")
+    assert len(queue.items) == 6
+    # Verify default 120-minute spacing (08:30 -> 10:30 -> 12:30...).
+    assert "08:30:00" in queue.items[0].scheduled_at_local
+    assert "10:30:00" in queue.items[1].scheduled_at_local
+    # Verify no two adjacent slots share a story_id.
+    for prev, curr in zip(queue.items, queue.items[1:]):
+        assert prev.story_id != curr.story_id
+
+    reels_only = build_social_queue(export, start_local=start, media_filter="reel")
+    assert [it.media_type for it in reels_only.items] == ["reel", "reel", "reel"]
+
+    posts_only = build_social_queue(export, start_local=start, media_filter="carousel")
+    assert [it.media_type for it in posts_only.items] == [
+        "carousel",
+        "carousel",
+        "carousel",
+    ]

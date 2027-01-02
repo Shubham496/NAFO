@@ -24,10 +24,10 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ## P1 — High (Reliability & Safety)
 
-### Pending
-- [ ] **`IG-2` (P1)**: Separate Reels vs. Posts production & scheduling — assign disjoint story sets (`--shorts-only` / `--posts-only` or separate story selectors), stop `build_social_queue()` from interleaving Reel + Carousel for the same `story_id` back-to-back, and space posting slots `>= 120–180` min apart (`src/social_export/cli.py`, `src/meta_uploader/queue.py`, `src/meta_uploader/cli.py`). *(See [`docs/research/instagram_live_audit_and_plan_2027-01-02.md`](research/instagram_live_audit_and_plan_2027-01-02.md).)*
+*Pending: **None**.*
 
 ### Completed
+- [x] **`IG-2` (P1)**: Separate Reels vs. Posts production & scheduling — added disjoint `--reel-story-ids` / `--post-story-ids` (`short_story_ids` / `post_story_ids`) selectors to `export_episode_social()` (`src/social_export/cli.py`), updated `build_social_queue()` (`src/meta_uploader/queue.py`) to default to `120`m spacing (`DEFAULT_STEP_MINUTES`) with `media_filter` (`--reels-only` / `--posts-only` in `src/meta_uploader/cli.py`) and avoid adjacent same-`story_id` slots when overlapping stories exist. *(See [`docs/research/instagram_live_audit_and_plan_2027-01-02.md`](research/instagram_live_audit_and_plan_2027-01-02.md).)*
 - [x] **`IG-1` (P1)**: Rewrite Instagram captions in `_write_story_caption()` (`src/social_export/models.py`, `shorts.py`, `carousel.py`) — remove raw unclickable URLs, `•` bullet spam, and `#Shorts`, emit concise narrative copy (`english_text` preferred) + `Source: <name>` + up to 5 lowercase topic hashtags (`#nafo` prioritized).
 - [x] **`F38` (P1 — `11.19`)**: Run `check_hinglish_narration()` in the non-interactive `approve_script(..., approve=True)` (`--review --approve`) path so Devanagari/English narration can never be approved (enforces hardline Hinglish rule) (`src/scriptwriter/review.py`).
 - [x] **`F29` (P1 — `11.15`)**: Deterministic fallbacks for blank `outro_on_screen` (`f"Subscribe to {channel.name}"`) and blank `visual_query` (chapter title) instead of failing the whole script run (`src/scriptwriter/validation.py`).

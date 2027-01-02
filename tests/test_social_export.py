@@ -674,3 +674,147 @@ def test_write_story_caption_clean_instagram_format(tmp_path: Path) -> None:
     assert len(hashtag_line.split()) <= 5
     # Title sentence should not be duplicated in the narrative summary paragraph.
     assert text.count("Himachal Chamba avalanche blocks key highway") == 1
+
+
+def test_export_episode_social_separate_reel_and_post_ids(tmp_path: Path) -> None:
+    """IG-2: disjoint --reel-story-ids / --post-story-ids enforce separation."""
+    from src.qa import PrePublishQaReport
+    from src.video_review import record_video_review
+
+    cfg = _isolated_cfg(tmp_path)
+    ep_dir = tmp_path / "output" / "2026-12-27"
+    audio_dir = ep_dir / "audio"
+    vis_dir = ep_dir / "visuals"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    vis_dir.mkdir(parents=True, exist_ok=True)
+
+    photo = tmp_path / "src_ig2.jpg"
+    _photo_jpg(photo)
+    wav = audio_dir / "beat_01.wav"
+    _tone_wav(wav, 1.0, 440.0)
+    wav2 = audio_dir / "beat_02.wav"
+    _tone_wav(wav2, 1.0, 520.0)
+
+    def _ref(sid: str, title: str) -> StorySourceRef:
+        return StorySourceRef(
+            story_id=sid,
+            title=title,
+            source_name="Example",
+            url=f"https://example.com/{sid}",  # type: ignore[arg-type]
+        )
+
+    def _beat(bid: str, sid: str, text: str) -> ScriptBeat:
+        return ScriptBeat(
+            beat_id=bid,
+            story_id=sid,
+            section="story",
+            narration=f"Aaj {text} ke baare mein badi khabar.",
+            on_screen_text=text,
+            on_screen_source="Source: Example",
+            source_url=f"https://example.com/{sid}",  # type: ignore[arg-type]
+            visual_type="stock_photo",
+            visual_query="india city street",
+        )
+
+    script = EpisodeScript(
+        run_date=date(2026, 12, 27),
+        episode_title="IG-2 Test",
+        stories_used=[_ref("s1", "Story One"), _ref("s2", "Story Two")],
+        beats=[
+            _beat("beat_01", "s1", "Story One"),
+            _beat("beat_02", "s2", "Story Two"),
+        ],
+        approved=True,
+    )
+    script_path = ep_dir / "script.json"
+    script_path.write_text(script.model_dump_json(indent=2), encoding="utf-8")
+
+    manifest = EpisodeManifest(
+        run_date=date(2026, 12, 27),
+        total_duration_sec=2.0,
+        beats=[
+            BeatTiming(
+                beat_id="beat_01",
+                audio_path=str(wav),
+                duration_sec=1.0,
+                visual_asset=VisualAsset(
+                    beat_id="beat_01",
+                    local_path=str(photo),
+                    provider="unsplash",
+                    license="Unsplash",
+                    source_url="https://unsplash.com/1",
+                    width=1280,
+                    height=720,
+                ),
+            ),
+            BeatTiming(
+                beat_id="beat_02",
+                audio_path=str(wav2),
+                duration_sec=1.0,
+                visual_asset=VisualAsset(
+                    beat_id="beat_02",
+                    local_path=str(photo),
+                    provider="unsplash",
+                    license="Unsplash",
+                    source_url="https://unsplash.com/2",
+                    width=1280,
+                    height=720,
+                ),
+            ),
+        ],
+    )
+    (ep_dir / "manifest.json").write_text(
+        manifest.model_dump_json(indent=2), encoding="utf-8"
+    )
+    (ep_dir / "qa_report.json").write_text(
+        PrePublishQaReport(
+            run_date=date(2026, 12, 27), episode_dir=str(ep_dir), passed=True
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+    record_video_review(ep_dir, approve=True)
+
+    def _fake_assemble(
+        story_script_path: Path,
+        _cfg: object,
+        *,
+        output_dir: Path | None = None,
+        **_kw: object,
+    ) -> tuple[EpisodeManifest, Path, Path]:
+        assert output_dir is not None
+        mp4 = output_dir / "final.mp4"
+        srt = output_dir / "captions.srt"
+        mp4.write_bytes(b"mp4")
+        srt.write_text("", encoding="utf-8")
+        return manifest, mp4, srt
+
+    with pytest.raises(ValueError, match="separate stories"):
+        export_episode_social(
+            script_path,
+            cfg,
+            output_dir=ep_dir,
+            short_story_ids=["s1"],
+            post_story_ids=["s1", "s2"],
+            assemble_fn=_fake_assemble,
+        )
+
+    with pytest.raises(ValueError, match="Do not combine"):
+        export_episode_social(
+            script_path,
+            cfg,
+            output_dir=ep_dir,
+            story_ids=["s1"],
+            short_story_ids=["s2"],
+            assemble_fn=_fake_assemble,
+        )
+
+    report, _ = export_episode_social(
+        script_path,
+        cfg,
+        output_dir=ep_dir,
+        short_story_ids=["s1"],
+        post_story_ids=["s2"],
+        assemble_fn=_fake_assemble,
+    )
+    assert [s.story_id for s in report.shorts] == ["s1"]
+    assert [p.story_id for p in report.posts] == ["s2"]

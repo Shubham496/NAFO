@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
 _POST_PUBLISH_SAVE_ATTEMPTS = 3
 _POST_PUBLISH_SAVE_RETRY_SEC = 0.5
+DEFAULT_STEP_MINUTES = 120
 
 
 def _save_queue_with_retry(
@@ -63,43 +64,63 @@ def build_social_queue(
     export: SocialExportReport,
     *,
     start_local: datetime,
-    step_minutes: int = 60,
+    step_minutes: int = DEFAULT_STEP_MINUTES,
     start_index: int = 1,
     end_index: Optional[int] = None,
     timezone_name: str = "Asia/Kolkata",
+    media_filter: Literal["all", "reel", "carousel"] = "all",
 ) -> SocialQueue:
-    """Build alternating Reel/Carousel schedule entries from ``SocialExportReport``.
+    """Build scheduled Reel/Carousel queue entries from ``SocialExportReport``.
 
     ``start_index`` and ``end_index`` are 1-based positions matching
-    ``UPLOAD_SCHEDULE.md`` (e.g. ``start_index=8`` starts at Carousel #4).
+    ``UPLOAD_SCHEDULE.md``. When ``media_filter == "all"`` and multiple stories
+    exist, carousels are rotated so the same ``story_id`` is never queued
+    back-to-back as both a Reel and a Carousel.
     """
     tz = _resolve_tz(timezone_name)
+    reel_entries: list[tuple[Literal["reel", "carousel"], str, str, str, list[str]]] = (
+        [
+            ("reel", s.story_id, s.title, s.caption_text_path, [s.video_path])
+            for s in export.shorts
+        ]
+        if media_filter in {"all", "reel"}
+        else []
+    )
+    post_entries: list[tuple[Literal["reel", "carousel"], str, str, str, list[str]]] = (
+        [
+            ("carousel", p.story_id, p.title, p.caption_text_path, list(p.slide_paths))
+            for p in export.posts
+        ]
+        if media_filter in {"all", "carousel"}
+        else []
+    )
     entries: list[tuple[Literal["reel", "carousel"], str, str, str, list[str]]] = []
-    max_stories = max(len(export.shorts), len(export.posts))
-    # Interleave Reel and Carousel per story so consecutive feed slots alternate format.
-    for i in range(max_stories):
-        if i < len(export.shorts):
-            short = export.shorts[i]
-            entries.append(
-                (
-                    "reel",
-                    short.story_id,
-                    short.title,
-                    short.caption_text_path,
-                    [short.video_path],
-                )
-            )
-        if i < len(export.posts):
-            post = export.posts[i]
-            entries.append(
-                (
-                    "carousel",
-                    post.story_id,
-                    post.title,
-                    post.caption_text_path,
-                    list(post.slide_paths),
-                )
-            )
+    # Prefer alternating Reel/Carousel while never placing the same story_id
+    # in adjacent slots when another distinct story is available.
+    rem_reels = list(reel_entries)
+    rem_posts = list(post_entries)
+    last_sid: Optional[str] = None
+    prefer_reel = True
+    while rem_reels or rem_posts:
+        primary, secondary = (
+            (rem_reels, rem_posts) if prefer_reel else (rem_posts, rem_reels)
+        )
+        chosen_list = None
+        chosen_idx = 0
+        for candidate_list in (primary, secondary):
+            for idx, entry in enumerate(candidate_list):
+                if entry[1] != last_sid:
+                    chosen_list = candidate_list
+                    chosen_idx = idx
+                    break
+            if chosen_list is not None:
+                break
+        if chosen_list is None:
+            chosen_list = primary if primary else secondary
+        picked = chosen_list.pop(chosen_idx)
+        entries.append(picked)
+        last_sid = picked[1]
+        prefer_reel = picked[0] != "reel"
 
     if start_index < 1:
         raise ValueError(f"start_index must be >= 1, got {start_index}")

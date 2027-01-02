@@ -15,7 +15,12 @@ from .models import (
     _load_r2_config_from_env,
     _parse_local_start,
 )
-from .queue import build_social_queue, publish_due_items, schedule_social_items
+from .queue import (
+    DEFAULT_STEP_MINUTES,
+    build_social_queue,
+    publish_due_items,
+    schedule_social_items,
+)
 from .r2 import R2Client
 
 
@@ -38,12 +43,14 @@ def _build_parser() -> argparse.ArgumentParser:
     sched.add_argument(
         "--step-minutes",
         type=int,
-        default=60,
-        help="Gap between scheduled posts in minutes (default: 60).",
+        default=DEFAULT_STEP_MINUTES,
+        help="Gap between scheduled posts in minutes (default: 120).",
     )
     sched.add_argument("--start-index", type=int, default=1)
     sched.add_argument("--end-index", type=int, default=None)
     sched.add_argument("--timezone", default="Asia/Kolkata")
+    sched.add_argument("--reels-only", action="store_true")
+    sched.add_argument("--posts-only", action="store_true")
     sched.add_argument("--fb-only", action="store_true")
     sched.add_argument("--ig-only", action="store_true")
     sched.add_argument("--dry-run", action="store_true")
@@ -114,6 +121,25 @@ def main(argv: Optional[list[str]] = None) -> int:
     export = SocialExportReport.model_validate_json(
         export_path.read_text(encoding="utf-8")
     )
+    if args.reels_only and args.posts_only:
+        parser.error("Cannot combine --reels-only and --posts-only")
+    media_filter = (
+        "reel" if args.reels_only else ("carousel" if args.posts_only else "all")
+    )
+    if args.step_minutes < DEFAULT_STEP_MINUTES:
+        print(
+            f"[WARN] step_minutes={args.step_minutes} is below recommended "
+            f"{DEFAULT_STEP_MINUTES}m IG cadence."
+        )
+    if media_filter == "all":
+        overlap = sorted(
+            {s.story_id for s in export.shorts} & {p.story_id for p in export.posts}
+        )
+        if overlap:
+            print(
+                f"[WARN] {len(overlap)} story_id(s) appear in both Reels and Posts; "
+                "rotating carousels to avoid back-to-back duplicates."
+            )
     start_local = _parse_local_start(args.start, args.timezone)
     queue = build_social_queue(
         export,
@@ -122,6 +148,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         start_index=args.start_index,
         end_index=args.end_index,
         timezone_name=args.timezone,
+        media_filter=media_filter,  # type: ignore[arg-type]
     )
     local_queue_path = export_path.parent / "social_queue.json"
 

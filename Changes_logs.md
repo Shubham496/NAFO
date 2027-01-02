@@ -5,6 +5,23 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 150] - 2027-01-02 (Instagram Live Audit Doc & `IG-1`: Clean Narrative IG Captions)
+- **Feature Added / Modified**:
+  - Added [`docs/research/instagram_live_audit_and_plan_2027-01-02.md`](docs/research/instagram_live_audit_and_plan_2027-01-02.md) documenting the live `2027-01-02` comparison of `@news_and_facts_only` vs. `@mewsinsta` and `@brut.india`, recording the two new owner directives (**separate Reels vs. Posts production** and **prioritise viral-ready verified stories**), and breaking work into prioritized roadmap tasks `IG-1`–`IG-6`.
+  - Linked the audit doc in [`docs/README.md`](docs/README.md) and added `IG-1`–`IG-6` to [`docs/ROADMAP.md`](docs/ROADMAP.md) (checking off **`IG-1`**).
+  - Implemented **`IG-1` (`P1`)**: rewrote `_write_story_caption()` (with `_ensure_sentence()` and `_build_story_hashtags()`) in [`src/social_export/models.py`](src/social_export/models.py) and updated [`src/social_export/shorts.py`](src/social_export/shorts.py) (`format_label="reels"`) and [`src/social_export/carousel.py`](src/social_export/carousel.py) (`format_label="carousel"`):
+    - Drops raw unclickable URLs (writes `Source: <source_name>`), `•` bullet prefixes, and `#Shorts` / `#InstagramPost` / `#NewsCarousel` tags (even if legacy callers pass `"Shorts #Reels"`).
+    - Builds a concise narrative paragraph (up to 3 unique sentences, preferring `english_text` over `on_screen_text`, skipping exact title duplicates) plus up to 5 deterministic lowercase topic hashtags with `#nafo` prioritized before `#indianews`.
+  - Added regression test `test_write_story_caption_clean_instagram_format` in [`tests/test_social_export.py`](tests/test_social_export.py).
+  - Archived `[Entry 135]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `docs/research/instagram_live_audit_and_plan_2027-01-02.md` (new), `docs/README.md`, `docs/ROADMAP.md`, `src/social_export/models.py`, `src/social_export/shorts.py`, `src/social_export/carousel.py`, `tests/test_social_export.py`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: None (`caption.txt` content format updated; `SocialExportReport`, `StoryShortExport`, `StoryPostExport`, and `social_export.json` schemas unchanged).
+- **Bugs Fixed**:
+  - Instagram captions emitted raw unclickable URLs, robotic 4-bullet lists, and YouTube-only `#Shorts` tags; `_write_story_caption()` now strips URLs and `#Shorts` and emits concise topic-tagged narrative copy.
+- **Breaking Changes**: None.
+
+---
+
 ## [Entry 149] - 2027-01-02 (Docs: Add `2027-01-02` Log-Audit Bottlenecks to `docs/ROADMAP.md`)
 - **Feature Added / Modified**:
   - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md) with the 3 selected findings from the `2027-01-02` production log audit:
@@ -211,20 +228,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 135] - 2027-01-01 (Phase 11 Task 11.15 `F29`: Deterministic Fallbacks for Blank `outro_on_screen` & `visual_query`)
-- **Feature Added / Modified**:
-  - Updated `assemble_episode_script()` in [`src/scriptwriter/validation.py`](src/scriptwriter/validation.py) with module logger warnings and deterministic fallbacks so blank Gemini fields no longer abort the entire script run:
-    - Blank `visual_query` on a `stock_photo` beat now falls back to `story_draft.chapter_title.strip() or story.title.strip()`.
-    - Blank `outro_on_screen` now falls back to `f"Subscribe to {channel.name}"`.
-  - Added regression test `test_assemble_f29_fallbacks_for_blank_outro_and_visual_query()` in [`tests/test_scriptwriter.py`](tests/test_scriptwriter.py) covering blank `outro_on_screen`, blank `visual_query` with chapter title fallback, and blank `visual_query` + blank `chapter_title` falling back to `story.title`.
-  - Checked off **`F29`** under **Task 11.15** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (`F30` P2 and `F31` P3 remain pending) and archived `[Entry 120]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `src/scriptwriter/validation.py`, `tests/test_scriptwriter.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (manifest/schema unchanged; `assemble_episode_script()` now emits warning logs when applying `F29` fallbacks).
-- **Bugs Fixed**:
-  - `F29`: Blank/whitespace `outro_on_screen` or `stock_photo` `visual_query` emitted by Gemini previously failed Pydantic validation (`card.headline` / `stock_query` non-blank constraints) and aborted the full script generation run.
-- **Breaking Changes**: None.
-
----
 
 
 

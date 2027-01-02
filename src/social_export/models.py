@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+import re
 from typing import Iterable, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -90,30 +91,168 @@ def extract_story_groups(
     return pairs
 
 
+_CAPTION_STOPWORDS = frozenset(
+    {
+        "about",
+        "after",
+        "also",
+        "amid",
+        "been",
+        "bill",
+        "case",
+        "cases",
+        "check",
+        "could",
+        "days",
+        "from",
+        "govt",
+        "government",
+        "have",
+        "india",
+        "indian",
+        "indianews",
+        "instagrampost",
+        "into",
+        "just",
+        "latest",
+        "more",
+        "nafo",
+        "news",
+        "newsandfactsonly",
+        "newscarousel",
+        "over",
+        "plan",
+        "reels",
+        "report",
+        "reports",
+        "says",
+        "short",
+        "shorts",
+        "state",
+        "that",
+        "their",
+        "this",
+        "today",
+        "under",
+        "update",
+        "updates",
+        "week",
+        "what",
+        "when",
+        "will",
+        "with",
+        "would",
+        "year",
+        "your",
+    }
+)
+_TAG_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9]{3,}")
+_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+
+
+def _ensure_sentence(text: str) -> str:
+    """Trim whitespace and ensure a readable sentence-ending punctuation mark."""
+    cleaned = _URL_RE.sub("", text).strip()
+    if not cleaned:
+        return ""
+    if cleaned[-1] not in ".!?":
+        cleaned += "."
+    return cleaned
+
+
+def _build_story_hashtags(
+    ref: StorySourceRef,
+    beats: list[ScriptBeat],
+    *,
+    format_label: str = "",
+    max_tags: int = 5,
+) -> list[str]:
+    """Build up to ``max_tags`` lowercase, topic-specific IG hashtags (no #Shorts)."""
+    tags: list[str] = []
+    seen: set[str] = set()
+
+    def _add(raw: str) -> None:
+        token = re.sub(r"[^a-z0-9]", "", raw.lower())
+        if not token or token in seen or token in {"shorts", "short"}:
+            return
+        seen.add(token)
+        tags.append(f"#{token}")
+
+    for match in _TAG_TOKEN_RE.findall(ref.title):
+        low = match.lower()
+        if low in _CAPTION_STOPWORDS:
+            continue
+        _add(low)
+        if len(tags) >= max(0, max_tags - 2):
+            break
+
+    category = next((b.category for b in beats if b.category), None)
+    if (
+        category
+        and category.strip().lower() not in {"general", "news", "other"}
+        and len(tags) < max(0, max_tags - 1)
+    ):
+        _add(category)
+
+    # Drop generic format/YouTube tags such as #Shorts, #InstagramPost, #NewsCarousel.
+    ignored_fmt = {"shorts", "short", "instagrampost", "newscarousel", "news"}
+    for part in format_label.replace("#", " ").split():
+        low = re.sub(r"[^a-z0-9]", "", part.lower())
+        if low and low not in ignored_fmt and low not in {"reels", "carousel"}:
+            _add(low)
+
+    for anchor in ("nafo", "indianews"):
+        if len(tags) < max_tags:
+            _add(anchor)
+    return tags[:max_tags]
+
+
 def _write_story_caption(
     path: Path,
     ref: StorySourceRef,
     beats: list[ScriptBeat],
     *,
-    format_label: str,
+    format_label: str = "",
+    max_sentences: int = 3,
+    max_hashtags: int = 5,
 ) -> Path:
-    """Write a source-attributed social caption file with up to 4 key bullets."""
-    points = []
+    """Write a clean IG caption: hook, short narrative, source name, topic hashtags.
+
+    Excludes raw URLs, bullet spam, and YouTube-only tags such as ``#Shorts``.
+    """
+    sentences: list[str] = []
+    seen_norm: set[str] = set()
+    title_norm = re.sub(r"\W+", " ", ref.title.lower()).strip()
+
     for beat in beats:
-        txt = (beat.on_screen_text or "").strip()
-        if txt and txt not in points:
-            points.append(txt)
-    bullets = "\n".join(f"• {pt}" for pt in points[:4])
-    lines = [
-        f"{ref.title}",
-        "",
-        bullets,
-        "",
-        f"Source ({ref.source_name}): {ref.url}",
-        "",
-        f"#NAFO #NewsAndFactsOnly #IndiaNews #{format_label}",
-    ]
-    path.write_text("\n".join(lines).strip() + "\n", encoding="utf-8")
+        raw = (beat.english_text or beat.on_screen_text or "").strip()
+        sentence = _ensure_sentence(raw)
+        if not sentence:
+            continue
+        norm = re.sub(r"\W+", " ", sentence.lower()).strip()
+        if not norm or norm == title_norm or norm in seen_norm:
+            continue
+        seen_norm.add(norm)
+        sentences.append(sentence)
+        if len(sentences) >= max_sentences:
+            break
+
+    summary = " ".join(sentences)
+    source_name = ref.source_name.strip() or "Verified Reports"
+    hashtags = " ".join(
+        _build_story_hashtags(
+            ref, beats, format_label=format_label, max_tags=max_hashtags
+        )
+    )
+
+    blocks = [ref.title.strip()]
+    if summary:
+        blocks.append(summary)
+    blocks.append(f"Source: {source_name}")
+    if hashtags:
+        blocks.append(hashtags)
+
+    path.write_text("\n\n".join(blocks).strip() + "\n", encoding="utf-8")
     return path
 
 

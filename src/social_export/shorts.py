@@ -326,7 +326,7 @@ def export_story_short(
         story_dir / "caption.txt",
         ref,
         capped_beats,
-        format_label="Shorts #Reels",
+        format_label="reels",
     )
     return StoryShortExport(
         story_id=ref.story_id,

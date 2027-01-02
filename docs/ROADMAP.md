@@ -24,9 +24,11 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 
 ## P1 — High (Reliability & Safety)
 
-*Pending: **None**.*
+### Pending
+- [ ] **`IG-2` (P1)**: Separate Reels vs. Posts production & scheduling — assign disjoint story sets (`--shorts-only` / `--posts-only` or separate story selectors), stop `build_social_queue()` from interleaving Reel + Carousel for the same `story_id` back-to-back, and space posting slots `>= 120–180` min apart (`src/social_export/cli.py`, `src/meta_uploader/queue.py`, `src/meta_uploader/cli.py`). *(See [`docs/research/instagram_live_audit_and_plan_2027-01-02.md`](research/instagram_live_audit_and_plan_2027-01-02.md).)*
 
 ### Completed
+- [x] **`IG-1` (P1)**: Rewrite Instagram captions in `_write_story_caption()` (`src/social_export/models.py`, `shorts.py`, `carousel.py`) — remove raw unclickable URLs, `•` bullet spam, and `#Shorts`, emit concise narrative copy (`english_text` preferred) + `Source: <name>` + up to 5 lowercase topic hashtags (`#nafo` prioritized).
 - [x] **`F38` (P1 — `11.19`)**: Run `check_hinglish_narration()` in the non-interactive `approve_script(..., approve=True)` (`--review --approve`) path so Devanagari/English narration can never be approved (enforces hardline Hinglish rule) (`src/scriptwriter/review.py`).
 - [x] **`F29` (P1 — `11.15`)**: Deterministic fallbacks for blank `outro_on_screen` (`f"Subscribe to {channel.name}"`) and blank `visual_query` (chapter title) instead of failing the whole script run (`src/scriptwriter/validation.py`).
 - [x] **`12.2` (P1)**: Keep `unsplash` as `primary_provider` for general B-roll and localize `stock_query` generation for Indian stories (`config/channel.yaml`, `src/scriptwriter/prompts.py`).
@@ -42,6 +44,9 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 ## P2 — Medium (Quality, Speed & Modularity)
 
 ### Pending
+- [ ] **`IG-3` (P2)**: Prioritise higher-shareability / viral-ready verified stories (public safety/weather/rescue, direct wallet/tax/price/job/exam impact, civic accountability, strong visual potential) while keeping strict 24h cutoff, tier-1 sourcing, fact-grounding, and zero celebrity/gossip filtering (`src/gather/clustering.py`, `config/sources.yaml`, `src/scriptwriter/prompts.py`).
+- [ ] **`IG-4` (P2)**: Cleaner 9:16 Reels visual packaging & photo-required cover gate — avoid solid-blue text-only fallback covers on IG Reels, prevent duplicate cross-story stock photo covers in the same day's IG batch, and lighten border/box clutter (`src/social_export/shorts.py`, `src/cards.py`, `src/visuals/resolver.py`).
+- [ ] **`IG-5` (P2 — Owner Action)**: Fix `@news_and_facts_only` bio link (`Watch Full Briefing 👇` currently has no link), add 2–3 Story Highlights (*Daily Briefing*, *Explainers*, *How We Verify*), and confirm Facebook Page Reels cross-posting status.
 - [ ] **`F17` (P2 — `11.8`)**: Ensure `description[:5000]` truncation in `build_video_insert_body()` (`src/uploader.py`) cannot drop source credits (check length in `src/qa/content.py` and/or trim summary instead of sources).
 - [ ] **`F18` (P2 — `11.9`)**: Flag numbers in narration/stat cards missing from the source article text in `verify_script_grounding()` (`src/scriptwriter/review.py`) / `src/qa/content.py` and surface them at script approval.
 - [ ] **`F30` (P2 — `11.15`)**: Strip/replace `<` and `>` from YouTube `title` and `description` in `build_episode_metadata()` (`src/scriptwriter/validation.py`).
@@ -77,6 +82,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 ## P3 — Low (Hygiene, Polish & Touch-to-Split)
 
 ### Pending
+- [ ] **`IG-6` (P3)**: Run 30-day controlled Instagram test & baseline tracking in Insights (3s hold, avg watch time, shares/saves per reach, profile visits, follows per 1K plays).
 - [ ] **`F16` (P3 — `11.8`)**: Emit `--stage upload` in `format_failure_next_step()` (`src/run_state.py`) for upload failures, and make `resume_from == "auto"` (`src/pipeline/__init__.py`) rerun every stage after the earliest stale stage (including `tts`/`visuals` after `script`).
 - [ ] **`F19` (P3 — `11.9`)**: Treat missing `GEMINI_API_KEY` as Vision QA unavailable (`vision_qa_unavailable_count` + warning / fail-closed policy) instead of silently passing pixel heuristics (`src/visual_qa.py`, `src/visuals/resolver.py`).
 - [ ] **`F20` (P3 — `11.9`)**: Enforce allowed `va.provider` and non-empty `va.license` checks in `check_source_citations()` (`src/qa/content.py`).

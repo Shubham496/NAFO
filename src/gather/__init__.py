@@ -18,6 +18,7 @@ from .clustering import (
     _is_transient_grouping_error,
     _merge_cluster_member,
     cluster_and_rank_stories,
+    compute_shareability_score,
     group_stories_by_event_gemini,
 )
 from .dedup import (
@@ -92,6 +93,7 @@ __all__ = [
     "_summary_hash",
     "apply_cross_day_dedup",
     "cluster_and_rank_stories",
+    "compute_shareability_score",
     "extract_article_plain_text",
     "fetch_trending_topics",
     "gather_news",

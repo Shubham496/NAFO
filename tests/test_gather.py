@@ -974,3 +974,89 @@ def test_f26_parse_entry_timestamp_maps_ist_and_rejects_future(
         )
     assert future_dt is None
     assert any("future timestamp" in rec.message for rec in caplog.records)
+
+
+def test_ig3_shareability_ranking_boosts_high_stakes_stories_without_stuffing(
+    tmp_path: Path,
+) -> None:
+    """Shareability boost lifts safety/wallet stories with word-boundary & cap rules."""
+    from src.config_loader import load_sources_config
+    from src.gather import compute_shareability_score
+
+    root = default_project_root()
+    cfg = _make_test_config(tmp_path)
+    cfg.sources = load_sources_config(root / "config" / "sources.yaml")
+    assert "celebrity" in cfg.sources.filtering.blocked_keywords
+
+    now = datetime(2027, 1, 2, 12, 0, tzinfo=timezone.utc)
+
+    def _mk(
+        sid: str, title: str, summary: str, tier: int = 1, age_h: int = 2
+    ) -> StoryItem:
+        return StoryItem(
+            id=sid,
+            title=title,
+            source_name="The Hindu - National",
+            url=f"https://example.com/{sid}",
+            published_at=now - timedelta(hours=age_h),
+            category="india",
+            trust_tier=tier,
+            summary_text=summary,
+        )
+
+    bureaucratic = _mk(
+        "s_dry",
+        "Committee submits routine syntax review memo on taxi stand registry",
+        "Administrative minutes filed for records.",
+    )
+    avalanche = _mk(
+        "s_avalanche",
+        "Himachal Chamba avalanche traps hikers as rescue teams evacuate valley",
+        "Heavy snowfall triggered orange alert; army helicopters assist.",
+    )
+    wallet = _mk(
+        "s_wallet",
+        "RBI holds repo rate steady; home loan EMI and UPI rule update",
+        "Direct impact on borrowers and income tax payers.",
+    )
+    stuffed_t3 = _mk(
+        "s_stuffed_t3",
+        "Avalanche flood fire crash tax EMI scam recall rocket bridge",
+        "Keyword stuffed unverified report.",
+        tier=3,
+    )
+
+    # Word boundaries avoid false positives ("syntax", "taxi"); bucket counted once.
+    assert compute_shareability_score(bureaucratic, cfg.sources.ranking) == 0.0
+    assert compute_shareability_score(avalanche, cfg.sources.ranking) == pytest.approx(
+        2.75
+    )
+    assert compute_shareability_score(stuffed_t3, cfg.sources.ranking) == pytest.approx(
+        cfg.sources.ranking.max_shareability_boost
+    )
+
+    ranked = cluster_and_rank_stories(
+        [bureaucratic, wallet, avalanche, stuffed_t3],
+        similarity_threshold=0.62,
+        now_utc=now,
+        cfg=cfg,
+    )
+    ids = [s.id for s in ranked]
+    assert ids[0] == "s_avalanche"
+    assert ids.index("s_wallet") < ids.index("s_dry")
+    assert ids.index("s_avalanche") < ids.index("s_stuffed_t3")
+    assert ids.index("s_wallet") < ids.index("s_stuffed_t3")
+    # Also verify a corroborated Tier-1 story outranks capped Tier-3.
+    corroborated_dry = _mk(
+        "s_dry_corrob",
+        "Committee releases annual administrative report on archive logs",
+        "Routine governance documentation.",
+    )
+    corroborated_dry.cluster_sources = ["https://other.example.com/archive"]
+    ranked_t1_vs_t3 = cluster_and_rank_stories(
+        [corroborated_dry, stuffed_t3],
+        similarity_threshold=0.62,
+        now_utc=now,
+        cfg=cfg,
+    )
+    assert ranked_t1_vs_t3[0].id == "s_dry_corrob"

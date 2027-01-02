@@ -44,7 +44,6 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 ## P2 — Medium (Quality, Speed & Modularity)
 
 ### Pending
-- [ ] **`IG-3` (P2)**: Prioritise higher-shareability / viral-ready verified stories (public safety/weather/rescue, direct wallet/tax/price/job/exam impact, civic accountability, strong visual potential) while keeping strict 24h cutoff, tier-1 sourcing, fact-grounding, and zero celebrity/gossip filtering (`src/gather/clustering.py`, `config/sources.yaml`, `src/scriptwriter/prompts.py`).
 - [ ] **`IG-4` (P2)**: Cleaner 9:16 Reels visual packaging & photo-required cover gate — avoid solid-blue text-only fallback covers on IG Reels, prevent duplicate cross-story stock photo covers in the same day's IG batch, and lighten border/box clutter (`src/social_export/shorts.py`, `src/cards.py`, `src/visuals/resolver.py`).
 - [ ] **`IG-5` (P2 — Owner Action)**: Fix `@news_and_facts_only` bio link (`Watch Full Briefing 👇` currently has no link), add 2–3 Story Highlights (*Daily Briefing*, *Explainers*, *How We Verify*), and confirm Facebook Page Reels cross-posting status.
 - [ ] **`F17` (P2 — `11.8`)**: Ensure `description[:5000]` truncation in `build_video_insert_body()` (`src/uploader.py`) cannot drop source credits (check length in `src/qa/content.py` and/or trim summary instead of sources).
@@ -69,6 +68,7 @@ Mark tasks `[x]` when verified and record each completed slice in [`Changes_logs
 > *Unscoped visual ideas (not yet committed)*: curated local Indian civic/institution fallback photo library (`GODL`/CC/PD with recorded licence) tried before text cards; single contact-sheet AI mismatch check per episode.
 
 ### Completed
+- [x] **`IG-3` (P2)**: Prioritise higher-shareability / viral-ready verified stories — added declarative `ranking` config (`ShareabilityBucket`, `RankingConfig` in `src/config_loader.py` + `config/sources.yaml`), deterministic word-boundary capped `compute_shareability_score()` boost in `cluster_and_rank_stories()` (`src/gather/clustering.py`, re-exported via `src/gather/__init__.py`), and concise grounded-stakes hook guidance in `build_scriptwriter_prompt()` (`src/scriptwriter/prompts.py`).
 - [x] **`F39` (P2 — `11.19`)**: Guard `generate_script_and_metadata()` / CLI against overwriting an existing approved, edited, or pre-existing `script.json` (tracked via `script.json.sha256` sidecar) unless `--force` is passed (`src/scriptwriter/generation.py`, `src/scriptwriter/__init__.py`).
 - [x] **`12.1` (P2)**: Deprioritize Pexels via `visuals.low_priority_providers: ["pexels"]` across `_provider_order()`, local pool selection, and remote candidate ranking (`config/channel.yaml`, `src/visuals/resolver.py`).
 - [x] **`12.1` (P2)**: Fail fast and warn on HTTP `401` (per-run `skip_providers` across pooled prefetch beats), generalize single-provider fallback slot reservation, and run a bounded second download pass when HTTP `429` throttles a provider (`src/visuals/providers.py`, `src/visuals/resolver.py`).

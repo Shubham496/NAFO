@@ -5,6 +5,21 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 151] - 2027-01-02 (`IG-2`: Separate Reels vs. Posts Export & Queue Scheduling)
+- **Feature Added / Modified**:
+  - **`src/social_export/cli.py`**: added `short_story_ids` / `post_story_ids` parameters and `--reel-story-ids` / `--post-story-ids` CLI flags to `export_episode_social()` / `main()`, enforcing disjoint story sets (raises `ValueError` on overlap or combining with legacy `story_ids`), exporting only requested formats per story, and merging cleanly into `social_export.json`.
+  - **`src/meta_uploader/queue.py`**: added `DEFAULT_STEP_MINUTES = 120` (replacing `60`m default), added `media_filter: Literal["all", "reel", "carousel"] = "all"` to `build_social_queue()`, and replaced strict `(reel[i], carousel[i])` interleaving with a greedy alternating picker that avoids placing the same `story_id` in adjacent slots whenever another distinct story is available (while keeping 1-story legacy test fixtures working).
+  - **`src/meta_uploader/cli.py`**: defaulted `--step-minutes` to `DEFAULT_STEP_MINUTES` (`120`), added `--reels-only` / `--posts-only` flags (mutually exclusive), and emitted `[WARN]` notices when `step_minutes < 120` or when legacy exports overlap `story_id`s across Reels and Posts.
+  - Added regression tests `test_export_episode_social_separate_reel_and_post_ids` ([`tests/test_social_export.py`](tests/test_social_export.py)) and `test_build_social_queue_avoids_adjacent_same_story_and_filters` ([`tests/test_meta_uploader.py`](tests/test_meta_uploader.py)).
+  - Checked off **`IG-2`** in [`docs/ROADMAP.md`](docs/ROADMAP.md) (no pending `P0` or `P1` items remain) and archived `[Entry 136]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/social_export/cli.py`, `src/meta_uploader/queue.py`, `src/meta_uploader/cli.py`, `tests/test_social_export.py`, `tests/test_meta_uploader.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Additive optional CLI flags (`--reel-story-ids`, `--post-story-ids`, `--reels-only`, `--posts-only`) and `build_social_queue()` default `step_minutes` raised from `60` to `120`; no JSON manifest or `SocialQueue` schema change.
+- **Bugs Fixed**:
+  - `build_social_queue()` previously placed Reel and Carousel for the same `story_id` back-to-back in the feed grid at 60-minute spacing; adjacent repeats are now avoided automatically for multi-story exports and Reels/Posts can be exported and scheduled completely separately.
+- **Breaking Changes**: None (default `step_minutes` changed from `60` to `120`; callers passing explicit `step_minutes` are unaffected).
+
+---
+
 ## [Entry 150] - 2027-01-02 (Instagram Live Audit Doc & `IG-1`: Clean Narrative IG Captions)
 - **Feature Added / Modified**:
   - Added [`docs/research/instagram_live_audit_and_plan_2027-01-02.md`](docs/research/instagram_live_audit_and_plan_2027-01-02.md) documenting the live `2027-01-02` comparison of `@news_and_facts_only` vs. `@mewsinsta` and `@brut.india`, recording the two new owner directives (**separate Reels vs. Posts production** and **prioritise viral-ready verified stories**), and breaking work into prioritized roadmap tasks `IG-1`–`IG-6`.
@@ -212,21 +227,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 136] - 2027-01-01 (Docs: Validate `F1`–`F43` Code Review Findings Against `dev` & Update Roadmap)
-- **Feature Added / Modified**:
-  - Audited all 43 findings (`F1`–`F43`) in `NAFO code review findings – Findings.md` directly against `dev` @ `4b9ab90` (accounting for the `src/gather/`, `src/qa/`, `src/social_export/`, and `src/meta_uploader/` package splits).
-  - Confirmed **fixed on `dev`**: `F1`–`F15`, `F24`–`F29`, and `F35`–`F37` (including `F2` retry/halt, `F3` tombstones, `F4` R2 ETag merge, `F7` non-zero exit, `F8` container poll retry, `F9` review gate across YT/IG/social, `F10` `--max-per-run 2`, `F24` word-boundary blocking, `F25` feed error logging & overwrite guard, `F26` IST/future timestamp checks, `F27`–`F28` batch metadata & single-story retry, `F29` blank-field fallbacks, and `F35`–`F37` review edit safety).
-  - Updated [`docs/ROADMAP.md`](docs/ROADMAP.md):
-    - Added **Task 11.19 (`P1` — `F38`, `F39`, `F40`)**: non-interactive `--approve` Hinglish check (`P1`), overwrite guard/`--force` (`P2`), and `--stories` `1..10` validation (`P3`).
-    - Added **Task 12.7 (`P1` — `F41`, `F42`, `F43`)**: two-pass same-story photo reuse (`P1`), expanded fallback QA (`P2`), and deterministic no-AI image-gap gate (`P1`), plus unscoped owner ideas.
-    - Added minor `F25` empty-new-file edge case (`P3`) under **Task 11.18**, updated stale module paths (`src/qa.py` → `src/qa/content.py`, `src/gather.py` → `src/gather/cli.py`), converted Task 11.8/11.9/11.18 bullets to checkboxes, and refreshed drifted line counts in Task 12.6 (`resolver.py` `842`, `relevance.py` `710`, `providers.py` `648` moved to `12.6b`).
-  - Archived `[Entry 121]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (documentation/roadmap validation only; zero code changes).
-- **Bugs Fixed**: None (cataloged validated open findings; confirmed zero pending `P0` blockers).
-- **Breaking Changes**: None.
-
----
 
 
 

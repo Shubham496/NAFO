@@ -377,6 +377,24 @@ class TrendsConfig(BaseModel):
     sources: list[TrendSource] = Field(default_factory=list)
 
 
+class ShareabilityBucket(BaseModel):
+    """Keyword bucket and ranking weight for shareability scoring."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    weight: float = Field(default=1.0, ge=0.0, le=5.0)
+    keywords: list[str] = Field(default_factory=list)
+
+
+class RankingConfig(BaseModel):
+    """Deterministic story ranking boosts applied during Stage 1 clustering."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_shareability_boost: float = Field(default=4.0, ge=0.0, le=10.0)
+    buckets: dict[str, ShareabilityBucket] = Field(default_factory=dict)
+
+
 class SourcesConfig(BaseModel):
     """Validated schema for `config/sources.yaml`."""
 
@@ -385,6 +403,7 @@ class SourcesConfig(BaseModel):
     sources: list[NewsSource] = Field(min_length=1)
     filtering: SourceFiltering
     trends: TrendsConfig = Field(default_factory=TrendsConfig)
+    ranking: RankingConfig = Field(default_factory=RankingConfig)
 
     @property
     def enabled_sources(self) -> list[NewsSource]:

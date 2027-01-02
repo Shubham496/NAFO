@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
+from functools import lru_cache
 from typing import Callable, Optional
 
 import httpx
@@ -11,7 +13,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
-from src.config_loader import AppConfig
+from src.config_loader import AppConfig, RankingConfig
 from src.schemas import StoryItem
 
 from .fetching import title_similarity
@@ -19,6 +21,47 @@ from .fetching import title_similarity
 _LOGGER = logging.getLogger(__name__)
 _EVENT_GROUP_MAX_CANDIDATES = 40
 _EVENT_GROUP_MAX_MODELS = 3
+_SHAREABILITY_SUMMARY_CHARS = 300
+
+
+@lru_cache(maxsize=256)
+def _compile_shareability_pattern(keyword: str) -> re.Pattern[str]:
+    escaped = re.escape(" ".join(keyword.strip().lower().split()))
+    return re.compile(
+        rf"(?<![A-Za-z0-9]){escaped}(?:s|es|d|ed|ing|ment)?(?![A-Za-z0-9])",
+        re.IGNORECASE,
+    )
+
+
+def compute_shareability_score(
+    item: StoryItem,
+    ranking_cfg: Optional[RankingConfig],
+) -> float:
+    """Compute a deterministic, capped shareability boost for verified stories.
+
+    Each configured signal bucket contributes its weight at most once per story
+    so keyword-stuffed headlines cannot dominate tier-1 trust and recency.
+    """
+    if (
+        ranking_cfg is None
+        or ranking_cfg.max_shareability_boost <= 0.0
+        or not ranking_cfg.buckets
+    ):
+        return 0.0
+    haystack = f"{item.title} {(item.summary_text or '')[:_SHAREABILITY_SUMMARY_CHARS]}"
+    score = 0.0
+    for bucket in ranking_cfg.buckets.values():
+        if bucket.weight <= 0.0 or not bucket.keywords:
+            continue
+        if any(
+            _compile_shareability_pattern(kw).search(haystack)
+            for kw in bucket.keywords
+            if kw.strip()
+        ):
+            score += bucket.weight
+            if score >= ranking_cfg.max_shareability_boost:
+                return float(ranking_cfg.max_shareability_boost)
+    return float(score)
 
 
 class _EventClusterGroup(BaseModel):
@@ -189,6 +232,8 @@ def cluster_and_rank_stories(
 
         _merge_cluster_member(matched_head, candidate)
 
+    ranking_cfg = cfg.sources.ranking if cfg is not None else None
+
     def _rank_key(item: StoryItem) -> tuple[float, float]:
         age_hours = max(0.0, (now_utc - item.published_at).total_seconds() / 3600.0)
         # Cap corroboration bonus at 3 outlets so wire-syndicated floods don't dominate.
@@ -198,7 +243,14 @@ def cluster_and_rank_stories(
         trend_boost = 0.0
         if item.trending_topic:
             trend_boost = 6.0 if (item.trending_region or "").upper() == "IN" else 3.0
-        total_score = corroboration_score + trust_score + recency_score + trend_boost
+        shareability_score = compute_shareability_score(item, ranking_cfg)
+        total_score = (
+            corroboration_score
+            + trust_score
+            + recency_score
+            + trend_boost
+            + shareability_score
+        )
         return (-total_score, -item.published_at.timestamp())
 
     ranked = sorted(clusters, key=_rank_key)

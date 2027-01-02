@@ -16,5 +16,5 @@ Central index for **TubeProject** governance, architecture, policy, and implemen
 | **[`copyright_and_policy.md`](copyright_and_policy.md)** | Channel Owner & AI | Copyright-safe image rules, YouTube Reused Content prevention, and disclosure guidelines. |
 | **[`DESIGN_GUIDE.md`](DESIGN_GUIDE.md)** | Design & Engineering | Official NAFO visual design guide (Cobalt/Navy/Yellow/White + `Archivo`). |
 | **[`tasks/`](tasks/)** | Product & Engineering | Active task lists (`nafo_reels_improvement_tasks.md`, `TASK_efficiency.md`). |
-| **[`research/`](research/)** | Channel Owner & Strategy | Competitor reviews & format analysis (`instagram_competitor_review.md`). |
+| **[`research/`](research/)** | Channel Owner & Strategy | Competitor reviews & format analysis (`instagram_competitor_review.md`, `instagram_live_audit_and_plan_2027-01-02.md`). |
 | **[`archive/`](archive/)** | Maintainers | Archived pointer stubs moved out of the repository root. |

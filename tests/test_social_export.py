@@ -597,3 +597,80 @@ def test_export_episode_social_story_ids_partial_and_merge(tmp_path: Path) -> No
             story_ids=["s_missing"],
             assemble_fn=_fake_assemble,
         )
+
+
+def test_write_story_caption_clean_instagram_format(tmp_path: Path) -> None:
+    """IG-1: clean narrative caption without raw URLs, bullets, or #Shorts."""
+    from src.social_export import _write_story_caption
+
+    ref = StorySourceRef(
+        story_id="s_avalanche",
+        title="Himachal Chamba avalanche blocks key highway",
+        source_name="The Hindu",
+        url="https://www.thehindu.com/news/national/example",  # type: ignore[arg-type]
+    )
+    beats = [
+        ScriptBeat(
+            beat_id="beat_01",
+            story_id="s_avalanche",
+            section="story",
+            category="national",
+            narration="Himachal ke Chamba mein avalanche se highway band hua.",
+            english_text="Himachal Chamba avalanche blocks key highway",
+            on_screen_text="Himachal Chamba avalanche blocks key highway",
+            on_screen_source="Source: The Hindu",
+            source_url=ref.url,
+            visual_type="stock_photo",
+            visual_query="himachal snow highway",
+        ),
+        ScriptBeat(
+            beat_id="beat_02",
+            story_id="s_avalanche",
+            section="story",
+            category="national",
+            narration="Rescue teams ne 40 yatriyon ko surakshit nikala.",
+            english_text="Rescue teams moved 40 travellers to safety",
+            on_screen_text="40 travellers rescued safely",
+            on_screen_source="Source: The Hindu",
+            source_url=ref.url,
+            visual_type="stock_photo",
+            visual_query="rescue team snow mountain",
+        ),
+        ScriptBeat(
+            beat_id="beat_03",
+            story_id="s_avalanche",
+            section="story",
+            category="national",
+            narration="Check details at https://example.com/raw for updates.",
+            english_text="Check details at https://example.com/raw for updates",
+            on_screen_text="Road clearing underway",
+            on_screen_source="Source: The Hindu",
+            source_url=ref.url,
+            visual_type="stock_photo",
+            visual_query="snow plow mountain road",
+        ),
+    ]
+
+    cap_path = _write_story_caption(
+        tmp_path / "caption.txt",
+        ref,
+        beats,
+        format_label="Shorts #Reels",
+    )
+    text = cap_path.read_text(encoding="utf-8")
+
+    assert "http://" not in text and "https://" not in text
+    assert "• " not in text
+    assert "#shorts" not in text.lower()
+    assert "#instagrampost" not in text.lower()
+    assert "#newscarousel" not in text.lower()
+    assert "Source: The Hindu" in text
+    assert "Rescue teams moved 40 travellers to safety." in text
+    assert "#himachal" in text
+    assert "#chamba" in text
+    assert "#avalanche" in text
+    assert "#nafo" in text
+    hashtag_line = text.strip().splitlines()[-1]
+    assert len(hashtag_line.split()) <= 5
+    # Title sentence should not be duplicated in the narrative summary paragraph.
+    assert text.count("Himachal Chamba avalanche blocks key highway") == 1

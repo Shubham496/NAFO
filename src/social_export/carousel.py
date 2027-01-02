@@ -345,7 +345,7 @@ def export_story_carousel(
         post_dir / "caption.txt",
         ref,
         story_beats,
-        format_label="InstagramPost #NewsCarousel",
+        format_label="carousel",
     )
     return StoryPostExport(
         story_id=ref.story_id,

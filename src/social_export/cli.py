@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from src.schemas import (
     ScriptBeat,
     StorySourceRef,
     VideoEncoder,
+    VisualAsset,
 )
 from src.scriptwriter import require_approved_script
 from src.tts import TtsTimingsReport
@@ -29,11 +31,15 @@ from .models import (
     SocialExportReport,
     StoryPostExport,
     StoryShortExport,
+    _cover_photo_key,
     _merge_social_report,
     _parse_story_ids,
+    _select_reel_cover_beat,
     extract_story_groups,
 )
 from .shorts import export_story_short
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def export_episode_social(
@@ -50,6 +56,7 @@ def export_episode_social(
     preferred_encoder: VideoEncoder = "h264_amf",
     allow_unapproved: bool = False,
     allow_unreviewed: bool = False,
+    require_photo_cover: bool = True,
     max_workers: int = DEFAULT_SOCIAL_EXPORT_WORKERS,
     assemble_fn: Callable[..., tuple[EpisodeManifest, Path, Path]] = assemble_episode,
 ) -> tuple[SocialExportReport, Path]:
@@ -129,14 +136,83 @@ def export_episode_social(
     else:
         indexed_groups = list(enumerate(story_groups, start=1))
 
+    report_path = social_dir / "social_export.json"
+    timing_by_id = {b.beat_id: b for b in manifest.beats}
+    groups_by_id = {ref.story_id: beats for ref, beats in story_groups}
+    reserved_cover_keys: set[str] = set()
+    if (selected_ids is not None or separate_mode) and report_path.is_file():
+        existing_rep = SocialExportReport.model_validate_json(
+            report_path.read_text(encoding="utf-8")
+        )
+        reexport_short_ids = {
+            ref.story_id
+            for _, (ref, _) in indexed_groups
+            if include_shorts
+            and (
+                not separate_mode or (reel_set is not None and ref.story_id in reel_set)
+            )
+        }
+        if existing_rep.run_date == script.run_date:
+            for prev_short in existing_rep.shorts:
+                if prev_short.story_id in reexport_short_ids:
+                    continue
+                prev_beats = groups_by_id.get(prev_short.story_id, [])
+                if prev_beats:
+                    prev_bt = timing_by_id.get(prev_beats[0].beat_id)
+                    prev_key = _cover_photo_key(
+                        prev_bt.visual_asset if prev_bt else None
+                    )
+                    if prev_key is not None:
+                        reserved_cover_keys.add(prev_key)
+
+    # Reserve unique non-card Reel covers serially in episode order so parallel
+    # workers never race on cross-story photo deduplication.
+    reel_cover_override: dict[str, Optional[VisualAsset]] = {}
+    skipped_reel_ids: set[str] = set()
+    if require_photo_cover and include_shorts:
+        for _, (ref, beats) in indexed_groups:
+            want_short_check = not separate_mode or (
+                reel_set is not None and ref.story_id in reel_set
+            )
+            if not want_short_check:
+                continue
+            cover_beat, cover_key, promoted, reason = _select_reel_cover_beat(
+                beats, timing_by_id, reserved_cover_keys
+            )
+            if cover_beat is None or cover_key is None:
+                skipped_reel_ids.add(ref.story_id)
+                _LOGGER.warning(
+                    "[IG-4] Skipping Reel for story %s (%s): no unique photo cover",
+                    ref.story_id,
+                    reason,
+                )
+                print(
+                    f"[WARN] Skipping Reel for {ref.story_id} ({reason}): "
+                    "no unique photo cover available"
+                )
+                continue
+            reserved_cover_keys.add(cover_key)
+            if promoted:
+                promo_asset = timing_by_id[cover_beat.beat_id].visual_asset
+                reel_cover_override[ref.story_id] = promo_asset
+                _LOGGER.info(
+                    "[IG-4] Promoted %s photo onto Reel cover for story %s",
+                    cover_beat.beat_id,
+                    ref.story_id,
+                )
+
     def _export_one_story(
         item: tuple[int, tuple[StorySourceRef, list[ScriptBeat]]],
     ) -> tuple[Optional[StoryShortExport], Optional[StoryPostExport]]:
         idx, (ref, beats) = item
         short_out: Optional[StoryShortExport] = None
         post_out: Optional[StoryPostExport] = None
-        want_short = include_shorts and (
-            not separate_mode or (reel_set is not None and ref.story_id in reel_set)
+        want_short = (
+            include_shorts
+            and ref.story_id not in skipped_reel_ids
+            and (
+                not separate_mode or (reel_set is not None and ref.story_id in reel_set)
+            )
         )
         want_post = include_posts and (
             not separate_mode or (post_set is not None and ref.story_id in post_set)
@@ -151,6 +227,7 @@ def export_episode_social(
                 timings_report,
                 cfg,
                 social_dir,
+                cover_visual_override=reel_cover_override.get(ref.story_id),
                 music_path=music_path,
                 preferred_encoder=preferred_encoder,
                 assemble_fn=assemble_fn,
@@ -177,7 +254,6 @@ def export_episode_social(
     shorts = [s for s, _ in pair_results if s is not None]
     posts = [p for _, p in pair_results if p is not None]
 
-    report_path = social_dir / "social_export.json"
     if selected_ids is not None or separate_mode:
         shorts, posts = _merge_social_report(
             report_path, script.run_date, order_by_id, shorts, posts
@@ -237,6 +313,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         action="store_true",
         help="Skip qa_report.json and video_review.json gate (dev testing only)",
     )
+    parser.add_argument(
+        "--allow-card-covers",
+        action="store_true",
+        help="Allow text-only or duplicate covers on IG Reels (overrides IG-4 gate)",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_config()
@@ -261,6 +342,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         preferred_encoder=args.encoder,  # type: ignore[arg-type]
         allow_unapproved=args.allow_unapproved,
         allow_unreviewed=args.allow_unreviewed,
+        require_photo_cover=not args.allow_card_covers,
         max_workers=args.workers,
     )
     elapsed = time.monotonic() - t0

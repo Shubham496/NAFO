@@ -5,6 +5,23 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
+## [Entry 153] - 2027-01-02 (`IG-4`: 9:16 Reels Photo-Required Cover Gate & Lighter Visual Packaging)
+- **Feature Added / Modified**:
+  - **`src/social_export/models.py` & `src/social_export/__init__.py`**: added `_cover_photo_key()` and `_select_reel_cover_beat()` helpers to identify unique non-card cover photos and detect duplicate/missing cover fallbacks (promoting a unique later story photo when the opener is a card or duplicates an earlier Reel cover).
+  - **`src/social_export/cli.py`**: added `require_photo_cover: bool = True` (CLI override `--allow-card-covers`) to `export_episode_social()`. Pre-seeds `reserved_cover_keys` from existing `social_export.json` on partial/separate runs (excluding stories being re-exported), reserves unique Reel covers serially before spawning worker threads (race-free), logs `[WARN]` and skips text-only or duplicate-photo IG Reels.
+  - **`src/social_export/shorts.py`**: added `cover_visual_override: Optional[VisualAsset] = None` to `export_story_short()` to promote a unique verified story photo onto the Reel's opening frame without mutating the parent episode script/manifest (clearing `card=None` and populating `stock_query` for `ScriptBeat` validation).
+  - **`src/visuals/resolver.py`**: blocked Step 3 cross-story photo reuse specifically on `9x16` story openers (`aspect == "9x16"`) so unrelated portrait Reels never share generic stock openers while preserving `16x9` strict same-query reuse for `F43`.
+  - **`src/assembler/overlays.py` & `src/cards.py`**: replaced the heavy bordered `NAFO` badge rectangle on `mews_9x16` lower-thirds with the flat `_draw_brand_badge()` wordmark, removed the outer 2px border on `_draw_english_caption_strip()` (keeping a crisp 5px accent bar), and switched `_render_headline_or_quote_card()` from loud Cobalt `#1A3FD4` (`accent_secondary`) to Deep Navy `#0C1747` (`bg_stat`).
+  - Added regression test `test_ig4_reel_cover_gate_skips_cards_promotes_and_dedups` ([`tests/test_social_export.py`](tests/test_social_export.py)) and updated `mews_9x16` headline-card backdrop assertion in [`tests/test_cards_and_qa.py`](tests/test_cards_and_qa.py).
+  - Checked off **`IG-4`** in [`docs/ROADMAP.md`](docs/ROADMAP.md) and archived `[Entry 138]` verbatim to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
+- **Files Affected**: `src/social_export/models.py`, `src/social_export/cli.py`, `src/social_export/shorts.py`, `src/social_export/__init__.py`, `src/visuals/resolver.py`, `src/assembler/overlays.py`, `src/cards.py`, `tests/test_social_export.py`, `tests/test_cards_and_qa.py`, `docs/ROADMAP.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
+- **Important Pipeline / Schema Changes**: Additive optional `require_photo_cover=True` parameter and `--allow-card-covers` CLI flag on `python -m src.social_export`; no JSON manifest schema changes.
+- **Bugs Fixed**:
+  - IG Reels previously exported solid bright-blue text-only fallback cards and allowed cross-story duplicate stock photo covers within the same day's batch; caught and fixed Pydantic validation during photo promotion (`card=None` + `stock_query` required when upgrading a `headline_card` beat to `stock_photo`).
+- **Breaking Changes**: None (opt-out available via `--allow-card-covers` / `require_photo_cover=False`).
+
+---
+
 ## [Entry 152] - 2027-01-02 (`IG-3`: Shareability Ranking Boost for Verified Stories)
 - **Feature Added / Modified**:
   - **`src/config_loader.py` & `config/sources.yaml`**: added `ShareabilityBucket` and `RankingConfig` (attached to `SourcesConfig.ranking` with `default_factory=RankingConfig`) and populated four declarative, capped (`max_shareability_boost: 4.0`) signal buckets in `config/sources.yaml` (`safety_weather_rescue` `2.0`, `wallet_jobs_exams` `1.5`, `civic_accountability` `1.25`, `visual_action` `0.75`) without altering `blocked_keywords` or trend filters.
@@ -210,18 +227,6 @@ Older entries beyond the latest 15 are moved to [`docs/Changes_logs_old.md`](doc
 
 ---
 
-## [Entry 138] - 2027-01-01 (Docs: Agent Efficiency Plan, Phase 14 Roadmap & `GUIDE.md` Test Count Sync)
-- **Feature Added / Modified**:
-  - Added [`docs/AGENT_EFFICIENCY_PLAN.md`](docs/AGENT_EFFICIENCY_PLAN.md) documenting data-backed findings from the repo (`src/`: `81` files / `23,342` lines; `tests/`: `22` files / `14,089` lines; `stories.json`: `407.7 KB`; `docs/CURRENT_STATE.md` line 73: `2,945` chars) and `logs/run_logs.db` (`visuals` avg `437.2s` / max `1,092.8s`, `render` `3×` on `2027-01-01`, `script` `7/15` failed, `29 min` pre-render gap), plus prioritized improvements across operator scripts (`review_pack`, `patch_helper` extensions, `--only-chapters` render, `pipeline doctor`), subagent delegation, context slimming, and Vision QA caching/batching.
-  - Linked `AGENT_EFFICIENCY_PLAN.md` in [`docs/README.md`](docs/README.md) and added **Phase 14 (`Tasks 14.1–14.5`, `P1`–`P3`)** to [`docs/ROADMAP.md`](docs/ROADMAP.md).
-  - Synced [`GUIDE.md`](GUIDE.md) test-file count (`21` → `22`, adding `test_visual_entities.py` from `0493b3e`).
-  - Archived `[Entry 123]` to [`docs/Changes_logs_old.md`](docs/Changes_logs_old.md) (15-entry rolling window preserved).
-- **Files Affected**: `docs/AGENT_EFFICIENCY_PLAN.md` (new), `docs/README.md`, `docs/ROADMAP.md`, `GUIDE.md`, `Changes_logs.md`, `docs/Changes_logs_old.md`.
-- **Important Pipeline / Schema Changes**: None (documentation & roadmap planning slice only; zero code changes).
-- **Bugs Fixed**: Synced stale `GUIDE.md` test count (`21` → `22`).
-- **Breaking Changes**: None.
-
----
 
 
 

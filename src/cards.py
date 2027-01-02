@@ -801,8 +801,8 @@ def _render_headline_or_quote_card(
     is_portrait = height > width
     pad_x, top_y, bottom_pad = _safe_margins(is_portrait)
     badge_h = 64 if is_portrait else 48
-    bg_tok = "bg_stat" if is_quote else "accent_secondary"
-    img = Image.new("RGBA", (width, height), theme.rgba(bg_tok, 255))
+    # Use deep broadcast navy (bg_stat) instead of loud flat bright-blue fallback.
+    img = Image.new("RGBA", (width, height), theme.rgba("bg_stat", 255))
     draw = ImageDraw.Draw(img)
 
     _draw_brand_badge(
